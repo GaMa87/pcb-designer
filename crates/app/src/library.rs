@@ -636,7 +636,7 @@ impl ItemEditor<'_> {
         if fit {
             self.tab.canvas.request_fit();
         }
-        toolbar::cursor_readout(ui, rect, self.tab.canvas.cursor_world);
+        toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, self.tab.it.grid, self.tab.it.snap);
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, item: Item, keymap: &Keymap) {

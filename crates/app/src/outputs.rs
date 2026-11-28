@@ -305,7 +305,7 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         None => &mut empty,
     };
     let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| pane.canvas.ui(ui, scene)).inner;
-    toolbar::cursor_readout(ui, rect, pane.canvas.cursor_world);
+    toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, pane.grid, pane.snap);
     let mut act = None;
 
     if let Some(v) = &mut pane.view {

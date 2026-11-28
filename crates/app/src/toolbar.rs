@@ -266,8 +266,8 @@ pub fn layer_menu(ui: &mut Ui, scene: &mut Scene, entries: &[LayerEntry]) {
     }
 }
 
-/// Grid menu: display unit, grid size (presets for `kind` or any value), snapping and
-/// visibility.
+/// Grid menu: grid size (presets for `kind` or any value), snapping and visibility. The
+/// display unit is in the status bar.
 pub fn grid_menu(ui: &mut Ui, grid: &mut Coord, snap: &mut bool, background: &mut Background, kind: GridKind) {
     let mut set = |grid: &mut Coord, g: Coord| {
         *grid = g;
@@ -275,28 +275,10 @@ pub fn grid_menu(ui: &mut Ui, grid: &mut Coord, snap: &mut bool, background: &mu
     };
     let dim = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(theme::text_dim()));
     ui.horizontal(|ui| {
-        dim(ui, "Units");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // Menus use tight padding; the unit chips and the size field get more room.
-            ui.spacing_mut().button_padding = vec2(8.0, 3.0);
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let mut unit = units::unit();
-            for u in Unit::ALL.into_iter().rev() {
-                ui.selectable_value(&mut unit, u, u.label());
-            }
-            if unit != units::unit() {
-                units::set_unit(unit);
-                // A round grid in the new unit (0.5 mm → 25 mil, not 19.69 mil).
-                let g = kind.nearest_preset(*grid, unit);
-                set(grid, g);
-            }
-        });
-    });
-    ui.separator();
-    ui.horizontal(|ui| {
         dim(ui, "Grid size");
         // Main align Max: the value is right-aligned in its field (shown and edited).
         ui.with_layout(Layout::right_to_left(Align::Center).with_main_align(Align::Max), |ui| {
+            // Menus use tight padding; the size field gets more room.
             ui.spacing_mut().button_padding = vec2(8.0, 3.0);
             ui.spacing_mut().interact_size.x = 84.0;
             // Menus draw widgets without a frame: give the field one.
@@ -320,19 +302,37 @@ pub fn grid_menu(ui: &mut Ui, grid: &mut Coord, snap: &mut bool, background: &mu
     ui.checkbox(&mut background.show_grid, "Show grid");
 }
 
-/// The pointer's position at the bottom right of `canvas` (`cursor` in mm, `None`: the
-/// pointer is elsewhere), in the active unit. Not interactive.
-pub fn cursor_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>) {
-    let Some(cursor) = cursor else { return };
-    let text = crate::units::unit().fmt_cursor(cursor);
-    let color = theme::text_dim();
-    let galley = egui::WidgetText::from(RichText::new(text).color(color)).into_galley(
-        ui,
-        Some(egui::TextWrapMode::Extend),
-        f32::INFINITY,
-        egui::TextStyle::Body,
-    );
-    let size = galley.size() + vec2(20.0, 10.0);
+/// A grid of `kind` rounded for the active unit (0.5 mm → 25 mil, not 19.69 mil), after
+/// the unit changed.
+pub fn round_grid(grid: &mut Coord, background: &mut Background, kind: GridKind) {
+    *grid = kind.nearest_preset(*grid, units::unit());
+    background.grid = Unit::Mm.value(*grid) as f32;
+}
+
+/// The pointer's position (`cursor` in mm; `None`: the pointer is elsewhere) and the grid
+/// at the bottom right of `canvas`, in the active unit. Not interactive.
+pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coord, snap: bool) {
+    let galley = |text: String, color: Color32| {
+        egui::WidgetText::from(RichText::new(text).color(color)).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+    };
+    let dim = theme::text_dim();
+    let position = cursor.map(|c| galley(units::unit().fmt_cursor(c), dim));
+    let mut grid_text = vec![galley(format!("grid {}", units::fmt(grid)), dim)];
+    if !snap {
+        grid_text.push(galley("no snap".into(), theme::warn()));
+    }
+    // Text, the gap between words, the separator's room.
+    const WORD: f32 = 6.0;
+    const SEP: f32 = 17.0;
+    let words: f32 = grid_text.iter().map(|g| g.size().x).sum::<f32>() + WORD * (grid_text.len() - 1) as f32;
+    let width = words + position.as_ref().map_or(0.0, |p| p.size().x + SEP);
+    let height = grid_text[0].size().y;
+    let size = vec2(width + 20.0, height + 10.0);
     // Clear of the view buttons at the bottom left.
     if canvas.width() < 2.0 * INSET + VIEW_BUTTONS_WIDTH + GAP + size.x {
         return;
@@ -342,5 +342,21 @@ pub fn cursor_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>) {
     let rect = Rect::from_min_size(Pos2::new(canvas.right() - INSET - size.x, center_y - size.y / 2.0), size);
     let painter = ui.painter_at(canvas);
     painter.rect_filled(rect, RADIUS, theme::panel().gamma_multiply(0.85));
-    painter.galley(rect.min + vec2(10.0, 5.0), galley, color);
+    let mut x = rect.min.x + 10.0;
+    let y = rect.min.y + 5.0;
+    if let Some(p) = position {
+        x += p.size().x;
+        painter.galley(Pos2::new(x - p.size().x, y), p, dim);
+        let sx = (x + SEP / 2.0).round() + 0.5;
+        painter.line_segment(
+            [Pos2::new(sx, y + 2.0), Pos2::new(sx, y + height - 2.0)],
+            Stroke::new(1.0, theme::text_dim().gamma_multiply(0.4)),
+        );
+        x += SEP;
+    }
+    for g in grid_text {
+        let w = g.size().x;
+        painter.galley(Pos2::new(x, y), g, dim);
+        x += w + WORD;
+    }
 }

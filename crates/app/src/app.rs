@@ -4872,24 +4872,14 @@ impl PcbApp {
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             // Nothing about an editor when none is showing (all view tabs closed).
-            let editor = match self.focused_tab() {
-                Some(t) => Some(((t.it.grid, t.it.snap), t.it.selection.len())),
+            let selected = match self.focused_tab() {
+                Some(t) => Some(t.it.selection.len()),
                 None if !self.is_open(self.active) => None,
-                None => {
-                    let view = self.hovered.unwrap_or(self.active);
-                    let sel = self.panes.selection(self.active).len();
-                    self.panes.find(view).map(|pane| ((pane.it.grid, pane.it.snap), sel))
-                }
+                None => Some(self.panes.selection(self.active).len()),
             };
-            let has_editor = editor.is_some();
+            let has_editor = selected.is_some();
             let hint = self.status_hint();
-            if let Some(((grid, snap), selected)) = editor {
-                ui.label(format!("grid {}", units::fmt(grid)));
-                if !snap {
-                    ui.label(RichText::new("no snap").color(theme::warn()))
-                        .on_hover_text("Snapping to the grid is off (grid menu at the canvas' bottom left)");
-                }
-                ui.separator();
+            if let Some(selected) = selected {
                 ui.label(format!("{selected} selected"));
             }
             let msg = self.panes.iter().find_map(|p| p.it.message.clone());
@@ -4901,6 +4891,8 @@ impl PcbApp {
                 ui.label(RichText::new(m).color(theme::warn()));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                unit_picker(ui);
+                ui.separator();
                 if let Some(text) = self.sim.running_text() {
                     let r = ui
                         .add(egui::Label::new(RichText::new(text).color(theme::accent())).sense(egui::Sense::click()))
@@ -4937,6 +4929,26 @@ impl PcbApp {
             ViewKind::Schematic => Hint::new(self.sch.tool().hint()),
             ViewKind::Board => self.pcb.status_hint(self.doc()),
         })
+    }
+
+    /// Every editor's grid rounded for the display unit, after it changed.
+    fn round_grids(&mut self) {
+        for p in &mut self.panes.list {
+            let kind = if p.view.kind() == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
+            toolbar::round_grid(&mut p.it.grid, &mut p.canvas.background, kind);
+        }
+        for l in self.all_libs_mut() {
+            for t in &mut l.tabs {
+                let kind = match t.open {
+                    Open::Item(Item::Symbol(_)) => GridKind::Schematic,
+                    Open::Item(Item::Footprint(_)) => GridKind::Board,
+                    Open::Part(_) => continue,
+                };
+                toolbar::round_grid(&mut t.it.grid, &mut t.canvas.background, kind);
+            }
+        }
+        let g = &mut self.gerber;
+        toolbar::round_grid(&mut g.grid, &mut g.canvas.background, GridKind::Board);
     }
 
     /// The project's folder name, or its name while unsaved.
@@ -5399,7 +5411,7 @@ impl TreeBehavior<'_> {
         if fit {
             pane.canvas.request_fit();
         }
-        toolbar::cursor_readout(ui, rect, pane.canvas.cursor_world);
+        toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, pane.it.grid, pane.it.snap);
         if (pane.it.grid, pane.it.snap) != (grid, snap) {
             self.panes.share_grid(view);
         }
@@ -6177,9 +6189,10 @@ impl eframe::App for PcbApp {
         });
         self.follow_visible_tabs();
         self.update_part_drag(ui.ctx());
-        // The grid menus change the display unit.
+        // The status bar and the settings change the display unit.
         if units::unit() != self.settings.unit {
             self.settings.unit = units::unit();
+            self.round_grids();
             self.save_settings();
         }
         if let Some(kind) = self.script.as_mut().and_then(Script::take_switch) {
@@ -6738,6 +6751,27 @@ fn side_by_side_tree(root: ViewId) -> Tree<Tab> {
     let right = tiles.insert_tab_tile(vec![pcb]);
     let root = tiles.insert_horizontal_tile(vec![left, right]);
     Tree::new(egui::Id::unique("main_tree"), root, tiles)
+}
+
+/// "Units: mm" at the status bar's right: a click opens the choice of display unit, which
+/// applies to the whole app.
+fn unit_picker(ui: &mut egui::Ui) {
+    let current = units::unit();
+    let button = ui
+        .add(
+            egui::Button::new(RichText::new(format!("Units: {}", current.label())).color(theme::text_dim()))
+                .frame(false),
+        )
+        .on_hover_text("Display unit of lengths, everywhere in the app");
+    egui::Popup::menu(&button).align(egui::RectAlign::TOP_END).show(|ui| {
+        ui.set_min_width(80.0);
+        for u in units::Unit::ALL {
+            if ui.selectable_label(u == current, u.label()).clicked() {
+                units::set_unit(u);
+                ui.close();
+            }
+        }
+    });
 }
 
 #[cfg(test)]

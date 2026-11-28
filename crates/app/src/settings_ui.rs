@@ -419,17 +419,21 @@ impl SettingsWindow {
                 }
             }
         });
-        rows.row(ui, "Length units", Some("Lengths shown and typed in the panels and the status bar."), |ui| {
-            let mut unit = units::unit();
-            for u in Unit::ALL {
-                ui.selectable_value(&mut unit, u, u.label());
-            }
-            if unit != units::unit() {
-                units::set_unit(unit);
-                settings.unit = unit;
-                changes.save = true;
-            }
-        });
+        rows.row(
+            ui,
+            "Length units",
+            Some("Lengths shown and typed everywhere (also at the status bar's right)."),
+            |ui| {
+                let mut unit = units::unit();
+                for u in Unit::ALL {
+                    ui.selectable_value(&mut unit, u, u.label());
+                }
+                if unit != units::unit() {
+                    // The app saves it and rounds the grids.
+                    units::set_unit(unit);
+                }
+            },
+        );
         reset(ui, rows, || {
             changes.theme = Some(Theme::default());
             if !settings.editor_themes.is_empty() {
@@ -438,7 +442,6 @@ impl SettingsWindow {
                 changes.editor_theme = Some(view::style::Editor::Schematic);
             }
             units::set_unit(Unit::default());
-            settings.unit = Unit::default();
             settings.ui_scale = None;
             changes.ui_scale = true;
             changes.save = true;
