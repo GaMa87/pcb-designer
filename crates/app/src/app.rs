@@ -297,6 +297,10 @@ enum Chosen {
     LocateLibrary(PathBuf),
 }
 
+/// What the net highlights were made of: the sheet shown last, the board's and its
+/// selections, the document revision and the net being routed.
+type HighlightKey = (ViewId, Vec<ObjectId>, Vec<ObjectId>, u64, Option<String>);
+
 /// Work the tab tree asks for while it is drawn (when it can't borrow all of
 /// `PcbApp`), done right after.
 enum Deferred {
@@ -409,8 +413,10 @@ pub struct PcbApp {
     unseen: Unseen,
     /// Board creation tools.
     pcb: PcbPlacer,
-    /// Inputs of the current cross-probe highlights (to skip unchanged frames).
-    probe_key: Option<(ViewId, Vec<ObjectId>, u64, Option<String>)>,
+    /// Inputs of the current net highlights (to skip unchanged frames).
+    probe_key: Option<HighlightKey>,
+    /// Each view's selection as of the last sync ([`Self::sync_selection`]).
+    synced: Vec<(ViewId, Vec<ObjectId>)>,
     script: Option<Script>,
     /// Commands picked in the native menu, run in the next `ui`.
     menu_cmds: Vec<Cmd>,
@@ -565,6 +571,7 @@ impl PcbApp {
             unseen: Unseen::default(),
             pcb,
             probe_key: None,
+            synced: Vec::new(),
             script: None,
             menu_cmds: Vec::new(),
             #[cfg(target_os = "macos")]
@@ -1470,7 +1477,7 @@ impl PcbApp {
         if editor == Editor::Pcb {
             self.gerber.restyle();
         }
-        // Cross-probe marks are drawn again.
+        // Net highlights are drawn again.
         self.probe_key = None;
     }
 
@@ -2463,33 +2470,65 @@ impl PcbApp {
         self.sch.set_tool(tool);
     }
 
-    /// Cross-probing: the active view's selection highlights the matching objects in the
-    /// views of the other kind (all sheets for the board), and nets on the board. The net
-    /// being routed is highlighted too. With nothing selected in the active view, the
-    /// other's selection probes (select in the schematic, switch to the board tab: the
-    /// footprints are highlighted); for the board that is the sheet shown last.
-    fn update_highlights(&mut self) {
-        let (here, there) = match self.active {
-            ViewId::Board => (ViewId::Board, self.sheet_view()),
-            sheet => (sheet, ViewId::Board),
+    /// Cross-probing: the schematic's and the board's selections are kept in sync. When a
+    /// view's selection changes (the active one's first), the other kind's views select
+    /// its counterpart instead of what they had (symbols ↔ footprints, schematic net
+    /// objects ↔ their tracks and vias); a new schematic selection also clears other
+    /// sheets'. Switching views changes nothing: the view switched to holds the
+    /// counterpart already.
+    fn sync_selection(&mut self) {
+        let known = |synced: &[(ViewId, Vec<ObjectId>)], view: ViewId| {
+            synced.iter().find(|(v, _)| *v == view).map_or(&[][..], |(_, s)| s.as_slice()).to_vec()
         };
-        let from =
-            if self.panes.selection(here).is_empty() && !self.panes.selection(there).is_empty() { there } else { here };
+        let changed = |p: &Pane| p.it.selection != known(&self.synced, p.view);
+        let from = match self.panes.find(self.active).filter(|p| changed(p)) {
+            Some(p) => p.view,
+            None => match self.panes.iter().find(|p| changed(p)) {
+                Some(p) => p.view,
+                None => return,
+            },
+        };
         let selection = self.panes.selection(from);
+        let doc = &mut self.project.lib.doc;
+        let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), &selection);
+        let mut views: Vec<ViewId> = self.panes.iter().map(|p| p.view).filter(|&v| v != from).collect();
+        // Sheets not shown yet hold their part too.
+        if from == ViewId::Board {
+            let sch = &doc.project().schematic;
+            for sheet in probe.objects.iter().filter_map(|&id| sch.sheet_of(id)).map(ViewId::Sheet) {
+                if !views.contains(&sheet) {
+                    views.push(sheet);
+                }
+            }
+        }
+        for view in views {
+            let ids = view::probe::synced_selection(doc.project(), from, &probe, view);
+            let pane = self.panes.get(view);
+            if pane.it.selection != ids {
+                pane.it.set_selection(&mut doc.target(view), ids);
+            }
+        }
+        self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
+    }
+
+    /// Net highlights: the nets of the selection (the board's and the sheet's shown last,
+    /// in sync), on the board with their pads and zones; or the net being routed.
+    fn update_highlights(&mut self) {
+        let sheet = self.sheet_view();
+        let (board, schematic) = (self.panes.selection(ViewId::Board), self.panes.selection(sheet));
         let routing = self.pcb.routing_net().or(self.pcb.zone_net()).map(str::to_string);
-        let key = Some((from, selection.clone(), self.doc().revision, routing.clone()));
+        let key = Some((sheet, board.clone(), schematic.clone(), self.doc().revision, routing.clone()));
         if key == self.probe_key {
             return;
         }
         self.probe_key = key;
         let doc = self.doc_mut();
-        let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), &selection);
-        let (project, views) = doc.project_and_views();
-        for view in views {
-            let objects: &[ObjectId] = if view.kind == from.kind() { &[] } else { &probe.objects };
-            view.set_probe(project, objects);
-        }
-        let nets = routing.map_or(probe.nets, |n| vec![n]);
+        let (project, conn, copper) = (doc.project(), doc.connectivity(), doc.copper());
+        let mut nets = view::probe::cross_probe(project, conn, copper, ViewKind::Board, &board).nets;
+        nets.extend(view::probe::cross_probe(project, conn, copper, ViewKind::Schematic, &schematic).nets);
+        nets.sort();
+        nets.dedup();
+        let nets = routing.map_or(nets, |n| vec![n]);
         doc.highlight_nets(&nets);
     }
 
@@ -4662,15 +4701,21 @@ impl PcbApp {
                 copper.items_of_net(i).map(|c| c.geo.bounds()).reduce(|a, b| a.union(b))
             })
             .flatten();
-        if self.active == ViewId::Board {
-            // The board shows the net through the schematic's selection.
-            let mut doc = self.project.lib.doc.target(ViewId::Board);
-            self.panes.get(ViewId::Board).it.set_selection(&mut doc, Vec::new());
-        } else {
+        let board_active = self.active == ViewId::Board;
+        if !board_active {
             self.show_view(view);
         }
         let pane = self.panes.get(view);
-        pane.it.set_selection(&mut self.project.lib.doc.target(view), ids);
+        pane.it.set_selection(&mut self.project.lib.doc.target(view), ids.clone());
+        if board_active {
+            // The board selects the net's copper; both sides are set, so nothing to sync.
+            let doc = &mut self.project.lib.doc;
+            let probe =
+                view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), ViewKind::Schematic, &ids);
+            let board = view::probe::synced_selection(doc.project(), view, &probe, ViewId::Board);
+            self.panes.get(ViewId::Board).it.set_selection(&mut doc.target(ViewId::Board), board);
+            self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
+        }
         if !zoom {
             return;
         }
@@ -6156,6 +6201,7 @@ impl eframe::App for PcbApp {
             ctx.request_repaint();
         }
 
+        self.sync_selection();
         self.update_highlights();
 
         // Model changed (any source): drop stale selections, refresh highlights.

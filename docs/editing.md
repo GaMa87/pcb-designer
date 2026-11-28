@@ -45,6 +45,12 @@ box adds to the selection. What the box will select shows as selected while you 
 A box never selects a part's reference or value text on its own; it takes them along
 with their symbol or footprint (click one to select just the text).
 
+The schematic and the board share one selection. Selecting parts on one side selects
+their footprints or symbols on the other (replacing what was selected there); a wire,
+label or junction selects its net's tracks and vias, and a track or via its net's wires,
+labels and junctions. The selected nets are highlighted on the board, pads included.
+Clearing the selection on either side clears it on both.
+
 With several objects selected, Properties shows **Shared properties**: the ones all of
 them have, such as the width and layer of tracks, Locked of tracks, vias and parts, the
 size of texts or the rotation of parts. A change sets it on all of them (one undo step);

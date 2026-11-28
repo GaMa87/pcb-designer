@@ -1253,8 +1253,19 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   hierarchical as a small arrow before it; `LabelShape::points` says which ends are
   pointed. Label text goes through `Text::upright` (turned 180° with swapped alignment
   instead of upside down or reading downwards).
-- `cross_probe` (pure): selection ↔ symbols/footprints, wires ↔ copper of their nets;
-  the routed net wins. Probes from the board go to every sheet view.
+- Cross-probing is a shared selection. `cross_probe` (pure): selection → the other
+  side's objects (symbols ↔ footprints by component, schematic net objects ↔ the net's
+  tracks and vias; indexed, no per-object scans) and the nets; `synced_selection` says
+  what each view takes (the board everything, a sheet its own part of a board
+  selection, other sheets nothing when a sheet's selection changed: one schematic
+  selection at a time). `App::sync_selection` (per frame) compares every pane's
+  selection with `App::synced` and pushes from the changed one (the active first),
+  making panes for sheets not shown yet; switching views pushes nothing. Code that sets
+  both sides itself (`select_net` on the board) records `synced` so nothing is pushed
+  back. Net highlights come from the board's and the last sheet's selections together
+  (an unrouted net still lights its pads); the routed net wins. Gotcha: double-clicking
+  a sheet symbol selects it first, which is a new schematic selection and clears the
+  other sheets'.
 - Themes: `style::Palette` (`DARK`, `LIGHT`), baked into scene instances. The app's
   theme is a global (`set_theme`, `app_theme`); each `style::Editor` (Schematic, Pcb,
   Simulation) may have its own (`set_editor_theme`, `None` follows the app). Drawing
@@ -1665,8 +1676,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   board's ratsnest by net index (routed, n unrouted, no pads), cached per document
   revision and drawn with `show_rows`. A click is `PcbApp::select_net`: the net's
   wires, labels and junctions on the sheet worked on (else the first sheet with any;
-  the parts when it has no wires); with the board active its selection is cleared so
-  the cross-probe shows the net's copper. A double click also fits the active view.
+  the parts when it has no wires); with the board active the board selects the net's
+  tracks and vias too. A double click also fits the active view.
   Rows show the net class; the context menu assigns one (`NetsAct::SetClass`).
 - **Board setup** (`pcb_ui::board_setup`): the Default class's sizes and the board
   rules, then a card per net class (name and nets commit on Enter / focus loss through

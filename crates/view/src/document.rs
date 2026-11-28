@@ -508,9 +508,7 @@ impl Document {
     pub fn restyle_editor(&mut self, editor: crate::style::Editor) {
         let project = self.editor.project();
         for view in self.sheets.iter_mut().chain([&mut self.board]).filter(|v| v.editor() == editor) {
-            let probed = view.probed().to_vec();
             view.rebuild(project);
-            view.set_probe(project, &probed);
         }
         match editor {
             crate::style::Editor::Schematic => {

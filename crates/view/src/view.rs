@@ -152,8 +152,6 @@ pub struct View {
     nets: Vec<String>,
     /// Positions of design rule violations (board).
     drc: Vec<(Point, Severity)>,
-    /// Cross-probed objects.
-    probed: Vec<ObjectId>,
     /// What the net labels were drawn for (board); None: none drawn, or out of date.
     labels: Option<LabelsDrawn>,
 }
@@ -178,8 +176,6 @@ const CONNECTIVITY_ITEM: u64 = 3 << 62;
 const PREVIEW_ITEM: u64 = (3 << 62) | 1;
 /// Scene item of the highlighted nets.
 const NET_ITEM: u64 = (3 << 62) | 2;
-/// Scene item of cross-probed objects.
-const PROBE_ITEM: u64 = (3 << 62) | 3;
 /// Design rule violation markers.
 const DRC_ITEM: u64 = (3 << 62) | 4;
 /// The drawing frame of a schematic sheet.
@@ -231,7 +227,6 @@ impl View {
             hover: None,
             nets: Vec::new(),
             drc: Vec::new(),
-            probed: Vec::new(),
             labels: None,
         };
         v.draw_all(project);
@@ -1002,10 +997,6 @@ impl View {
         &self.nets
     }
 
-    pub fn probed(&self) -> &[ObjectId] {
-        &self.probed
-    }
-
     /// The layer of symbol and sheet fills: left out of highlights (which cover the
     /// body with a translucent rectangle instead).
     fn fill_layer(&self) -> Option<RLayer> {
@@ -1013,36 +1004,6 @@ impl View {
             Layers::Sch(l) => Some(l.body_fill),
             _ => None,
         }
-    }
-
-    /// Highlight objects selected in the other view (cross-probing; empty clears).
-    pub fn set_probe(&mut self, project: &Project, ids: &[ObjectId]) {
-        let _theme = crate::style::scope(self.editor());
-        self.probed = ids.to_vec();
-        if ids.is_empty() {
-            self.scene.remove_item(PROBE_ITEM);
-            return;
-        }
-        let layer = self.hover_layer;
-        let mut out = Vec::new();
-        for &id in ids {
-            let mut p = Painter::default();
-            if !self.draw_object(project, id, &mut p) {
-                continue;
-            }
-            let fill = self.fill_layer();
-            out.extend(p.out.into_iter().filter(|(l, _)| Some(*l) != fill).map(|(_, mut inst)| {
-                inst.color = pal().probe;
-                (layer, inst)
-            }));
-            if matches!(id, ObjectId::Symbol(_) | ObjectId::Footprint(_) | ObjectId::Sheet(_))
-                && let Some(b) = p.bounds
-            {
-                let size = [(b.width() as f64 * 1e-6) as f32, (b.height() as f64 * 1e-6) as f32];
-                out.push((layer, Instance::rect(mmf(b.center()), size, 0.0, 0.0, pal().probe_fill)));
-            }
-        }
-        self.scene.set_item(PROBE_ITEM, out);
     }
 
     // ------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 use editor_core::Command;
 use model::*;
 use view::demo::demo_project;
-use view::probe::cross_probe;
+use view::probe::{cross_probe, synced_selection};
 use view::{Document, ViewId, ViewKind};
 
 fn component(doc: &Document, refdes: &str) -> Id {
@@ -42,25 +42,51 @@ fn nets_probe_between_wires_and_tracks() {
         .items_of_net(idx)
         .find_map(|c| if let editor_core::copper::CopperItem::Track(t) = c.item { Some(t) } else { None })
         .expect("routed");
-    // And back: the track shows the net's wires in the schematic.
+    // The wire selects the net's tracks and vias on the board.
+    let copper_ids: Vec<ObjectId> = doc
+        .copper()
+        .items_of_net(idx)
+        .filter_map(|c| match c.item {
+            editor_core::copper::CopperItem::Track(t) => Some(ObjectId::Track(t)),
+            editor_core::copper::CopperItem::Via(v) => Some(ObjectId::Via(v)),
+            _ => None,
+        })
+        .collect();
+    let mut sorted = copper_ids.clone();
+    sorted.sort();
+    assert_eq!(p.objects, sorted);
+    // And back: the track selects the net's wires in the schematic.
     let p = probe(&mut doc, ViewKind::Board, &[ObjectId::Track(track)]);
     assert_eq!(p.nets, vec![net]);
     assert!(p.objects.contains(&ObjectId::Wire(wire)));
-    // Highlights reach the views.
+    assert!(p.objects.iter().all(|o| matches!(o, ObjectId::Wire(_) | ObjectId::Label(_) | ObjectId::Junction(_))));
+    // Highlights reach the board.
     doc.highlight_nets(&p.nets);
     assert_eq!(doc.board.highlighted_nets(), p.nets.as_slice());
-    // The wire is on the Indicator sheet: its view shows the probe, the root's doesn't.
-    let sheet = ViewId::Sheet(doc.project().schematic.wires.get(wire).unwrap().sheet);
-    assert_ne!(sheet, doc.root());
-    let counts = |doc: &Document| [doc.view(sheet).scene.instance_count(), doc.schematic().scene.instance_count()];
-    let before = counts(&doc);
-    let (project, views) = doc.project_and_views();
-    for view in views.filter(|v| v.kind == ViewKind::Schematic) {
-        view.set_probe(project, &p.objects);
-    }
-    let after = counts(&doc);
-    assert!(after[0] > before[0]);
-    assert_eq!(after[1], before[1]);
+}
+
+#[test]
+fn selections_sync_between_the_editors() {
+    let mut doc = Document::new(demo_project());
+    let r1 = component(&doc, "R1");
+    let sym = doc.project().schematic.symbols_of(r1).next().unwrap();
+    let (sym, sheet) = (sym.id, ViewId::Sheet(sym.sheet));
+    let fp = doc.project().board.footprint_of(r1).unwrap().id;
+    let other = doc.project().schematic.sheets.iter().map(|s| ViewId::Sheet(s.id)).find(|&v| v != sheet).unwrap();
+
+    // A symbol: the board selects its footprint, other sheets drop theirs.
+    let p = probe(&mut doc, ViewKind::Schematic, &[ObjectId::Symbol(sym)]);
+    let project = doc.project();
+    assert_eq!(synced_selection(project, sheet, &p, ViewId::Board), [ObjectId::Footprint(fp)]);
+    assert_eq!(synced_selection(project, sheet, &p, other), []);
+    // The footprint: its symbol on its sheet only.
+    let p = probe(&mut doc, ViewKind::Board, &[ObjectId::Footprint(fp)]);
+    let project = doc.project();
+    assert_eq!(synced_selection(project, ViewId::Board, &p, sheet), [ObjectId::Symbol(sym)]);
+    assert_eq!(synced_selection(project, ViewId::Board, &p, other), []);
+    // Nothing selected clears the other side.
+    let p = probe(&mut doc, ViewKind::Board, &[]);
+    assert_eq!(synced_selection(doc.project(), ViewId::Board, &p, sheet), []);
 }
 
 #[test]
