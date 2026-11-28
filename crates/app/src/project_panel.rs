@@ -148,6 +148,8 @@ pub enum Act {
     RenameCategory(u64, Group, String),
     Delete(u64, ObjectId),
     Place(Owner, Id),
+    /// A part's row was dragged: drop it on a canvas to place it there.
+    DragPart(Owner, Id),
     CopyToProject(u64, Id),
     /// Update project parts from their libraries (`None`: all that changed).
     Update(Option<Id>),
@@ -896,15 +898,20 @@ impl ProjectPanel {
         let node = row.node;
         let info = &node.data;
         // Sub-sheets can be dragged onto other sheets (not while searching: the rows
-        // don't show the hierarchy then).
-        let draggable = matches!(node.id, NodeId::Sheet(_)) && info.editable && !self.state.is_searching();
+        // don't show the hierarchy then), parts onto a canvas to place them.
+        let draggable = match node.id {
+            NodeId::Sheet(_) => info.editable && !self.state.is_searching(),
+            NodeId::Item(_, ObjectId::LibPart(_)) => true,
+            _ => false,
+        };
         let sense = if draggable { Sense::click_and_drag() } else { Sense::click() };
         let r = ui.interact(rect, tree_id().with(node.id), sense);
-        if let NodeId::Sheet(s) = node.id
-            && draggable
-            && r.drag_started()
-        {
-            self.drag = Some(s);
+        if draggable && r.drag_started() {
+            match node.id {
+                NodeId::Sheet(s) => self.drag = Some(s),
+                NodeId::Item(owner, ObjectId::LibPart(p)) => act = Some(Act::DragPart(owner, p)),
+                _ => {}
+            }
         }
         let painter = ui.painter_at(rect);
         let visuals = ui.visuals();

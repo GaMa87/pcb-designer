@@ -20,7 +20,8 @@ item in the preview tab (in italics), which the next item replaces; double-click
 Enter) opens it in a tab of its own, as does editing it or double-clicking the preview's
 tab. Past the most library tabs (Settings → Libraries, 10 by default) the tabs used
 longest ago close; nothing is lost, edits stay in the library until it's saved.
-Right-click for more: place a part, copy it to the Project Library (where it can be
+Drag a part from the tree onto the schematic (a board part onto the board) to place it
+where you drop it. Right-click for more: place a part, copy it to the Project Library (where it can be
 changed for this design only), create, duplicate, rename or delete items, and save, reveal
 or remove libraries.
 
@@ -92,7 +93,9 @@ library or category row to open or close it.
 - **Search** matches every word in the name, category, description and properties (an
   MPN, say), and shows every category with matches open.
 - Click a part to preview its symbol or footprint; double-click it (or Enter) to place it,
-  copying it into the Project Library first.
+  copying it into the Project Library first. Or drag it onto the schematic (board parts
+  onto the board): it is placed where you drop it. Either way the Place tool stays on
+  for more copies (Esc ends it); a drag let go anywhere else places nothing.
 - **P** on the schematic or the board opens the panel with the search field focused:
   type, ↓, Enter, then click on the canvas. Esc clears the search, a second Esc goes back
   to the canvas.

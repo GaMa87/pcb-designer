@@ -1,7 +1,7 @@
 //! The Parts panel: every part of the workspace's libraries that the active editor can
 //! place (schematic parts on the schematic, board parts on the board), grouped by
 //! library and filtered by a search field, with a preview of the selected part. Double
-//! click or Enter starts the Place tool.
+//! click or Enter starts the Place tool; dragging a part onto a canvas places it there.
 
 use std::collections::HashSet;
 
@@ -273,6 +273,8 @@ impl PartsPanel {
             ui.add_space(4.0);
         }
         let list_height = (list_height - if no_parts { 40.0 } else { 0.0 }).max(40.0);
+        // A part's row dragged onto a canvas places it there.
+        let mut dragged = None;
         let out = {
             let mut menu = |ui: &mut Ui, i: usize| {
                 let Row::Part { key, part, .. } = rows[i] else {
@@ -311,6 +313,11 @@ impl PartsPanel {
                     nav_list::dim(ui, &count.to_string());
                 }
                 Row::Part { key, part, nested } => {
+                    // Over the row's click sense: drags only, so clicks still select it.
+                    let drag = ui.interact(ui.max_rect(), list_id().with(("drag", i)), egui::Sense::drag());
+                    if drag.drag_started() {
+                        dragged = Some(Act::DragPart(owner(*key), *part));
+                    }
                     // Names line up with the library titles (after the chevron's room), or
                     // the category names.
                     ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
@@ -377,6 +384,9 @@ impl PartsPanel {
         if let Some(Row::Part { key, part, .. }) = out.activate.map(|i| &rows[i]) {
             self.selected = Some((*key, *part));
             act = Some(Act::Place(owner(*key), *part));
+        }
+        if let Some(d) = dragged {
+            act = Some(d);
         }
         if matches!(act, Some(Act::Place(..))) {
             // The canvas takes the keys (R, X, Esc) of the part being placed.

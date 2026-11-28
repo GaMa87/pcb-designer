@@ -1662,7 +1662,17 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   in rows truncate: an overflowing row would widen the panel's ui, so the preview takes
   the width from before the list. Actions are the Project
   panel's `Act`s (`Place` imports into the Project Library like the tree). Placing
-  surrenders the field's and list's focus so the canvas gets R / X / Esc. P is
+  surrenders the field's and list's focus so the canvas gets R / X / Esc. Drag and drop
+  (the Parts panel and the Project tree's part rows): a part row has a drag-only sense
+  on top of its click sense (`nav_list` rows only sense clicks; the tree's part rows
+  sense both), a drag start is `Act::DragPart` → `App::part_drag` (`PartDrag`). The
+  canvas isn't `hovered` while another widget is dragged, so `view_ui` takes
+  `contains_pointer` of a canvas of the right kind (`drop_here`: sheets for schematic
+  parts, the board for board parts) as hovering: it marks `over`, feeds the tool the
+  pointer, and a release there is the placing click (`place_click`). After the tiles,
+  `update_part_drag` starts the Place tool (`place_part`, focus surrendered) when the
+  drag enters such a canvas, shows the part's name at the pointer elsewhere, and on a
+  release anywhere else ends the tool it started. P is
   `SchFindPart` / `PcbFindPart` (two actions, as an action has one context); power ports
   moved to ⌘P. The preview is `preview::Preview`, invalidated when the library changes.
   A link between the search field and the list (`kicad_link`, always visible) counts
@@ -2143,7 +2153,6 @@ defers.
   the mask area from the outline's contour (bounding box today), true clear polarity,
   G74 arcs, LM, thermal primitives, slots in drill files.
 - Clipboard: carrying a paste between the schematic and the board.
-- Parts panel: dragging a part from the list onto the canvas.
 - Cutouts that split a zone into two pieces (refused today; would need a second zone).
 - Routing: diff pairs (routing and shoving them as pairs), length tuning (meanders);
   shoving arc tracks, and the Route tool's arc corner styles while shoving or walking

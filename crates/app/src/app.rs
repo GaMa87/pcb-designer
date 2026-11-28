@@ -297,6 +297,23 @@ enum Chosen {
     LocateLibrary(PathBuf),
 }
 
+/// A part dragged from the Project tree or the Parts panel onto a canvas. Over a canvas
+/// that places it (a sheet for schematic parts, the board for board parts) it starts the
+/// Place tool there; the release places it, and the tool stays on.
+#[derive(Clone, Debug)]
+struct PartDrag {
+    owner: Owner,
+    part: Id,
+    name: String,
+    board: bool,
+    /// The canvas under the pointer that takes the part (set while drawing it).
+    over: Option<ViewId>,
+    /// Where the drag started the Place tool.
+    started: Option<ViewId>,
+    /// The release placed the part.
+    dropped: bool,
+}
+
 /// What the net highlights were made of: the sheet shown last, the board's and its
 /// selections, the document revision and the net being routed.
 type HighlightKey = (ViewId, Vec<ObjectId>, Vec<ObjectId>, u64, Option<String>);
@@ -358,6 +375,8 @@ pub struct PcbApp {
     /// The clip being carried and the view it was pasted into; it moves to the sheet
     /// under the pointer.
     carry_clip: Option<(ViewId, Clip)>,
+    /// A part dragged from the Project tree or the Parts panel.
+    part_drag: Option<PartDrag>,
     hovered: Option<ViewId>,
     properties: Properties,
     libraries: Libraries,
@@ -530,6 +549,7 @@ impl PcbApp {
             paste_text: None,
             copy_out: None,
             carry_clip: None,
+            part_drag: None,
             hovered: None,
             properties: Properties::default(),
             libraries: Libraries::default(),
@@ -2334,6 +2354,69 @@ impl PcbApp {
         self.sch.place(part);
     }
 
+    /// Start dragging a part from library `owner` (Project tree, Parts panel).
+    fn start_part_drag(&mut self, owner: Owner, part: Id) {
+        let lib = match owner {
+            Owner::Project => Some(&self.project.lib),
+            Owner::Lib(k) => self.libraries.by_key(k).map(|l| &l.lib),
+        };
+        let Some(p) = lib.and_then(|l| l.library().parts.get(part)) else { return };
+        let (name, board) = (p.name.clone(), p.is_board_part());
+        self.part_drag = Some(PartDrag { owner, part, name, board, over: None, started: None, dropped: false });
+    }
+
+    /// Per frame, after the canvases: a dragged part entering a canvas that takes it
+    /// starts the Place tool there; its name follows the pointer elsewhere. Released
+    /// anywhere but where it started the tool, the tool ends again.
+    fn update_part_drag(&mut self, ctx: &egui::Context) {
+        let Some(d) = self.part_drag.clone() else { return };
+        if !ctx.input(|i| i.pointer.primary_down()) {
+            self.part_drag = None;
+            if d.started.is_some() && !d.dropped {
+                if d.board {
+                    self.set_pcb_tool(PcbTool::Select);
+                } else {
+                    self.set_sch_tool(SchTool::Select);
+                }
+            }
+            return;
+        }
+        ctx.request_repaint();
+        match d.over {
+            Some(view) if d.started != Some(view) => {
+                self.active = view;
+                self.focus = Focus::Project;
+                let key = match d.owner {
+                    Owner::Project => None,
+                    Owner::Lib(k) => Some(k),
+                };
+                self.place_part(key, d.part);
+                // Keys (R, X, Esc) go to the canvas, not a panel's list or field.
+                ctx.memory_mut(|m| {
+                    if let Some(id) = m.focused() {
+                        m.surrender_focus(id);
+                    }
+                });
+                if let Some(d) = &mut self.part_drag {
+                    d.started = Some(view);
+                }
+            }
+            Some(_) => {}
+            None => {
+                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(pos) = ctx.pointer_latest_pos() {
+                    egui::Area::new(egui::Id::unique("part_drag"))
+                        .order(egui::Order::Tooltip)
+                        .fixed_pos(pos + egui::vec2(14.0, 10.0))
+                        .interactable(false)
+                        .show(ctx, |ui| {
+                            egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(&d.name));
+                        });
+                }
+            }
+        }
+    }
+
     /// After tab changes (clicks, drag and drop, closing): keyboard focus goes to a view
     /// or item tab that is visible.
     fn follow_visible_tabs(&mut self) {
@@ -3895,6 +3978,7 @@ impl PcbApp {
                     self.set_status(e);
                 }
             }
+            Act::DragPart(owner, part) => self.start_part_drag(owner, part),
             Act::Place(Owner::Project, part) => self.place_part(None, part),
             Act::Place(Owner::Lib(key), part) => self.place_part(Some(key), part),
             Act::CopyToProject(key, part) => {
@@ -5103,6 +5187,7 @@ struct TreeBehavior<'a> {
     active: &'a mut ViewId,
     focus: &'a mut Focus,
     carry_clip: &'a mut Option<(ViewId, Clip)>,
+    part_drag: &'a mut Option<PartDrag>,
     hovered: &'a mut Option<ViewId>,
     deferred: &'a mut Vec<Deferred>,
     sch: &'a mut SchPlacer,
@@ -5337,11 +5422,31 @@ impl TreeBehavior<'_> {
             *self.active = view;
             *self.focus = Focus::Project;
         }
+        // A part dragged here from a panel: the canvas doesn't count as hovered while
+        // another widget is dragged, so the pointer is taken while it's over it.
+        let drop_here = response.contains_pointer()
+            && self.part_drag.as_ref().is_some_and(|d| d.board == (kind == ViewKind::Board));
+        if drop_here && let Some(d) = self.part_drag.as_mut() {
+            d.over = Some(view);
+        }
+        let hover_pos =
+            response.hover_pos().or_else(|| drop_here.then(|| ui.input(|i| i.pointer.latest_pos())).flatten());
+        // Pressed on the canvas, or a dragged part released over it.
+        let place_click = (response.hovered() && ui.input(|i| i.pointer.primary_pressed()))
+            || (drop_here
+                && self.part_drag.as_ref().is_some_and(|d| d.started == Some(view))
+                && ui.input(|i| i.pointer.primary_released()));
+        if place_click
+            && drop_here
+            && let Some(d) = self.part_drag.as_mut()
+        {
+            d.dropped = true;
+        }
         // The schematic tools work on the sheet the pointer is in.
         let sheet = view.sheet();
         if let Some(s) = sheet
             && self.sch.is_placing()
-            && response.hovered()
+            && (response.hovered() || drop_here)
         {
             switch_sheet(self.sch, doc, s);
         }
@@ -5406,7 +5511,7 @@ impl TreeBehavior<'_> {
                 // routing does to copper; Alt: the grid only.
                 let tol = (8.0 * pixel) as Coord;
                 let grid_only = ui.input(|i| i.modifiers.alt);
-                let world = response.hover_pos().map(|p| {
+                let world = hover_pos.map(|p| {
                     let [x, y] = pane.canvas.screen_to_world(p);
                     let raw = Point::mm(x, y);
                     self.sch.steer(raw, pixel);
@@ -5415,19 +5520,18 @@ impl TreeBehavior<'_> {
                 });
                 self.sch.hover(doc, world);
                 if let Some(p) = world
-                    && response.hovered()
+                    && place_click
                     && !on_edit
-                    && ui.input(|i| i.pointer.primary_pressed())
                     && let Err(e) = self.sch.click(doc, p)
                 {
                     *self.status = Some((e, Instant::now()));
                 }
             }
-            if response.hovered() {
+            if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else if kind == ViewKind::Board && self.pcb.is_placing() {
-            let world = response.hover_pos().map(|p| {
+            let world = hover_pos.map(|p| {
                 let [x, y] = pane.canvas.screen_to_world(p);
                 let raw = Point::mm(x, y);
                 (raw, pane.it.snap(raw))
@@ -5443,14 +5547,13 @@ impl TreeBehavior<'_> {
             (self.pcb.free, self.pcb.force) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
             self.pcb.hover(doc, world, tol);
             if world.is_some()
-                && response.hovered()
+                && place_click
                 && !on_edit
-                && ui.input(|i| i.pointer.primary_pressed())
                 && let Err(e) = self.pcb.click(doc)
             {
                 *self.status = Some((e, Instant::now()));
             }
-            if response.hovered() {
+            if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else {
@@ -6048,6 +6151,9 @@ impl eframe::App for PcbApp {
             .filter(|(_, t)| matches!(t, Tile::Container(Container::Tabs(_))))
             .map(|(&id, _)| id)
             .collect();
+        if let Some(d) = &mut self.part_drag {
+            d.over = None;
+        }
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
             let mut behavior = TreeBehavior {
                 tab_groups,
@@ -6057,6 +6163,7 @@ impl eframe::App for PcbApp {
                 active: &mut self.active,
                 focus: &mut self.focus,
                 carry_clip: &mut self.carry_clip,
+                part_drag: &mut self.part_drag,
                 hovered: &mut self.hovered,
                 deferred: &mut self.deferred,
                 sch: &mut self.sch,
@@ -6081,6 +6188,7 @@ impl eframe::App for PcbApp {
             }
         });
         self.follow_visible_tabs();
+        self.update_part_drag(ui.ctx());
         // The grid menus change the display unit.
         if units::unit() != self.settings.unit {
             self.settings.unit = units::unit();
