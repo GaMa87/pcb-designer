@@ -12,6 +12,7 @@ use model::*;
 use crate::bend::{self, Posture};
 pub use crate::bend::{Bend, Corners};
 use crate::document::Document;
+use crate::hint::Hint;
 use crate::measure::{BoardSnap, Clearance, Measure};
 use editor_core::clearance::{self, Gap};
 
@@ -638,6 +639,36 @@ impl PcbPlacer {
     /// The layer the via at the end of the leg being drawn goes to (L armed it).
     pub fn via_to(&self) -> Option<LayerId> {
         self.via_to.filter(|_| self.start.is_some())
+    }
+
+    /// The status bar's hint: the tool's usage, or what the copper at the pointer runs
+    /// into.
+    pub fn status_hint(&self, doc: &Document) -> Hint {
+        let armed = self.via_to().map(|l| {
+            let board = &doc.project().board;
+            board.layers.iter().find(|x| x.id == l).map_or(format!("{l:?}"), |x| x.name.clone())
+        });
+        let short = self.stopped_short().and_then(|r| r.blocked.as_ref());
+        match self.clash() {
+            None if let Some(layer) = armed => Hint::new(format!(
+                "Via to {layer} at the leg's end · click places both · L next layer · Esc removes the via"
+            )),
+            None if let Some(c) = short => {
+                Hint::warn(format!("Stops short: {} · click adds up to there · Shift: straight", c.message))
+            }
+            Some(c) if !self.allows_violations() => {
+                Hint::warn(format!("Can't add here: {} · Shift+click adds it anyway", c.message))
+            }
+            Some(c) => Hint::warn(format!("Violation: {}", c.message)),
+            None if self.tool == PcbTool::Measure && self.settings.clearance => {
+                Hint::new(crate::measure::CLEARANCE_HINT)
+            }
+            None if self.tool == PcbTool::Route => {
+                let wheel = if cfg!(target_os = "macos") { "⌘+wheel" } else { "Ctrl+wheel" };
+                Hint::new(format!("{} · {wheel} width", self.tool.hint()))
+            }
+            None => Hint::new(self.tool.hint()),
+        }
     }
 
     /// The rule the copper at the cursor would break (route leg or via).

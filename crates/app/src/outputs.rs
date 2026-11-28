@@ -226,6 +226,11 @@ impl Default for GerberPane {
 }
 
 impl GerberPane {
+    /// The status bar's hint: the measure tool's, while it's on.
+    pub fn status_hint(&self) -> Option<view::hint::Hint> {
+        self.measuring.then(|| view::hint::Hint::new(view::measure::HINT))
+    }
+
     /// Read the files from `dir` again (keeping the camera), showing only `only` if given.
     pub fn load(&mut self, dir: &Path, only: Option<&str>) {
         let first = self.view.is_none();
@@ -340,7 +345,6 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
             act = Some(GerberAct::Focus);
         }
         if pane.measuring {
-            toolbar::hint(ui, rect, view::measure::HINT);
             let tol = (8.0 / pane.canvas.camera.zoom * 1e6) as Coord;
             let free = ui.input(|i| i.modifiers.alt);
             let at = response.hover_pos().map(|p| {

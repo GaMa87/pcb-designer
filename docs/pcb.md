@@ -67,10 +67,10 @@ The Route tool has three modes (Tool settings, or **Shift+R** to cycle):
   rest.
 - **Walk around**: the leg goes round obstacles on the shorter side; nothing moves.
 - **Highlight collisions**: a leg that breaks the design rules is drawn in the warning
-  colour with a marker where it clashes, the hint bar says why, and the click is refused.
+  colour with a marker where it clashes, the status bar says why, and the click is refused.
 
 In Shove and Walk around modes, a leg that can't get to the pointer stops at the furthest
-point that works (the hint bar says what's in the way) and a click adds it up to there. In
+point that works (the status bar says what's in the way) and a click adds it up to there. In
 every mode, Shift+click adds the leg as drawn anyway (Shift+L for the via while routing), and **Allow violations** in
 the tool settings always does in Highlight mode; DRC then flags it.
 

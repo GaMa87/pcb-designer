@@ -12,6 +12,7 @@ use editor_core::query::{PartState, part_statuses};
 use egui::{RichText, WidgetText};
 use egui_tiles::{Behavior, Container, SimplificationOptions, Tile, TileId, Tiles, Tree, UiResponse};
 use model::*;
+use view::hint::Hint;
 use view::item::Item;
 
 use crate::file_dialog::{Dialog, Kind};
@@ -4903,6 +4904,7 @@ impl PcbApp {
                 }
             };
             let has_editor = editor.is_some();
+            let hint = self.status_hint();
             if let Some((title, cursor, (grid, snap), selected)) = editor {
                 ui.label(RichText::new(title).color(theme::accent()));
                 match cursor {
@@ -4942,14 +4944,32 @@ impl PcbApp {
                     }
                     ui.separator();
                 }
-                if has_editor {
-                    ui.label(
-                        RichText::new("Drag: move · Box: select · Middle/right drag: pan · Wheel: zoom · V: fit")
-                            .color(theme::text_dim()),
-                    );
+                if let Some(hint) = hint {
+                    let color = if hint.warn { theme::warn() } else { theme::text_dim() };
+                    // Truncated to the room the left side leaves.
+                    ui.add(egui::Label::new(RichText::new(hint.text).color(color)).truncate());
                 }
             });
         });
+    }
+
+    /// The usage hint of the editor in focus: the focused item tab's, else the project
+    /// view under the pointer's, else the Gerber tab's or the active view's.
+    fn status_hint(&self) -> Option<Hint> {
+        if let Some((l, t)) = self.focused_lib_ref().zip(self.focused_tab()) {
+            return matches!(t.open, Open::Item(_)).then(|| t.status_hint(l));
+        }
+        let view = match (self.hovered, self.focus) {
+            (Some(v), _) => v,
+            (None, Focus::Gerber) => return self.gerber.status_hint(),
+            (None, Focus::Simulation(_)) => return None,
+            (None, _) if !self.is_open(self.active) => return None,
+            (None, _) => self.active,
+        };
+        Some(match view.kind() {
+            ViewKind::Schematic => Hint::new(self.sch.tool().hint()),
+            ViewKind::Board => self.pcb.status_hint(self.doc()),
+        })
     }
 
     /// The project's folder name, or its name while unsaved.

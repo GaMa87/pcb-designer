@@ -350,10 +350,14 @@ fn routing_keeps_clearance_to_other_nets() {
     t.settings.corners = view::bend::Corners::Deg90;
     t.hover(&mut doc, Some((j1, j1)), mm(0.3));
     t.click(&mut doc).unwrap();
-    // Straight onto the pad of the other net: refused.
+    let hint = t.status_hint(&doc);
+    assert!(!hint.warn && hint.text.starts_with(PcbTool::Route.hint()), "{hint:?}");
+    // Straight onto the pad of the other net: refused, and the status bar says why.
     t.hover(&mut doc, Some((j2, j2)), mm(0.3));
     let clash = t.clash().expect("a clash").clone();
     assert!(clash.message.contains("touch"), "{}", clash.message);
+    let hint = t.status_hint(&doc);
+    assert!(hint.warn && hint.text.starts_with("Can't add here") && hint.text.contains(&clash.message), "{hint:?}");
     assert!(t.click(&mut doc).is_err());
     assert!(doc.project().board.tracks.is_empty());
     // Away from it: fine.

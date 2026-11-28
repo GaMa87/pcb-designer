@@ -1611,6 +1611,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   their fill, like the side bars' buttons: a dock button is 32 pt (`DOCK_BUTTON`, bar
   40 pt), a tool bar button 34 pt (`toolbar::BUTTON`, its fill 1 pt inside so
   neighbours' fills don't touch); the header and view buttons follow `BUTTON`.
+- **Usage hints** are in the status bar (right side, truncated), not over the canvas:
+  `PcbPlacer::status_hint` (with the route clash / stops-short warnings), `Tool::hint` /
+  `SchTool::hint`, `ItemTab::status_hint`, `GerberPane::status_hint`, as
+  `view::hint::Hint`. `PcbApp::status_hint` picks the editor: the focused item tab, else
+  the project view hovered last frame (the status bar is drawn before the canvases), else
+  the Gerber tab or the active view. It's computed from state, not left by the canvas.
 - **Icons** (`icons.rs`) are SVG files: generic ones copied from Tabler
   (`crates/app/icons/tabler/`, MIT, with its licence), electronics ones our own in
   Tabler's style (`crates/app/icons/`: 24×24 viewBox, stroke 2, round caps and joins).

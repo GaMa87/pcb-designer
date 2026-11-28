@@ -15,8 +15,7 @@ use crate::theme;
 use crate::toolbar::{self, ToolButton};
 use crate::units;
 
-/// Floating tool bar, header (active layer, routing status) and usage hint over the
-/// board canvas. Returns a newly chosen tool.
+/// Floating tool bar and header (active layer, routing status) over the board canvas. Returns a newly chosen tool.
 pub fn toolbar(
     ui: &mut egui::Ui,
     canvas: egui::Rect,
@@ -93,40 +92,6 @@ pub fn toolbar(
                 .on_hover_text(tip.join("\n"));
         }
     });
-    // Where the router stops short, what's in the way.
-    let short = pcb.stopped_short().and_then(|r| r.blocked.as_ref());
-    let armed = pcb.via_to().map(|l| {
-        let board = &doc.project().board;
-        board.layers.iter().find(|x| x.id == l).map_or(format!("{l:?}"), |x| x.name.clone())
-    });
-    match pcb.clash() {
-        None if let Some(layer) = &armed => toolbar::hint(
-            ui,
-            canvas,
-            &format!("Via to {layer} at the leg's end · click places both · L next layer · Esc removes the via"),
-        ),
-        None if let Some(c) = short => toolbar::hint_in(
-            ui,
-            canvas,
-            &format!("Stops short: {} · click adds up to there · Shift: straight", c.message),
-            crate::theme::warn(),
-        ),
-        Some(c) if !pcb.allows_violations() => toolbar::hint_in(
-            ui,
-            canvas,
-            &format!("Can't add here: {} · Shift+click adds it anyway", c.message),
-            crate::theme::warn(),
-        ),
-        Some(c) => toolbar::hint_in(ui, canvas, &format!("Violation: {}", c.message), crate::theme::warn()),
-        None if pcb.tool() == PcbTool::Measure && pcb.settings.clearance => {
-            toolbar::hint(ui, canvas, view::measure::CLEARANCE_HINT)
-        }
-        None if pcb.tool() == PcbTool::Route => {
-            let wheel = if cfg!(target_os = "macos") { "⌘+wheel" } else { "Ctrl+wheel" };
-            toolbar::hint(ui, canvas, &format!("{} · {wheel} width", pcb.tool().hint()))
-        }
-        None => toolbar::hint(ui, canvas, pcb.tool().hint()),
-    }
     chosen.filter(|&t| t != PcbTool::Place)
 }
 

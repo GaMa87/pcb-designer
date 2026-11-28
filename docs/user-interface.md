@@ -8,6 +8,14 @@ any name holding a `project.pcbproj` and the design's JSON files (`library.json`
 `schematic.json`, `board.json`). **File → Open** (⌘O) opens one, ⌘S saves it; Save As
 asks for a new folder (or an existing project's).
 
+## Status bar
+
+The bar at the bottom of the window shows the editor you're working in: its name, the
+pointer's position, the grid and how many objects are selected, followed by messages
+(saved, exported, errors). On the right it says what the current tool does with clicks
+and keys, or, in orange, why the copper at the pointer can't go there. With several
+editors side by side, it shows the one under the pointer, else the one you used last.
+
 ## Example projects
 
 **File → Open example** opens one as a new, unsaved project (`--example NAME` on the

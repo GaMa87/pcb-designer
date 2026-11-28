@@ -19,7 +19,7 @@ pub enum Pick {
     Run,
 }
 
-/// Floating tool bar and usage hint over the schematic canvas. With `sim` (the Simulation
+/// Floating tool bar over the schematic canvas. With `sim` (the Simulation
 /// panel or tab is open) a group with the Probe tool and Run. Returns what was clicked.
 pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &Keymap, sim: bool) -> Option<Pick> {
     let b = |tool, icon, about, action| ToolButton {
@@ -93,7 +93,6 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
     let id = egui::Id::unique("sch_toolbar");
     let current = Pick::Tool(sch.tool());
     let (chosen, _) = toolbar::strip(ui, canvas, id, &[&select, &draw, sim, placing], current, keymap);
-    toolbar::hint(ui, canvas, sch.tool().hint());
     chosen.filter(|&t| t != Pick::Tool(SchTool::Place))
 }
 

@@ -9,6 +9,7 @@ use editor_core::clip::Clip;
 use egui::RichText;
 use model::*;
 use view::array::Slot;
+use view::hint::Hint;
 use view::item::{Content, Elem, Ghost, Item, ItemTarget, ItemView, update_item};
 use view::text_edit::EditSite;
 use view::tools::{Placer, Tool};
@@ -251,6 +252,15 @@ impl LibraryEditor {
 }
 
 impl ItemTab {
+    /// The status bar's hint for this tab of `lib`.
+    pub fn status_hint(&self, lib: &LibraryEditor) -> Hint {
+        Hint::new(match self.placer.tool {
+            _ if lib.lib.doc.read_only.is_some() => READ_ONLY,
+            _ if self.array.is_some() => "Array: set it up in Properties · Enter creates · Esc cancels",
+            tool => tool.hint(),
+        })
+    }
+
     fn new(id: u64, open: Open, preview: bool) -> Self {
         ItemTab {
             id,
@@ -570,7 +580,7 @@ impl ItemEditor<'_> {
         pressed
     }
 
-    /// Floating tool strip, grid header and usage hint over the item canvas.
+    /// Floating tool strip and grid header over the item canvas.
     fn item_toolbar(&mut self, ui: &mut egui::Ui, rect: egui::Rect, item: Item, keymap: &Keymap) {
         let b =
             |tool, icon, about, action| ToolButton { tool, icon, name: Tool::label(tool), about, action: Some(action) };
@@ -626,21 +636,6 @@ impl ItemEditor<'_> {
         if fit {
             self.tab.canvas.request_fit();
         }
-        let tip = match self.tab.placer.tool {
-            _ if self.lib.doc.read_only.is_some() => READ_ONLY,
-            _ if self.tab.array.is_some() => "Array: set it up in Properties · Enter creates · Esc cancels",
-            Tool::Select => "Click/box to select · drag to move · R rotate · X mirror · Del delete",
-            Tool::Line => "Click points · click the last point again or Esc to finish",
-            Tool::Rect => "Click two corners",
-            Tool::Circle => "Click center, then a point on the circle",
-            Tool::Arc => {
-                "Click the centre, the start, then the end (the arc follows the pointer) · / other way · Esc cancel"
-            }
-            Tool::Polygon => "Click the corners · click the first or last corner again to close · Esc cancel",
-            Tool::Measure => view::measure::HINT,
-            _ => "Click to place · R rotate · Esc done",
-        };
-        toolbar::hint(ui, rect, tip);
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, item: Item, keymap: &Keymap) {

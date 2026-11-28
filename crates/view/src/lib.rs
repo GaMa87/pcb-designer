@@ -16,6 +16,7 @@ pub mod findings;
 pub mod frame;
 pub mod gerber_view;
 pub mod handles;
+pub mod hint;
 pub mod index;
 pub mod interaction;
 pub mod item;

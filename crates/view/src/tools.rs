@@ -24,6 +24,22 @@ pub enum Tool {
 }
 
 impl Tool {
+    /// Usage of the tool, for the status bar.
+    pub fn hint(self) -> &'static str {
+        match self {
+            Tool::Select => "Click/box to select · drag to move · R rotate · X mirror · Del delete",
+            Tool::Line => "Click points · click the last point again or Esc to finish",
+            Tool::Rect => "Click two corners",
+            Tool::Circle => "Click center, then a point on the circle",
+            Tool::Arc => {
+                "Click the centre, the start, then the end (the arc follows the pointer) · / other way · Esc cancel"
+            }
+            Tool::Polygon => "Click the corners · click the first or last corner again to close · Esc cancel",
+            Tool::Measure => crate::measure::HINT,
+            Tool::Pin | Tool::Pad | Tool::Text => "Click to place · R rotate · Esc done",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Tool::Select => "Select",
