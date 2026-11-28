@@ -1616,7 +1616,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`left_split` / `right_split`). `Dock` keeps the groups' panel order and the open
   panel per group; `normalize` (on load) puts every panel in exactly one group (new
   panels go to `Panel::default_group`, and open there when they are open by default and
-  the group shows nothing else: how saved browser layouts got the Files panel). Buttons sense click-and-drag: `dock_drag` holds
+  the group shows nothing else: how saved browser layouts got the Files panel). Open by
+  default (`Dock::default`, also View → Reset panel layout): Project, Properties over
+  Parts (Files on the web); a saved layout keeps what it had. Buttons sense click-and-drag: `dock_drag` holds
   the dragged panel, the bars record `DropZone`s each frame and `dock_drag_ui` (after
   both bars) draws the indicator and on release moves it (`drop_target`: the nearest
   group of the bar under the pointer). View → Reset panel layout keeps the sizes. Saved

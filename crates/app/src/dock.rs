@@ -186,7 +186,11 @@ impl Default for Dock {
         for p in Panel::ALL.into_iter().filter(|p| p.available()) {
             groups.entry(p.default_group()).or_default().push(p);
         }
-        let mut open = BTreeMap::from([(Group::LeftTop, Panel::Project), (Group::RightTop, Panel::Properties)]);
+        let mut open = BTreeMap::from([
+            (Group::LeftTop, Panel::Project),
+            (Group::RightTop, Panel::Properties),
+            (Group::RightBottom, Panel::Parts),
+        ]);
         // The browser's files are easy to miss otherwise.
         if Panel::Files.available() {
             open.insert(Group::LeftBottom, Panel::Files);
@@ -416,6 +420,7 @@ mod tests {
     #[test]
     fn panels_stack_and_move() {
         let mut d = Dock::default();
+        assert_eq!(d.shown(Side::Right), [(Group::RightTop, Panel::Properties), (Group::RightBottom, Panel::Parts)]);
         d.show(Panel::Nets);
         assert_eq!(d.shown(Side::Right), [(Group::RightTop, Panel::Properties), (Group::RightBottom, Panel::Nets)]);
         // Reorder within a group: Overview before Properties.

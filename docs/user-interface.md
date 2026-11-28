@@ -34,7 +34,7 @@ press its shortcut) to show its panel; click it again to hide it. Each bar has a
 a lower group (the left bar's foot holds the bottom panels); a group shows one panel at a
 time, and when both groups of a side show one they stack, with a draggable split. Drag an
 icon to reorder it or move it to another group; **View → Reset panel layout** puts them
-back.
+back: Project on the left, Properties over Parts on the right.
 
 | Bar | Panel | Shortcut |
 | --- | --- | --- |
