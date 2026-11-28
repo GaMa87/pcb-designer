@@ -393,7 +393,7 @@ pub struct PcbApp {
     sheet_picker: Option<SheetPicker>,
     /// Help → About, while it's open.
     about: Option<crate::about::About>,
-    /// Array mode opened the Tool settings panel: the item tab and the panel it
+    /// Array mode opened the Properties panel: the item tab and the panel it
     /// replaced, shown again when the mode ends.
     array_dock: Option<(u64, Option<Panel>)>,
     /// The dock as last saved (the live one is in `settings`).
@@ -1795,6 +1795,15 @@ impl PcbApp {
     }
 
     /// The revision of an item tab's library document.
+    /// A tool other than select is active in the project pane: Properties shows its
+    /// settings.
+    fn tool_active(&self) -> bool {
+        match self.active.kind() {
+            ViewKind::Schematic => self.sch.is_placing(),
+            ViewKind::Board => self.pcb.is_placing(),
+        }
+    }
+
     fn tab_revision(&self, id: u64) -> Option<u64> {
         Some(self.lib_of_tab(id)?.lib.doc.revision)
     }
@@ -3103,11 +3112,11 @@ impl PcbApp {
             Action::ConvertToPolygon => l.convert_to_polygon().err(),
             Action::CreateArray => {
                 if l.start_array() {
-                    let group = self.settings.dock.group_of(Panel::ToolSettings);
-                    if !self.settings.dock.is_open(Panel::ToolSettings) {
+                    let group = self.settings.dock.group_of(Panel::Properties);
+                    if !self.settings.dock.is_open(Panel::Properties) {
                         self.array_dock = Some((tab, self.settings.dock.open(group)));
                     }
-                    self.settings.dock.show(Panel::ToolSettings);
+                    self.settings.dock.show(Panel::Properties);
                     None
                 } else {
                     l.message.take()
@@ -4387,6 +4396,11 @@ impl PcbApp {
                 let roots = self.tree_nodes();
                 self.project_panel_ui(ui, &roots);
             }
+            // While a tool other than select is active: its settings.
+            Panel::Properties if self.focus.item().is_none() && self.tool_active() => match self.active.kind() {
+                ViewKind::Schematic => sch_ui::settings(ui, &mut self.sch, &self.project.lib.doc),
+                _ => pcb_ui::settings(ui, &mut self.pcb, &self.project.lib.doc),
+            },
             Panel::Properties => {
                 if let Some(id) = self.focus.item() {
                     let before = self.tab_revision(id);
@@ -4405,24 +4419,7 @@ impl PcbApp {
                 }
                 self.properties.ui(ui, &mut self.project.lib.doc, &selection, &mut message);
             }
-            Panel::ToolSettings => {
-                if let Some(id) = self.focus.item() {
-                    let before = self.tab_revision(id);
-                    if let Some(mut ed) = self.editor(id) {
-                        ed.tool_settings_ui(ui);
-                    }
-                    return self.keep_if_edited(id, before);
-                }
-                match self.active.kind() {
-                    ViewKind::Schematic if self.sch.is_placing() => {
-                        sch_ui::settings(ui, &mut self.sch, &self.project.lib.doc)
-                    }
-                    ViewKind::Board if self.pcb.is_placing() => {
-                        pcb_ui::settings(ui, &mut self.pcb, &self.project.lib.doc)
-                    }
-                    _ => crate::fields::hint(ui, "The select tool has no settings. Pick a tool from the tool bar."),
-                }
-            }
+            Panel::ToolSettings => {}
             Panel::BoardSetup => pcb_ui::board_setup(ui, self.doc_mut(), &mut message),
             Panel::SchematicSetup => crate::checks_ui::schematic_setup(ui, self.doc_mut(), &mut message),
             Panel::Overview => match self.focused_lib_key().and_then(|k| self.lib(k)) {
@@ -4719,10 +4716,10 @@ impl PcbApp {
             && !self.lib_of_tab(tab).and_then(|l| l.tab(tab)).is_some_and(|t| t.in_array())
         {
             self.array_dock = None;
-            if self.settings.dock.is_open(Panel::ToolSettings) {
+            if self.settings.dock.is_open(Panel::Properties) {
                 match before {
                     Some(p) => self.settings.dock.show(p),
-                    None => self.settings.dock.hide(self.settings.dock.group_of(Panel::ToolSettings)),
+                    None => self.settings.dock.hide(self.settings.dock.group_of(Panel::Properties)),
                 }
             }
         }

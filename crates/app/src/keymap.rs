@@ -515,7 +515,6 @@ impl Default for Keymap {
             (Action::PanelProject, vec![S::cmd(Key::Num1)]),
             (Action::PanelMessages, vec![S::cmd(Key::Num3)]),
             (Action::PanelProperties, vec![S::cmd(Key::Num4)]),
-            (Action::PanelToolSettings, vec![S::cmd(Key::Num5)]),
             (Action::PanelBoardSetup, vec![S::cmd(Key::Num6)]),
             (Action::PanelOverview, vec![S::cmd(Key::Num7)]),
             (Action::PanelSchematicSetup, vec![S::cmd(Key::Num8)]),
@@ -622,6 +621,8 @@ mod tests {
             Action::ConvertToPolygon,
             Action::PanelActivity,
             Action::PanelFiles,
+            // The panel is gone; the action stays so saved keymaps naming it load.
+            Action::PanelToolSettings,
             Action::ShowSimNetlist,
             Action::ShowSimPlot,
             Action::ExportSchematicPdf,

@@ -21,6 +21,8 @@ pub enum Panel {
     Project,
     Messages,
     Properties,
+    /// Gone: tool settings show in Properties. Kept so saved layouts naming it still
+    /// load (an unknown name would reset all settings); never available.
     ToolSettings,
     BoardSetup,
     SchematicSetup,
@@ -84,7 +86,20 @@ impl Panel {
     /// Whether this build has the panel: the Files panel is the browser's, whose files
     /// live in its storage.
     pub fn available(self) -> bool {
-        self != Panel::Files || cfg!(target_arch = "wasm32")
+        match self {
+            Panel::Files => cfg!(target_arch = "wasm32"),
+            Panel::ToolSettings => false,
+            Panel::Project
+            | Panel::Messages
+            | Panel::Properties
+            | Panel::BoardSetup
+            | Panel::SchematicSetup
+            | Panel::Overview
+            | Panel::Nets
+            | Panel::Parts
+            | Panel::Activity
+            | Panel::Simulation => true,
+        }
     }
 
     /// Where the panel is by default (and after Reset layout).
@@ -402,10 +417,10 @@ mod tests {
     fn one_panel_per_group() {
         let mut d = Dock::default();
         assert_eq!((d.open(Group::LeftTop), d.open(Group::RightTop)), (Some(Panel::Project), Some(Panel::Properties)));
-        d.toggle(Panel::ToolSettings);
-        assert_eq!(d.open(Group::RightTop), Some(Panel::ToolSettings), "switches the group's panel");
+        d.toggle(Panel::Overview);
+        assert_eq!(d.open(Group::RightTop), Some(Panel::Overview), "switches the group's panel");
         assert_eq!(d.open(Group::LeftTop), Some(Panel::Project), "other groups stay");
-        d.toggle(Panel::ToolSettings);
+        d.toggle(Panel::Overview);
         assert_eq!(d.open(Group::RightTop), None, "clicking the open panel hides it");
         d.toggle(Panel::Messages);
         assert!(d.is_open(Panel::Messages));
@@ -428,7 +443,7 @@ mod tests {
         assert_eq!(d.panels(Group::RightTop)[0], Panel::Overview);
         // Moving down within the group counts positions as they are now.
         d.move_panel(Panel::Overview, Group::RightTop, 2);
-        assert_eq!(&d.panels(Group::RightTop)[..3], [Panel::Properties, Panel::Overview, Panel::ToolSettings]);
+        assert_eq!(&d.panels(Group::RightTop)[..3], [Panel::Properties, Panel::Overview, Panel::BoardSetup]);
         // To another side: an open panel stays open there, replacing that group's one.
         d.move_panel(Panel::Properties, Group::LeftBottom, 0);
         assert_eq!(d.group_of(Panel::Properties), Group::LeftBottom);
@@ -457,10 +472,20 @@ mod tests {
         .unwrap();
         old.normalize();
         assert_eq!(old.panels(Group::LeftTop), [Panel::Project, Panel::Nets], "the first place wins");
-        assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::ToolSettings]);
+        assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::BoardSetup]);
         assert!(old.panels(Group::Bottom).contains(&Panel::Messages));
         let placed: usize = Group::ALL.iter().map(|&g| old.panels(g).len()).sum();
         assert_eq!(placed, Panel::ALL.iter().filter(|p| p.available()).count(), "every panel once");
+        // The Tool settings panel is gone (its settings show in Properties): a saved
+        // layout with it still loads, without it.
+        let mut gone: Dock = serde_json::from_str(
+            r#"{"groups": {"right_top": ["properties", "tool_settings"]}, "open": {"right_top": "tool_settings"}}"#,
+        )
+        .unwrap();
+        gone.normalize();
+        assert_eq!(gone.group_of(Panel::Properties), Group::RightTop);
+        assert!(!Group::ALL.iter().any(|&g| gone.panels(g).contains(&Panel::ToolSettings)));
+        assert_eq!(gone.open(Group::RightTop), None);
         // The browser's Files panel isn't the desktop's.
         let mut web: Dock =
             serde_json::from_str(r#"{"groups": {"left_bottom": ["files"]}, "open": {"left_bottom": "files"}}"#)

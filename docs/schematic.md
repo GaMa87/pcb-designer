@@ -60,7 +60,7 @@ field wraps in the panel; only its line breaks start new lines in the frame.
   global and power labels everywhere.
 - **Power ports** (Power tool, ⌘P) show the usual power symbols: pick the glyph
   (bar, arrow, circle, ground bar, ground, signal ground, chassis, protective earth) in
-  the tool settings or Properties, or leave it on Auto, which goes by the name: GND,
+  Properties (while the tool is active or the port selected), or leave it on Auto, which goes by the name: GND,
   AGND, … get a ground bar, EARTH the ground bars, CHASSIS and PE theirs, and supplies
   (+5V, VCC) an arrow.
 - **Pins** connect only through wires; there are no hidden pins. Messages lists pins left

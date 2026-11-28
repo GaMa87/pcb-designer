@@ -1215,7 +1215,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   selected element stays first and keeps its id. Clashing names are allowed, the dialog
   lists them (`clashes`). In the app it's a mode, not a tool: `ItemTab::array`
   (item, element) shows the form (`array_form.rs`, one for pads and one for pins,
-  remembered like the tool settings) in the Tool settings panel, which the app opens and afterwards gives back to
+  remembered like the tool settings) in the Properties panel, which the app opens and afterwards gives back to
   the panel it replaced (`App::array_dock`). The copies are the canvas preview; Enter
   (unless a field had focus this or the last frame) creates, Esc, another tool, another
   item or a selection change cancel.
@@ -1623,8 +1623,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   both bars) draws the indicator and on release moves it (`drop_target`: the nearest
   group of the bar under the pointer). View → Reset panel layout keeps the sizes. Saved
   in settings when no pointer button is down; scripted runs never save settings.
-  Panels: Project (⌘1), Messages (⌘3, unseen-problems badge), Properties, Tool settings,
-  Board setup, Overview, Schematic setup, Nets (⌘9), Parts (⌘0), Agent activity (unbound). Panel content is drawn through `dock::fixed_size`, which clips
+  Panels: Project (⌘1), Messages (⌘3, unseen-problems badge), Properties (the active
+  tool's settings while a tool other than select is active, `App::tool_active`, or an
+  item tab's array form or drawing tool; there is no Tool settings panel any more:
+  `Panel::ToolSettings` and `Action::PanelToolSettings` stay, never available, so saved
+  layouts and keymaps naming them still parse), Board setup, Overview, Schematic setup, Nets (⌘9), Parts (⌘0), Agent activity (unbound). Panel content is drawn through `dock::fixed_size`, which clips
   overflow: egui grows a resizable panel to fit wider content and keeps that size, and
   grids overflow for a frame when they reuse the column widths of the previous
   selection.
@@ -1811,7 +1814,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `Fields::text_hint`, `SiFields::field` (their `width` is for outside grids);
   `pair` splits it in halves, `sized` gives a field less room (a button after it). Use
   these, not `egui::ComboBox` / `ui.add(DragValue)`, in grids. Text: `subject` (a section
-  title with a dim subtitle: the selection or tool; Tool settings reserve it with `reserve_subject` and draw it
+  title with a dim subtitle: the selection or tool; tool settings reserve it with `reserve_subject` and draw it
   last, since the tool sets its help), `section` (bold 14 pt, no space at the panel
   top), `collapsing` / `collapsing_note` (long lists, rarely edited sections such
   as a component's Simulation; closed at first, with a note saying what's inside), `hint` (one line), `info_button` (help longer than

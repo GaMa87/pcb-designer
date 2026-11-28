@@ -628,7 +628,7 @@ impl ItemEditor<'_> {
         }
         let tip = match self.tab.placer.tool {
             _ if self.lib.doc.read_only.is_some() => READ_ONLY,
-            _ if self.tab.array.is_some() => "Array: set it up in Tool settings · Enter creates · Esc cancels",
+            _ if self.tab.array.is_some() => "Array: set it up in Properties · Enter creates · Esc cancels",
             Tool::Select => "Click/box to select · drag to move · R rotate · X mirror · Del delete",
             Tool::Line => "Click points · click the last point again or Esc to finish",
             Tool::Rect => "Click two corners",
@@ -850,7 +850,7 @@ impl ItemEditor<'_> {
         }
     }
 
-    /// The array form (Tool settings panel).
+    /// The array form (Properties panel).
     fn array_panel(&mut self, ui: &mut egui::Ui) {
         let Some((base_elem, (slots, clashes, _, what))) = self.tab.array.map(|a| a.1).zip(self.array_preview()) else {
             return;
@@ -1060,23 +1060,13 @@ impl ItemEditor<'_> {
     // ------------------------------------------------------------------------------------
     // Inspector (right panel)
 
-    /// Settings of the active library tool (Tool settings panel).
-    pub fn tool_settings_ui(&mut self, ui: &mut egui::Ui) {
+    /// The Properties panel: the array form or the active drawing tool's settings, else
+    /// the selected element, the open item or part.
+    pub fn properties_ui(&mut self, ui: &mut egui::Ui) {
         self.tab.fields.begin_frame();
         match self.tab.open {
             Open::Item(_) if self.tab.array.is_some() => self.array_panel(ui),
             Open::Item(item) if self.tab.placer.is_placing() => self.tool_settings(ui, item),
-            _ => hint(ui, "The select tool has no settings. Pick a drawing tool from the tool bar."),
-        }
-        if self.tab.fields.end_frame() {
-            self.lib.doc.close_group();
-        }
-    }
-
-    /// The selected element, the open item or part (Properties panel).
-    pub fn properties_ui(&mut self, ui: &mut egui::Ui) {
-        self.tab.fields.begin_frame();
-        match self.tab.open {
             Open::Item(item) => match self.tab.it.selection.as_slice() {
                 [] => self.item_summary(ui, item),
                 [e] => self.element(ui, item, *e),

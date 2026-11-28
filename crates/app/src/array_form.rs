@@ -1,4 +1,4 @@
-//! "Create array…": the Tool settings form laying out copies of a selected pad or pin.
+//! "Create array…": the Properties form laying out copies of a selected pad or pin.
 
 use model::*;
 use view::array::{Dir, Layout, Slot};
@@ -101,7 +101,7 @@ impl ArrayForm {
         }
     }
 
-    /// The form (Tool settings panel) for an array of `what` ("pad 1"). `slots` is the
+    /// The form (Properties panel) for an array of `what` ("pad 1"). `slots` is the
     /// current layout (or why it can't be made) and `clashes` the names taken already.
     /// Returns `Some(true)` to create, `Some(false)` to cancel.
     pub fn ui(

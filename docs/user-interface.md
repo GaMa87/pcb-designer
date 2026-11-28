@@ -40,8 +40,7 @@ back: Project on the left, Properties over Parts on the right.
 | --- | --- | --- |
 | left | Project: the project tree and its libraries ([Libraries](libraries.md#the-project-panel)) | ⌘1 |
 | left, bottom panel | Messages: schematic problems, board problems with the DRC, library issues, the last simulation's problems, one tab each ([Design checks](checks.md)) | ⌘3 |
-| right | Properties | ⌘4 |
-| right | Tool settings | ⌘5 |
+| right | Properties: the selection, or the active tool's settings | ⌘4 |
 | right | Board setup (with DRC severities) | ⌘6 |
 | right | Overview (project or library statistics) | ⌘7 |
 | right | Schematic setup: ERC severities and the pin conflict matrix | ⌘8 |
@@ -51,7 +50,9 @@ back: Project on the left, Properties over Parts on the right.
 | left, bottom panel | Agent activity: the agent's calls this session, their arguments and results ([Agents](agents.md)) | – |
 | left, lower | Files (the browser version only, shown at first): the files the app keeps in the browser ([The browser version](web.md#files)) | – |
 
-Properties, Tool settings and Overview follow the editor tab you used last. Messages has a
+Properties and Overview follow the editor tab you used last. While a tool other than
+Select is active, Properties shows its settings (widths, corner styles, label kind, …);
+back on Select, it shows the selection again. Messages has a
 tab for the schematic, the board, the libraries and the simulation in its title bar; each
 tab's badge shows a check when all is fine, else the number of problems (red with errors,
 amber with only warnings). While Messages is hidden, its icon counts new problems (a dot
