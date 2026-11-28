@@ -1189,7 +1189,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   editor's Measure tool shows one (`App::measure_reading`), before object copy. The app draws it (`canvas::draw_measure`).
   Snapping inside a pad, via or Gerber flash goes to its centre (explicit points within
   the tolerance win). On the board, `BoardSnap` keeps the points and pad/via outlines in
-  R-trees, rebuilt when the document revision changes.
+  R-trees, rebuilt when the document revision changes. The Gerber tab snaps to its grid
+  by default too (nothing there moves, so its readout's "no snap" would only be noise).
   Clearance mode (`settings.clearance`, E): `measure::Clearance` picks two
   `editor_core::clearance::Feature`s (copper on the active layer, pad and via holes, the
   board edge) and `clearance::gap` gives the distance, nearest points (`Geo::nearest`)

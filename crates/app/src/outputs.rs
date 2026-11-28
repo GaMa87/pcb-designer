@@ -218,7 +218,7 @@ impl Default for GerberPane {
             view: None,
             error: None,
             grid: model::mm(0.5),
-            snap: false,
+            snap: true,
             measuring: false,
             measure: Measure::default(),
         }
