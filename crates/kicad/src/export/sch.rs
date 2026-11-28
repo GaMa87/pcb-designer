@@ -628,6 +628,7 @@ fn glyph(style: PowerStyle) -> Vec<X> {
             vec![line((0.0, 0.0), (0.0, 2.54)), poly(&[(-0.762, 1.27), (0.0, 2.54), (0.762, 1.27)], false)]
         }
         PowerStyle::Circle => vec![line((0.0, 0.0), (0.0, 1.27)), circle((0.0, 1.905), 0.635)],
+        PowerStyle::GroundBar => vec![line((0.0, 0.0), (0.0, -1.27)), line((-1.27, -1.27), (1.27, -1.27))],
         PowerStyle::Ground => vec![
             line((0.0, 0.0), (0.0, -1.27)),
             line((-1.27, -1.27), (1.27, -1.27)),

@@ -188,8 +188,11 @@ things to do **later**.
   hierarchical as `{sheet path}/{name}` (`/A`, `/Power/A`; `Schematic::sheet_path`),
   fewest `/` first, else `Net-(R1-1)`. Power ports are labels, not symbols: their
   `style` (`PowerStyle`, KiCad's power glyphs) is drawing only; `None` means the one the
-  name suggests (`PowerStyle::for_name`: *GND* or EARTH → ground, CHASSIS, PE, else a
-  bar). There are no hidden pins: pins connect only by wire.
+  name suggests (`PowerStyle::for_name`: EARTH → ground, *GND* → ground bar, CHASSIS,
+  PE, else an arrow), so changing `for_name` restyles saved ports left on Auto (KiCad
+  imports store theirs). `is_ground` (ground bar, ground, signal ground) tells the
+  simulation which ports are no supply. There are no hidden pins: pins connect only by
+  wire.
 - **No-connect flags** (`NoConnect`, an X at a pin end) are documentation too. A pin
   under one, or of kind `NotConnected`, is left out of `unconnected` (in `flagged`
   instead); every other open pin is a problem ("Unconnected pin R1-2"), as are flags off

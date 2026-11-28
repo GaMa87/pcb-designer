@@ -7,17 +7,17 @@ use model::*;
 #[test]
 fn names_suggest_a_glyph() {
     for (name, style) in [
-        ("GND", PowerStyle::Ground),
-        ("AGND", PowerStyle::Ground),
-        ("DGND", PowerStyle::Ground),
-        ("GNDA", PowerStyle::Ground),
-        ("gndpwr", PowerStyle::Ground),
+        ("GND", PowerStyle::GroundBar),
+        ("AGND", PowerStyle::GroundBar),
+        ("DGND", PowerStyle::GroundBar),
+        ("GNDA", PowerStyle::GroundBar),
+        ("gndpwr", PowerStyle::GroundBar),
         ("Earth", PowerStyle::Ground),
         ("Chassis", PowerStyle::Chassis),
         ("PE", PowerStyle::ProtectiveEarth),
-        ("+5V", PowerStyle::Bar),
-        ("VCC", PowerStyle::Bar),
-        ("PEN", PowerStyle::Bar),
+        ("+5V", PowerStyle::Arrow),
+        ("VCC", PowerStyle::Arrow),
+        ("PEN", PowerStyle::Arrow),
     ] {
         assert_eq!(PowerStyle::for_name(name), style, "{name}");
     }
@@ -37,7 +37,7 @@ fn a_chosen_style_is_saved_and_overrides_the_name() {
     ed.execute(cmd).unwrap();
     let s = &ed.project().schematic;
     let styles: Vec<_> = s.labels.iter().map(|l| (l.style, l.power_style())).collect();
-    assert_eq!(styles, [(Some(PowerStyle::SignalGround), PowerStyle::SignalGround), (None, PowerStyle::Ground)]);
+    assert_eq!(styles, [(Some(PowerStyle::SignalGround), PowerStyle::SignalGround), (None, PowerStyle::GroundBar)]);
 
     // Only the chosen one is written; a missing field reads back as "by name".
     let file = to_file_string(FileKind::Schematic, s).unwrap();

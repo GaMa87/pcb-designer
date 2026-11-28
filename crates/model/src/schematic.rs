@@ -484,7 +484,9 @@ pub enum PowerStyle {
     Arrow,
     /// A small circle.
     Circle,
-    /// Three bars getting shorter (GND).
+    /// A bar below the wire (GND).
+    GroundBar,
+    /// Three bars getting shorter (earth).
     Ground,
     /// An open triangle (signal ground).
     SignalGround,
@@ -495,10 +497,11 @@ pub enum PowerStyle {
 }
 
 impl PowerStyle {
-    pub const ALL: [PowerStyle; 7] = [
+    pub const ALL: [PowerStyle; 8] = [
         PowerStyle::Bar,
         PowerStyle::Arrow,
         PowerStyle::Circle,
+        PowerStyle::GroundBar,
         PowerStyle::Ground,
         PowerStyle::SignalGround,
         PowerStyle::Chassis,
@@ -510,6 +513,7 @@ impl PowerStyle {
             PowerStyle::Bar => "Bar",
             PowerStyle::Arrow => "Arrow",
             PowerStyle::Circle => "Circle",
+            PowerStyle::GroundBar => "Ground bar",
             PowerStyle::Ground => "Ground",
             PowerStyle::SignalGround => "Signal ground",
             PowerStyle::Chassis => "Chassis",
@@ -517,27 +521,38 @@ impl PowerStyle {
         }
     }
 
-    /// The glyph a power port named `name` gets unless one is chosen: ground for names
-    /// containing GND or EARTH (GND, AGND, GNDD, …), chassis for CHASSIS, protective earth
-    /// for PE, else a bar.
+    /// The glyph a power port named `name` gets unless one is chosen: a ground bar for
+    /// names containing GND (GND, AGND, GNDD, …), ground bars for EARTH, chassis for
+    /// CHASSIS, protective earth for PE, else an arrow.
     pub fn for_name(name: &str) -> PowerStyle {
         let n = name.to_uppercase();
         if n == "PE" {
             PowerStyle::ProtectiveEarth
         } else if n.contains("CHASSIS") {
             PowerStyle::Chassis
-        } else if n.contains("GND") || n.contains("EARTH") {
+        } else if n.contains("EARTH") {
             PowerStyle::Ground
+        } else if n.contains("GND") {
+            PowerStyle::GroundBar
         } else {
-            PowerStyle::Bar
+            PowerStyle::Arrow
         }
+    }
+
+    /// The ground glyphs that mark a circuit's reference (not chassis or protective earth).
+    pub fn is_ground(self) -> bool {
+        matches!(self, PowerStyle::GroundBar | PowerStyle::Ground | PowerStyle::SignalGround)
     }
 
     /// Ground glyphs hang below the connection point, the others stand above it.
     pub fn points_down(self) -> bool {
         matches!(
             self,
-            PowerStyle::Ground | PowerStyle::SignalGround | PowerStyle::Chassis | PowerStyle::ProtectiveEarth
+            PowerStyle::GroundBar
+                | PowerStyle::Ground
+                | PowerStyle::SignalGround
+                | PowerStyle::Chassis
+                | PowerStyle::ProtectiveEarth
         )
     }
 }

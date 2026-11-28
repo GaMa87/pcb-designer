@@ -1861,6 +1861,11 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
                     ring(p, 1.905, 0.635);
                     3.05
                 }
+                PowerStyle::GroundBar => {
+                    line(p, (0.0, 0.0), (0.0, -1.27), c);
+                    line(p, (-1.27, -1.27), (1.27, -1.27), c);
+                    -1.8
+                }
                 PowerStyle::Ground => {
                     line(p, (0.0, 0.0), (0.0, -1.27), c);
                     for (y, w) in [(-1.27, 1.27), (-1.78, 0.76), (-2.29, 0.25)] {

@@ -59,9 +59,10 @@ field wraps in the panel; only its line breaks start new lines in the frame.
 - **Labels:** local labels connect on their sheet only (nets are named `/Sheet/NAME`),
   global and power labels everywhere.
 - **Power ports** (Power tool, ⌘P) show the usual power symbols: pick the glyph
-  (bar, arrow, circle, ground, signal ground, chassis, protective earth) in the tool
-  settings or Properties, or leave it on Auto, which goes by the name (GND, AGND, … get
-  ground).
+  (bar, arrow, circle, ground bar, ground, signal ground, chassis, protective earth) in
+  the tool settings or Properties, or leave it on Auto, which goes by the name: GND,
+  AGND, … get a ground bar, EARTH the ground bars, CHASSIS and PE theirs, and supplies
+  (+5V, VCC) an arrow.
 - **Pins** connect only through wires; there are no hidden pins. Messages lists pins left
   unconnected; mark the ones open on purpose with a **no-connect flag** (tool bar, Q): an
   X on the pin end, which moves and is deleted with its symbol.

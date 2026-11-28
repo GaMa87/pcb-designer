@@ -120,7 +120,7 @@ pub fn unpowered_nets(project: &Project, conn: &Connectivity) -> Vec<PowerNet> {
         .labels
         .iter()
         .filter(|l| l.kind == LabelKind::Power)
-        .filter(|l| !matches!(l.power_style(), PowerStyle::Ground | PowerStyle::SignalGround))
+        .filter(|l| !l.power_style().is_ground())
         .filter_map(|l| Some(conn.net_of(ObjectId::Label(l.id))?.name.clone()))
         .filter(|n| !ground(n) && !sim.supplies.iter().any(|s| &s.net == n))
         .collect();
@@ -294,7 +294,7 @@ impl Builder<'_> {
             }
             None => {
                 for l in sch.labels.iter().filter(|l| l.kind == LabelKind::Power) {
-                    if matches!(l.power_style(), PowerStyle::Ground | PowerStyle::SignalGround)
+                    if l.power_style().is_ground()
                         && let Some(net) = conn.net_of(ObjectId::Label(l.id))
                         && !ground.contains(&net.name)
                     {
