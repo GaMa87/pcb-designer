@@ -54,7 +54,7 @@ icons! {
     Line => "tabler/line",
     Rect => "tabler/rectangle",
     Circle => "circle",
-    Text => "tabler/letter-t",
+    Text => "text",
     Layers => "tabler/stack-2",
     Grid => "tabler/grid-4x4",
     /// Zoom to fit.

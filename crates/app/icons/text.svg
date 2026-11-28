@@ -1,0 +1,6 @@
+<!-- A serif T: a bar with serifs at its ends, a stem on a foot -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <polyline points="5,8 5,4 19,4 19,8"/>
+  <polyline points="12,4 12,20"/>
+  <polyline points="8.5,20 15.5,20"/>
+</svg>
