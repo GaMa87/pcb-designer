@@ -512,6 +512,8 @@ fn check_settings(settings: &serde_json::Value, project: &mut Project, report: &
         ("duplicate_reference", ErcRule::DuplicateReference),
         ("hier_label_mismatch", ErcRule::SheetPinUnconnected),
         ("bus_entry_needed", ErcRule::BusMisuse),
+        ("missing_power_pin", ErcRule::UnplacedPowerUnit),
+        ("missing_unit", ErcRule::UnplacedUnit),
     ] {
         if let Some(s) = severity(&erc_rules[kicad]) {
             erc.set_severity(rule, s);

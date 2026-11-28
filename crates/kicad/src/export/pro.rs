@@ -6,7 +6,7 @@ use model::*;
 use serde_json::{Value, json};
 
 /// ERC rules with a KiCad equivalent (the import's table, reversed).
-pub const ERC_RULES: [(&str, ErcRule); 8] = [
+pub const ERC_RULES: [(&str, ErcRule); 10] = [
     ("pin_not_driven", ErcRule::UndrivenInput),
     ("power_pin_not_driven", ErcRule::PowerInputUnpowered),
     ("pin_not_connected", ErcRule::UnconnectedPin),
@@ -15,6 +15,8 @@ pub const ERC_RULES: [(&str, ErcRule); 8] = [
     ("duplicate_reference", ErcRule::DuplicateReference),
     ("hier_label_mismatch", ErcRule::SheetPinUnconnected),
     ("bus_entry_needed", ErcRule::BusMisuse),
+    ("missing_power_pin", ErcRule::UnplacedPowerUnit),
+    ("missing_unit", ErcRule::UnplacedUnit),
 ];
 
 /// DRC checks with a KiCad equivalent.

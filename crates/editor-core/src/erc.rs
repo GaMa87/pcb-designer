@@ -9,6 +9,8 @@
 //!   and "not connected"), a power port or a power flag.
 //! - A power input needs a power output pin, a power port or a power flag. Power ports
 //!   and power flags are no pins, so they take no part in the matrix.
+//! - Units of a multi-unit part that aren't placed: an error when the unit has power
+//!   pins (the chip would go unpowered), else a warning (a spare gate).
 
 use rustc_hash::FxHashMap as HashMap;
 
@@ -23,6 +25,7 @@ pub fn check(project: &Project, nets: &[Net]) -> Vec<Problem> {
         check_net(project, net, &mut problems);
     }
     duplicate_references(project, &mut problems);
+    unplaced_units(project, &mut problems);
     problems
 }
 
@@ -156,4 +159,51 @@ fn duplicate_references(project: &Project, problems: &mut Vec<Problem>) {
         let message = format!("Reference {refdes} is used by {} parts", ids.len());
         problems.push(Problem::new(ErcRule::DuplicateReference, message, objects, symbols.first().map(|i| i.pos)));
     }
+}
+
+/// Units of placed multi-unit parts that have no symbol on the schematic.
+fn unplaced_units(project: &Project, problems: &mut Vec<Problem>) {
+    let s = &project.schematic;
+    let mut by_component: HashMap<Id, Vec<&SymbolInstance>> = HashMap::default();
+    for i in s.symbols.iter() {
+        by_component.entry(i.component).or_default().push(i);
+    }
+    for c in s.components.iter() {
+        let Some(part) = project.library.parts.get(c.part) else { continue };
+        let Some(symbols) = by_component.get(&c.id) else { continue };
+        if part.units.len() < 2 {
+            continue;
+        }
+        for (unit, u) in part.units.iter().enumerate() {
+            let unit = unit as u32;
+            if symbols.iter().any(|i| i.unit == unit) {
+                continue;
+            }
+            let power = project
+                .library
+                .symbols
+                .get(u.symbol)
+                .is_some_and(|sym| sym.pins.iter().any(|p| matches!(p.kind, PinKind::PowerIn | PinKind::PowerOut)));
+            let name = part.unit_reference(&c.refdes, unit);
+            let (rule, message) = if power {
+                (ErcRule::UnplacedPowerUnit, format!("Unit {name} with the power pins is not placed"))
+            } else {
+                (ErcRule::UnplacedUnit, format!("Unit {name} is not placed"))
+            };
+            let objects = symbols.iter().map(|i| ObjectId::Symbol(i.id)).collect();
+            let key = [format!("unit:{}/{unit}", c.id)];
+            problems.push(Problem::new(rule, message, objects, Some(symbols[0].pos)).keyed(&key));
+        }
+    }
+}
+
+/// The units of `component` that have no symbol on the schematic, in order (none for a
+/// part with one unit or a component without part).
+pub fn unplaced(project: &Project, component: Id) -> Vec<u32> {
+    let s = &project.schematic;
+    let Some(part) = s.components.get(component).and_then(|c| project.library.parts.get(c.part)) else {
+        return Vec::new();
+    };
+    let placed: Vec<u32> = s.symbols_of(component).map(|i| i.unit).collect();
+    (0..part.units.len() as u32).filter(|u| !placed.contains(u)).collect()
 }

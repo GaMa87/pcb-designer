@@ -80,6 +80,11 @@ target.
 ## Components
 
 - Place parts from the [Parts panel](libraries.md#the-parts-panel) (**P**).
+- **Parts with several units** (a 74HC00's four gates and its power unit) are placed a
+  unit per click. Stopped early, right-click a placed unit → **Place remaining units** to
+  place the others, one per click; the tool returns to select after the last. Units not
+  on the schematic are [checked](checks.md): one with power pins is an error, a spare
+  gate a warning.
 - **Footprint variants** can be switched in a symbol's Properties (and a footprint's on the
   board).
 - **Parts without a footprint** (power flags, logos): components whose variant has the

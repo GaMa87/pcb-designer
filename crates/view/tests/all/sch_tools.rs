@@ -2,7 +2,7 @@
 
 use editor_core::Command;
 use editor_core::query::pin_positions;
-use model::builtin::{self, PART_OPAMP, PART_RESISTOR};
+use model::builtin::{self, PART_74HC00, PART_OPAMP, PART_RESISTOR};
 use model::*;
 use view::Document;
 use view::sch_tools::{SchGhost, SchPlacer, SchPrompt, SchTool};
@@ -175,6 +175,38 @@ fn multi_unit_parts_place_unit_by_unit() {
     assert_eq!(s.components.len(), 2);
     assert_eq!(s.symbols_of(first).count(), 2);
     assert_eq!(s.symbols.len(), 3);
+}
+
+#[test]
+fn place_the_remaining_units_later() {
+    let mut doc = doc_with(vec![PART_74HC00], builtin::builtin_library());
+    let mut t = SchPlacer::default();
+    // Two gates, then the placement stops.
+    t.place(PART_74HC00);
+    t.click(&mut doc, Point::mm(0.0, 0.0)).unwrap();
+    t.click(&mut doc, Point::mm(20.32, 0.0)).unwrap();
+    let c = t.placing.unwrap().component.unwrap();
+    assert!(t.escape());
+    assert_eq!(editor_core::erc::unplaced(doc.project(), c), [2, 3, 4]);
+
+    // Delete gate A: the remaining units are A, C, D and the power unit, in that order.
+    let a = doc.project().schematic.symbols_of(c).find(|s| s.unit == 0).unwrap().id;
+    doc.execute(Command::Delete { ids: vec![ObjectId::Symbol(a)] }).unwrap();
+    assert!(t.place_remaining(doc.project(), c));
+    assert_eq!(t.tool(), SchTool::Place);
+    let mut order = Vec::new();
+    for i in 0..4 {
+        let pl = t.placing.unwrap();
+        assert_eq!(pl.component, Some(c));
+        order.push(pl.unit);
+        t.click(&mut doc, Point::mm(20.32 * i as f64, 20.32)).unwrap();
+    }
+    assert_eq!(order, [0, 2, 3, 4]);
+    // All placed: back to select, no new component.
+    assert_eq!(t.tool(), SchTool::Select);
+    assert_eq!(doc.project().schematic.components.len(), 1);
+    assert_eq!(doc.project().schematic.symbols_of(c).count(), 5);
+    assert!(!t.place_remaining(doc.project(), c), "nothing left");
 }
 
 #[test]

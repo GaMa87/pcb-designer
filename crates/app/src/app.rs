@@ -312,6 +312,8 @@ enum Deferred {
     Navigate(u64, Open),
     /// "Tune R1" in a schematic's context menu: a tuner row for the component.
     Tune(Id),
+    /// "Place remaining units" in a schematic's context menu: of this component.
+    PlaceRemaining(Id),
 }
 
 /// Which editor takes keyboard shortcuts.
@@ -5496,39 +5498,55 @@ impl TreeBehavior<'_> {
                     .any(|&id| doc.project().get(id).is_some_and(|o| view::handles::rect_to_polygon(&o).is_some()));
             let kind = if sheet.is_some() { menu::CanvasKind::Schematic } else { menu::CanvasKind::Board };
             let entries = menu::canvas_menu(self.keymap, kind, selected, movable, rect, false);
-            // One part (or its text) selected on a sheet whose values can be tuned:
-            // "Tune R1".
-            let tune = match pane.it.selection.as_slice() {
+            // One part (or its text) selected on a sheet.
+            let component = match pane.it.selection.as_slice() {
                 [id @ (ObjectId::Symbol(_) | ObjectId::SymbolField(_))] if sheet.is_some() => {
-                    let project = doc.project();
-                    let sch = &project.schematic;
+                    let sch = &doc.project().schematic;
                     let symbol = match *id {
                         ObjectId::SymbolField(f) => sch.fields.get(f).map(|f| f.symbol),
                         ObjectId::Symbol(s) => Some(s),
                         _ => None,
                     };
-                    symbol
-                        .and_then(|s| sch.symbols.get(s))
-                        .and_then(|s| sch.components.get(s.component))
-                        .filter(|c| !sim::tune::tunable_of(project, c).is_empty())
-                        .map(|c| (c.id, c.refdes.clone()))
+                    symbol.and_then(|s| sch.symbols.get(s)).and_then(|s| sch.components.get(s.component))
                 }
                 _ => None,
             };
+            // Its values can be tuned: "Tune R1".
+            let tune = component
+                .filter(|c| !sim::tune::tunable_of(doc.project(), c).is_empty())
+                .map(|c| (c.id, c.refdes.clone()));
+            // Some of its units aren't placed: "Place remaining units" (U1-D, U1-E).
+            let remaining = component.and_then(|c| {
+                let project = doc.project();
+                let units = editor_core::erc::unplaced(project, c.id);
+                let part = project.library.parts.get(c.part)?;
+                let names: Vec<String> = units.iter().map(|&u| part.unit_reference(&c.refdes, u)).collect();
+                (!names.is_empty()).then(|| (c.id, names.join(", ")))
+            });
             response.context_menu(|ui| {
                 if let Some(menu::Cmd::Action(a)) = menu::entries_menu_ui(ui, &entries) {
                     self.deferred.push(Deferred::Action(a));
                 }
-                if let Some((c, refdes)) = &tune {
+                if remaining.is_some() || tune.is_some() {
                     ui.separator();
-                    if ui
+                }
+                if let Some((c, names)) = &remaining
+                    && ui
+                        .button("Place remaining units")
+                        .on_hover_text(format!("Place {names}, one per click"))
+                        .clicked()
+                {
+                    self.deferred.push(Deferred::PlaceRemaining(*c));
+                    ui.close();
+                }
+                if let Some((c, refdes)) = &tune
+                    && ui
                         .button(format!("Tune {refdes}"))
                         .on_hover_text("Try its values in the Simulation tab's tuner")
                         .clicked()
-                    {
-                        self.deferred.push(Deferred::Tune(*c));
-                        ui.close();
-                    }
+                {
+                    self.deferred.push(Deferred::Tune(*c));
+                    ui.close();
                 }
             });
             if pane.it.is_dragging() {
@@ -5544,6 +5562,7 @@ impl TreeBehavior<'_> {
                 && !on_edit
                 && !on_grip
                 && !ui.input(|i| i.pointer.any_down())
+                && !egui::Popup::is_any_open(ui.ctx())
                 && let Some(p) = pointer
             {
                 let tol = (4.0 / pane.canvas.camera.zoom * 1e6) as Coord;
@@ -6077,6 +6096,10 @@ impl eframe::App for PcbApp {
                 }
                 Deferred::Plot(PlotAct::ApplyTune(param)) => self.apply_tune(param),
                 Deferred::Tune(component) => self.tune_component(component),
+                Deferred::PlaceRemaining(component) => {
+                    self.set_sch_tool(SchTool::Place);
+                    self.sch.place_remaining(self.project.lib.doc.project(), component);
+                }
                 Deferred::Action(a) => self.run_action(a),
             }
         }

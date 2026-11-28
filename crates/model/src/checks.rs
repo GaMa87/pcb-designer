@@ -50,10 +50,15 @@ pub enum ErcRule {
     SheetPinUnconnected,
     HierLabelOnRoot,
     BusMisuse,
+    /// A unit with power pins of a placed multi-unit part isn't on the schematic: its
+    /// power pads stay without a net.
+    UnplacedPowerUnit,
+    /// Another unit of a placed multi-unit part isn't on the schematic (a spare gate).
+    UnplacedUnit,
 }
 
 impl ErcRule {
-    pub const ALL: [ErcRule; 11] = [
+    pub const ALL: [ErcRule; 13] = [
         ErcRule::PinConflict,
         ErcRule::UndrivenInput,
         ErcRule::PowerInputUnpowered,
@@ -65,6 +70,8 @@ impl ErcRule {
         ErcRule::SheetPinUnconnected,
         ErcRule::HierLabelOnRoot,
         ErcRule::BusMisuse,
+        ErcRule::UnplacedPowerUnit,
+        ErcRule::UnplacedUnit,
     ];
 
     pub fn label(self) -> &'static str {
@@ -80,6 +87,8 @@ impl ErcRule {
             ErcRule::SheetPinUnconnected => "Unconnected sheet pin",
             ErcRule::HierLabelOnRoot => "Hier. label on root sheet",
             ErcRule::BusMisuse => "Bus misuse",
+            ErcRule::UnplacedPowerUnit => "Unplaced power unit",
+            ErcRule::UnplacedUnit => "Unplaced unit",
         }
     }
 
@@ -97,6 +106,8 @@ impl ErcRule {
             ErcRule::SheetPinUnconnected => "sheet_pin_unconnected",
             ErcRule::HierLabelOnRoot => "hier_label_on_root",
             ErcRule::BusMisuse => "bus_misuse",
+            ErcRule::UnplacedPowerUnit => "unplaced_power_unit",
+            ErcRule::UnplacedUnit => "unplaced_unit",
         }
     }
 
@@ -107,7 +118,8 @@ impl ErcRule {
             | ErcRule::PowerFlagMisplaced
             | ErcRule::NetNames
             | ErcRule::SheetPinUnconnected
-            | ErcRule::HierLabelOnRoot => Severity::Warning,
+            | ErcRule::HierLabelOnRoot
+            | ErcRule::UnplacedUnit => Severity::Warning,
             _ => Severity::Error,
         }
     }

@@ -228,7 +228,13 @@ things to do **later**.
   conflicting pair per net. Inputs need a driver (any other kind but power input and not
   connected, a power port or a power flag); power inputs need a power output pin, a power
   port or a power flag. Power ports and flags are not in the matrix. Plus components
-  sharing a reference (`R?` and empty ones aside). Messages name pins as `U1-14 (VCC)`.
+  sharing a reference (`R?` and empty ones aside), and units of placed multi-unit parts
+  without a symbol (`UnplacedPowerUnit`, an error, when the unit's symbol has power
+  in/out pins, else `UnplacedUnit`, a warning; KiCad's `missing_power_pin` and
+  `missing_unit`; keyed by `unit:{component}/{unit}`; symbols indexed by component once,
+  not `symbols_of` per component). `erc::unplaced` lists one component's missing units
+  (the context menu's **Place remaining units** uses it). Messages name pins as
+  `U1-14 (VCC)`.
 - **Power flags** (`PowerFlag`, KiCad's PWR_FLAG): a pennant at a point that powers its
   net and otherwise behaves like a no-connect flag (moves and deletes with the symbol
   whose pin it sits on, `flags_on_pins`). One touching no wire or pin is a warning.
@@ -1155,6 +1161,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `via_pair`); via (span `via_span`), outline, zone, text (layer, F → `LayerId::
   other_side`), measure). The Text tools hide their ghost while an edit is open. Bus naming prompts: `SchPlacer::take_prompt`
   returns a `SchPrompt` for unnamed buses and entry signals.
+  Multi-unit parts place a unit per click (`Placing { component, unit }`; `advance_unit`
+  takes the next unplaced unit after this one, wrapping, then a new component).
+  `SchPlacer::place_remaining` starts at a component's first unplaced unit with
+  `Placing::remaining`, which returns to select after the last instead.
 - `bend`: corner styles (`Corners`: wires 90°/45°/free, tracks 45°/90°/arc 45°/arc
   90°), the two-leg `path`, `segments` (arc styles round the corner with
   `fillet(…, None)`: `AddTrack.mids`), and `Posture`: the first leg follows the way
@@ -1577,8 +1587,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   while searching).
 - **Canvas context menu** (`menu::canvas_menu`): a right click (no drag; right drag pans)
   selects the object under the pointer unless it's selected, and opens clipboard,
-  rotate/mirror (flip on the board), delete and Move to sheet. Picks run as
-  `Deferred::Action` after the tiles are drawn.
+  rotate/mirror (flip on the board), delete and Move to sheet; one schematic part
+  selected adds "Place remaining units" (`Deferred::PlaceRemaining`) and "Tune R1".
+  Picks run as `Deferred::Action` after the tiles are drawn. The findings tooltip waits
+  while a popup is open (it covered the menu).
 - **Floating tool bars** (`toolbar.rs`, icons in `icons.rs`) are drawn after the
   canvas and sense click-and-drag, so presses never reach the canvas. View buttons
   (layers, grid/units/snap, fit) sit at the bottom left. Buttons show 24 pt icons 4 pt inside

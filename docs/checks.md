@@ -18,6 +18,9 @@ warnings are marked on the canvas, on the **ERC markers** layer of the schematic
   power source. Put a power flag on its net (on a wire or a pin) to say the net is
   powered.
 - **Unconnected pins:** mark pins left open on purpose with a no-connect flag (Q).
+- **Unplaced units:** a unit of a part with several units that isn't on the schematic. An
+  error when it has power pins (the chip would get no power), else a warning. Right-click
+  a placed unit → **Place remaining units**.
 
 While routing, the design rules are checked as you draw: see
 [PCB → Routing](pcb.md#routing). DRC also flags copper whose net no longer matches the

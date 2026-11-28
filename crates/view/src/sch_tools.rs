@@ -100,6 +100,9 @@ pub struct Placing {
     pub component: Option<Id>,
     /// Unit placed by the next click.
     pub unit: u32,
+    /// Placing the units an earlier placement left out ([`SchPlacer::place_remaining`]):
+    /// the tool goes back to select after the last one, not on to a new component.
+    pub remaining: bool,
 }
 
 /// Properties of newly placed objects (editable in the side panel). The style choices are
@@ -493,7 +496,17 @@ impl SchPlacer {
     /// Start placing `part` (imported into the project already).
     pub fn place(&mut self, part: Id) {
         self.set_tool(SchTool::Place);
-        self.placing = Some(Placing { part, component: None, unit: 0 });
+        self.placing = Some(Placing { part, component: None, unit: 0, remaining: false });
+    }
+
+    /// Start placing the units of `component` that aren't on the schematic, one per
+    /// click; returns false when there are none.
+    pub fn place_remaining(&mut self, project: &Project, component: Id) -> bool {
+        let Some(c) = project.schematic.components.get(component) else { return false };
+        let Some(&unit) = editor_core::erc::unplaced(project, component).first() else { return false };
+        self.set_tool(SchTool::Place);
+        self.placing = Some(Placing { part: c.part, component: Some(component), unit, remaining: true });
+        true
     }
 
     /// Start placing the symbol of a new sheet named `name` on [`Self::sheet`]. One click
@@ -772,22 +785,23 @@ impl SchPlacer {
         prompt_for(doc.project(), &conn, &finished, grid)
     }
 
-    /// After placing a unit: the next click places the component's next unit, or a new
-    /// component once all units are placed.
+    /// After placing a unit: the next click places the component's next unit that isn't
+    /// placed, then a new component (or, placing the remaining units, the tool ends).
     fn advance_unit(&mut self, project: &Project, created: &[ObjectId]) {
         let Some(pl) = &mut self.placing else { return };
         let units = project.library.parts.get(pl.part).map_or(1, |p| p.units.len()) as u32;
         let component = pl
             .component
             .or_else(|| created.iter().find_map(|id| if let ObjectId::Component(c) = id { Some(*c) } else { None }));
-        // Skip units that are placed already.
+        // Skip units that are placed already, after this one first.
         let placed = |u: u32| component.is_some_and(|c| project.schematic.symbols_of(c).any(|s| s.unit == u));
-        let next = (pl.unit + 1..units).find(|&u| !placed(u));
+        let next = (pl.unit + 1..units).chain(0..pl.unit).find(|&u| !placed(u));
         match next {
             Some(u) => {
                 pl.component = component;
                 pl.unit = u;
             }
+            None if pl.remaining => self.set_tool(SchTool::Select),
             None => {
                 pl.component = None;
                 pl.unit = 0;

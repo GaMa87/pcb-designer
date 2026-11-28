@@ -49,14 +49,62 @@ fn wire(ed: &mut Editor, a: Point, b: Point) {
     ed.execute(Command::AddWire { sheet: None, points: vec![a, corner, corner2, b] }).unwrap();
 }
 
-/// Problems other than unconnected pins.
+/// Problems other than unconnected pins and unplaced units (the tests place single gates).
 fn problems(ed: &Editor) -> Vec<String> {
     Connectivity::build(ed.project())
         .problems
         .into_iter()
+        .filter(|p| !matches!(p.rule, ErcRule::UnconnectedPin | ErcRule::UnplacedUnit | ErcRule::UnplacedPowerUnit))
         .map(|p| p.message)
-        .filter(|m| !m.starts_with("Unconnected pin"))
         .collect()
+}
+
+/// Findings about unplaced units: (rule, message).
+fn unplaced(ed: &Editor) -> Vec<(ErcRule, String)> {
+    Connectivity::build(ed.project())
+        .problems
+        .into_iter()
+        .filter(|p| matches!(p.rule, ErcRule::UnplacedUnit | ErcRule::UnplacedPowerUnit))
+        .map(|p| (p.rule, p.message))
+        .collect()
+}
+
+#[test]
+fn unplaced_units_are_reported() {
+    let mut ed = editor();
+    let (u1, _) = place(&mut ed, PART_74HC00, 0.0);
+    let c = ed.project().schematic.symbols.get(u1).unwrap().component;
+    assert_eq!(editor_core::erc::unplaced(ed.project(), c), [1, 2, 3, 4]);
+    let found = unplaced(&ed);
+    assert_eq!(found.len(), 4, "{found:?}");
+    // Errors first: the power unit.
+    assert_eq!(found[0].0, ErcRule::UnplacedPowerUnit);
+    assert!(found[0].1.contains("U1-E"), "{found:?}");
+    assert!(found[1..].iter().all(|f| f.0 == ErcRule::UnplacedUnit), "{found:?}");
+    let severity = |rule: ErcRule| {
+        Connectivity::build(ed.project()).problems.into_iter().find(|p| p.rule == rule).unwrap().severity
+    };
+    assert_eq!(severity(ErcRule::UnplacedPowerUnit), Severity::Error);
+    assert_eq!(severity(ErcRule::UnplacedUnit), Severity::Warning);
+
+    for unit in 1..5 {
+        ed.execute(Command::PlaceUnit {
+            component: c,
+            unit,
+            sheet: None,
+            pos: Point::mm(30.0 * unit as f64, 0.0),
+            rotation: Angle::ZERO,
+            mirror: false,
+        })
+        .unwrap();
+    }
+    assert!(editor_core::erc::unplaced(ed.project(), c).is_empty());
+    assert_eq!(unplaced(&ed), []);
+
+    // Single-unit parts have nothing to report.
+    let mut ed = editor();
+    place(&mut ed, PART_RESISTOR, 0.0);
+    assert_eq!(unplaced(&ed), []);
 }
 
 #[test]
