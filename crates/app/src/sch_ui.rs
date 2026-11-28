@@ -49,9 +49,9 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
             "Place a bus entry: a signal's wire leaves the bus here and connects by its label.",
             Action::SchBusEntry,
         ),
+        b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
         b(SchTool::Label, Icon::Label, "Name a net: local, global or hierarchical labels.", Action::SchLabel),
         b(SchTool::Text, Icon::Text, "Write a free text: a note on the sheet.", Action::SchText),
-        b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
         b(SchTool::Junction, Icon::Junction, "Connect crossing wires with a junction dot.", Action::SchJunction),
         b(
             SchTool::NoConnect,
