@@ -29,7 +29,7 @@ visits, until the site's data is cleared in the browser.
 
 - **Save** and **Open** work as on the desktop, in a file dialog of the app that shows
   that storage.
-- The **Files** panel (in the left bar, under the Project panel) shows that storage as a
+- The **Files** panel (in the left bar, under the Project panel; its button there hides it) shows that storage as a
   tree. Drag files or folders from your computer onto a folder in it to copy them there
   (onto the empty space below: the top level). Its context menu makes a **New folder…**,
   uploads **files** or a **folder** into a folder, **Downloads** a file or a folder (as

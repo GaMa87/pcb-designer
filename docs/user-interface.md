@@ -49,7 +49,7 @@ back.
 | right, lower | Parts: the parts of all libraries the active editor places ([Libraries](libraries.md#the-parts-panel)) | ⌘0 |
 | right, lower | Simulation: analyses, Run/Stop, results ([Simulation](simulation.md)) | ⌘2 |
 | left, bottom panel | Agent activity: the agent's calls this session, their arguments and results ([Agents](agents.md)) | – |
-| left, lower | Files (the browser version only): the files the app keeps in the browser ([The browser version](web.md#files)) | – |
+| left, lower | Files (the browser version only, shown at first): the files the app keeps in the browser ([The browser version](web.md#files)) | – |
 
 Properties, Tool settings and Overview follow the editor tab you used last. Messages has a
 tab for the schematic, the board, the libraries and the simulation in its title bar; each

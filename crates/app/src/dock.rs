@@ -186,9 +186,14 @@ impl Default for Dock {
         for p in Panel::ALL.into_iter().filter(|p| p.available()) {
             groups.entry(p.default_group()).or_default().push(p);
         }
+        let mut open = BTreeMap::from([(Group::LeftTop, Panel::Project), (Group::RightTop, Panel::Properties)]);
+        // The browser's files are easy to miss otherwise.
+        if Panel::Files.available() {
+            open.insert(Group::LeftBottom, Panel::Files);
+        }
         Dock {
             groups,
-            open: BTreeMap::from([(Group::LeftTop, Panel::Project), (Group::RightTop, Panel::Properties)]),
+            open,
             left_width: 240.0,
             right_width: 300.0,
             bottom_height: 200.0,
@@ -200,16 +205,24 @@ impl Default for Dock {
 
 impl Dock {
     /// Every panel this build has in exactly one group (after loading a file from another
-    /// version or build, or a hand edit); open panels in their group.
+    /// version or build, or a hand edit); open panels in their group. A panel the layout
+    /// doesn't know yet is opened if it is by default.
     pub fn normalize(&mut self) {
         let mut seen = HashSet::new();
         for g in Group::ALL {
             let list = self.groups.entry(g).or_default();
             list.retain(|p| p.available() && seen.insert(*p));
         }
+        let defaults = Dock::default();
         for p in Panel::ALL.into_iter().filter(|p| p.available()) {
             if !seen.contains(&p) {
-                self.groups.entry(p.default_group()).or_default().push(p);
+                let group = p.default_group();
+                self.groups.entry(group).or_default().push(p);
+                // A panel new to this layout shows if it does by default (and its
+                // group shows nothing else).
+                if defaults.open(group) == Some(p) {
+                    self.open.entry(group).or_insert(p);
+                }
             }
         }
         let groups = &self.groups;
@@ -449,6 +462,20 @@ mod tests {
                 .unwrap();
         web.normalize();
         assert!(!web.panels(Group::LeftBottom).contains(&Panel::Files) && web.open(Group::LeftBottom).is_none());
+
+        // A panel open by default opens when a layout first gets it, unless its group
+        // shows another: here Project, by taking it out of a saved layout.
+        let mut saved = Dock::default();
+        saved.groups.get_mut(&Group::LeftTop).unwrap().retain(|p| *p != Panel::Project);
+        saved.open.clear();
+        saved.normalize();
+        assert_eq!(saved.open(Group::LeftTop), Some(Panel::Project));
+        let mut busy = Dock::default();
+        busy.groups.get_mut(&Group::LeftTop).unwrap().retain(|p| *p != Panel::Project);
+        busy.move_panel(Panel::Nets, Group::LeftTop, 0);
+        busy.show(Panel::Nets);
+        busy.normalize();
+        assert_eq!(busy.open(Group::LeftTop), Some(Panel::Nets), "the group's own choice stays");
         assert_eq!(old.open(Group::RightTop), None);
         assert_eq!(old.left_split, 0.85);
     }

@@ -1600,7 +1600,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   at its foot. One open panel per group; a side's two groups stack with a split
   (`left_split` / `right_split`). `Dock` keeps the groups' panel order and the open
   panel per group; `normalize` (on load) puts every panel in exactly one group (new
-  panels go to `Panel::default_group`). Buttons sense click-and-drag: `dock_drag` holds
+  panels go to `Panel::default_group`, and open there when they are open by default and
+  the group shows nothing else: how saved browser layouts got the Files panel). Buttons sense click-and-drag: `dock_drag` holds
   the dragged panel, the bars record `DropZone`s each frame and `dock_drag_ui` (after
   both bars) draws the indicator and on release moves it (`drop_target`: the nearest
   group of the bar under the pointer). View → Reset panel layout keeps the sizes. Saved
@@ -1919,7 +1920,7 @@ files come in and go out through the file dialog's Upload and Download.
   a blob URL and an `<a download>` click).
 - **Files panel (`files_panel.rs`, `Panel::Files`):** the storage as a tree (rows
   keyed by `path_hash`; a collapsed folder lists one level so it knows it has entries),
-  under Project in the left bar. `Panel::available` / `Action::available` keep it out
+  under Project in the left bar, open by default. `Panel::available` / `Action::available` keep it out
   of the desktop (dock, `--panel`, keymap settings); the variant exists in both builds
   so settings parse the same. New folder and Rename go through the app's rename dialog
   (`Naming::NewFolder` / `RenamePath`, name preselected; renaming a folder holding the
