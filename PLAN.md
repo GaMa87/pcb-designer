@@ -2325,6 +2325,14 @@ defers.
 - macOS: a Liquid Glass app icon made with Icon Composer (needs Xcode's `actool`); more
   content in the title strip; "Fill" on title double-click (no public API, zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
+- Tabs in several windows (a second monitor): egui viewports, an `egui_tiles` tree per
+  window, "Move to new window" in the tab menu (no cross-window drag in egui), closing a
+  window returning its tabs. Immediate viewports fit `&mut PcbApp` but redraw every window
+  each frame (measure with `--stress`); deferred ones need `Send + Sync` state. `hovered`,
+  `focus`, `active`, the status bar and key routing assume one window; the workspace
+  would save each window's tabs and frame. Desktop only (the browser shows viewports as
+  embedded windows). Prototype first: a canvas in a second viewport (shared wgpu
+  callback resources).
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 
