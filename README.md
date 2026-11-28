@@ -4,6 +4,9 @@ A schematic, PCB and part editor written in Rust (egui + wgpu). Schematic change
 the board immediately, projects are folders of JSON files that diff well, and AI agents can
 work on the open project through MCP while you watch.
 
+Try it in the browser, without installing: [fabmax.github.io/pcb-designer/app/](https://fabmax.github.io/pcb-designer/app/)
+(experimental; needs WebGPU, see [the browser version](docs/web.md)).
+
 - **Schematic:** hierarchical sheets, buses, labels and power ports, live ERC.
 - **PCB:** push-and-shove routing, net classes, blind and buried vias, copper zones,
   keepouts, DRC.
@@ -57,9 +60,6 @@ Linux and Windows (x86_64).
 - **Windows:** unzip and run `pcb-designer.exe`.
 
 [ngspice](https://ngspice.sourceforge.io/) comes with the app for simulation.
-
-Or try it in the browser, without installing: [fabmax.github.io/pcb-designer/app/](https://fabmax.github.io/pcb-designer/app/)
-(experimental; needs WebGPU, see [the browser version](docs/web.md)).
 
 ## Build from source
 
