@@ -4892,7 +4892,7 @@ impl PcbApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 unit_picker(ui);
-                ui.separator();
+                toolbar::text_separator(ui);
                 if let Some(text) = self.sim.running_text() {
                     let r = ui
                         .add(egui::Label::new(RichText::new(text).color(theme::accent())).sense(egui::Sense::click()))
@@ -6759,9 +6759,11 @@ fn unit_picker(ui: &mut egui::Ui) {
     let current = units::unit();
     let button = ui
         .add(
+            // A frame on hover: it's clickable.
             egui::Button::new(RichText::new(format!("Units: {}", current.label())).color(theme::text_dim()))
-                .frame(false),
+                .frame_when_inactive(false),
         )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text("Display unit of lengths, everywhere in the app");
     egui::Popup::menu(&button).align(egui::RectAlign::TOP_END).show(|ui| {
         ui.set_min_width(80.0);

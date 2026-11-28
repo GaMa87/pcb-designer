@@ -322,7 +322,7 @@ pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coo
     };
     let dim = theme::text_dim();
     let position = cursor.map(|c| galley(units::unit().fmt_cursor(c), dim));
-    let mut grid_text = vec![galley(format!("grid {}", units::fmt(grid)), dim)];
+    let mut grid_text = vec![galley(format!("Grid {}", units::fmt(grid)), dim)];
     if !snap {
         grid_text.push(galley("no snap".into(), theme::warn()));
     }
@@ -347,11 +347,7 @@ pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coo
     if let Some(p) = position {
         x += p.size().x;
         painter.galley(Pos2::new(x - p.size().x, y), p, dim);
-        let sx = (x + SEP / 2.0).round() + 0.5;
-        painter.line_segment(
-            [Pos2::new(sx, y + 2.0), Pos2::new(sx, y + height - 2.0)],
-            Stroke::new(1.0, theme::text_dim().gamma_multiply(0.4)),
-        );
+        text_separator_at(&painter, x + SEP / 2.0, y, height);
         x += SEP;
     }
     for g in grid_text {
@@ -359,4 +355,21 @@ pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coo
         painter.galley(Pos2::new(x, y), g, dim);
         x += w + WORD;
     }
+}
+
+/// A short, faint `|` between texts on one line, at `x`, for text at `y` that is `height`
+/// tall (the canvas readout, the status bar).
+fn text_separator_at(painter: &egui::Painter, x: f32, y: f32, height: f32) {
+    let x = x.round() + 0.5;
+    painter.line_segment(
+        [Pos2::new(x, y + 2.0), Pos2::new(x, y + height - 2.0)],
+        Stroke::new(1.0, theme::text_dim().gamma_multiply(0.4)),
+    );
+}
+
+/// [`text_separator_at`] as the next item of `ui`'s line.
+pub fn text_separator(ui: &mut Ui) {
+    let height = ui.text_style_height(&egui::TextStyle::Body);
+    let (rect, _) = ui.allocate_exact_size(vec2(5.0, height), Sense::hover());
+    text_separator_at(ui.painter(), rect.center().x, rect.min.y, height);
 }
