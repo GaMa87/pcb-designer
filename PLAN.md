@@ -2351,8 +2351,6 @@ defers.
   stapler staple`. The hardened runtime won't load another developer's libngspice
   (Homebrew's, KiCad's) without the `com.apple.security.cs.disable-library-validation`
   entitlement; the bundled one is signed with the app's identity, so it loads.
-- Documentation: publish `docs/` as a site (GitHub Pages with a template such as
-  just-the-docs), with screenshots.
 - Opening a project from the file manager: register `project.pcbproj` as a document type
   (`CFBundleDocumentTypes` in the macOS bundle and the open-file event, a Windows file
   association, a Linux `.desktop` MIME type). The command line already accepts it.
