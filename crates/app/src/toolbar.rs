@@ -319,3 +319,28 @@ pub fn grid_menu(ui: &mut Ui, grid: &mut Coord, snap: &mut bool, background: &mu
     ui.checkbox(snap, "Snap to grid").on_hover_text("Off: place and move freely, to the nanometre");
     ui.checkbox(&mut background.show_grid, "Show grid");
 }
+
+/// The pointer's position at the bottom right of `canvas` (`cursor` in mm, `None`: the
+/// pointer is elsewhere), in the active unit. Not interactive.
+pub fn cursor_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>) {
+    let Some(cursor) = cursor else { return };
+    let text = crate::units::unit().fmt_cursor(cursor);
+    let color = theme::text_dim();
+    let galley = egui::WidgetText::from(RichText::new(text).color(color)).into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let size = galley.size() + vec2(20.0, 10.0);
+    // Clear of the view buttons at the bottom left.
+    if canvas.width() < 2.0 * INSET + VIEW_BUTTONS_WIDTH + GAP + size.x {
+        return;
+    }
+    // Centred on the view buttons' height.
+    let center_y = canvas.bottom() - INSET - (BUTTON + 2.0 * PAD) / 2.0;
+    let rect = Rect::from_min_size(Pos2::new(canvas.right() - INSET - size.x, center_y - size.y / 2.0), size);
+    let painter = ui.painter_at(canvas);
+    painter.rect_filled(rect, RADIUS, theme::panel().gamma_multiply(0.85));
+    painter.galley(rect.min + vec2(10.0, 5.0), galley, color);
+}

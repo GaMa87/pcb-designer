@@ -1617,6 +1617,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `view::hint::Hint`. `PcbApp::status_hint` picks the editor: the focused item tab, else
   the project view hovered last frame (the status bar is drawn before the canvases), else
   the Gerber tab or the active view. It's computed from state, not left by the canvas.
+  The status bar has no editor title (the tabs say it); the pointer position is
+  `toolbar::cursor_readout` at each editor canvas's bottom right (not the previews'), in
+  the hint's proportional font, `Unit::cursor_decimals` (mm 2, mil 1, in 3).
 - **Icons** (`icons.rs`) are SVG files: generic ones copied from Tabler
   (`crates/app/icons/tabler/`, MIT, with its licence), electronics ones our own in
   Tabler's style (`crates/app/icons/`: 24×24 viewBox, stroke 2, round caps and joins).

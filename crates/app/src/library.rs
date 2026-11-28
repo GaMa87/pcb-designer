@@ -580,7 +580,7 @@ impl ItemEditor<'_> {
         pressed
     }
 
-    /// Floating tool strip and grid header over the item canvas.
+    /// Floating tool strip, view buttons and pointer position over the item canvas.
     fn item_toolbar(&mut self, ui: &mut egui::Ui, rect: egui::Rect, item: Item, keymap: &Keymap) {
         let b =
             |tool, icon, about, action| ToolButton { tool, icon, name: Tool::label(tool), about, action: Some(action) };
@@ -636,6 +636,7 @@ impl ItemEditor<'_> {
         if fit {
             self.tab.canvas.request_fit();
         }
+        toolbar::cursor_readout(ui, rect, self.tab.canvas.cursor_world);
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, item: Item, keymap: &Keymap) {

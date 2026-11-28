@@ -45,6 +45,22 @@ impl Unit {
         }
     }
 
+    /// Decimals of the pointer position readout (10 µm, 0.1 mil, 1 thou).
+    pub fn cursor_decimals(self) -> usize {
+        match self {
+            Unit::Mm => 2,
+            Unit::Mil => 1,
+            Unit::Inch => 3,
+        }
+    }
+
+    /// The pointer position readout of `[x, y]` (mm): "X 12.70  Y -3.81 mm".
+    pub fn fmt_cursor(self, [x, y]: [f64; 2]) -> String {
+        let (x, y) = (x * 1e6 / self.nm(), y * 1e6 / self.nm());
+        let d = self.cursor_decimals();
+        format!("X {x:.d$}   Y {y:.d$} {}", self.label())
+    }
+
     /// `v` nanometres in this unit.
     pub fn value(self, v: Coord) -> f64 {
         v as f64 / self.nm()
@@ -198,6 +214,13 @@ impl GridKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_readout() {
+        assert_eq!(Unit::Mm.fmt_cursor([12.7, -3.8149]), "X 12.70   Y -3.81 mm");
+        assert_eq!(Unit::Mil.fmt_cursor([2.54, 0.0]), "X 100.0   Y 0.0 mil");
+        assert_eq!(Unit::Inch.fmt_cursor([25.4, 1.27]), "X 1.000   Y 0.050 in");
+    }
 
     #[test]
     fn conversions_and_formatting() {

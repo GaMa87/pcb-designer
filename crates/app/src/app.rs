@@ -4871,53 +4871,20 @@ impl PcbApp {
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let lib = self.focused_lib_ref().zip(self.focused_tab());
             // Nothing about an editor when none is showing (all view tabs closed).
-            let editor = match lib {
-                Some((l, t)) => Some({
-                    let what = match t.open {
-                        Open::Item(Item::Symbol(_)) => "Symbol editor",
-                        Open::Item(Item::Footprint(_)) => "Footprint editor",
-                        Open::Part(_) => "Part",
-                    };
-                    (
-                        format!("{what} · {}", l.lib.name()),
-                        t.canvas.cursor_world,
-                        (t.it.grid, t.it.snap),
-                        t.it.selection.len(),
-                    )
-                }),
+            let editor = match self.focused_tab() {
+                Some(t) => Some(((t.it.grid, t.it.snap), t.it.selection.len())),
                 None if !self.is_open(self.active) => None,
                 None => {
                     let view = self.hovered.unwrap_or(self.active);
-                    let title = match view {
-                        ViewId::Board => "PCB".to_string(),
-                        ViewId::Sheet(s) => match self.doc().project().schematic.sheet_path(s) {
-                            path if path.is_empty() => "Schematic".into(),
-                            path => format!("Schematic · {path}"),
-                        },
-                    };
                     let sel = self.panes.selection(self.active).len();
-                    self.panes
-                        .find(view)
-                        .map(|pane| (title, pane.canvas.cursor_world, (pane.it.grid, pane.it.snap), sel))
+                    self.panes.find(view).map(|pane| ((pane.it.grid, pane.it.snap), sel))
                 }
             };
             let has_editor = editor.is_some();
             let hint = self.status_hint();
-            if let Some((title, cursor, (grid, snap), selected)) = editor {
-                ui.label(RichText::new(title).color(theme::accent()));
-                match cursor {
-                    Some([x, y]) => {
-                        let u = units::unit();
-                        let (x, y) = (x * 1e6 / u.nm(), y * 1e6 / u.nm());
-                        let d = u.decimals().min(3);
-                        ui.monospace(format!("X {x:>10.d$}  Y {y:>10.d$} {:<3}", u.label()))
-                    }
-                    None => ui.monospace(" ".repeat(29)),
-                };
-                ui.separator();
-                ui.monospace(format!("grid {}", units::fmt(grid)));
+            if let Some(((grid, snap), selected)) = editor {
+                ui.label(format!("grid {}", units::fmt(grid)));
                 if !snap {
                     ui.label(RichText::new("no snap").color(theme::warn()))
                         .on_hover_text("Snapping to the grid is off (grid menu at the canvas' bottom left)");
@@ -5432,6 +5399,7 @@ impl TreeBehavior<'_> {
         if fit {
             pane.canvas.request_fit();
         }
+        toolbar::cursor_readout(ui, rect, pane.canvas.cursor_world);
         if (pane.it.grid, pane.it.snap) != (grid, snap) {
             self.panes.share_grid(view);
         }

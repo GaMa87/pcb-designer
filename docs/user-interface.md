@@ -10,11 +10,13 @@ asks for a new folder (or an existing project's).
 
 ## Status bar
 
-The bar at the bottom of the window shows the editor you're working in: its name, the
-pointer's position, the grid and how many objects are selected, followed by messages
-(saved, exported, errors). On the right it says what the current tool does with clicks
+The bar at the bottom of the window shows the grid of the editor you're working in and
+how many objects are selected, followed by messages (saved, exported, errors). On the right it says what the current tool does with clicks
 and keys, or, in orange, why the copper at the pointer can't go there. With several
 editors side by side, it shows the one under the pointer, else the one you used last.
+
+The pointer's position shows at the bottom right of the editor under it, in the unit
+chosen in the grid menu.
 
 ## Example projects
 
