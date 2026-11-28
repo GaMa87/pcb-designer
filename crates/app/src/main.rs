@@ -70,6 +70,8 @@ mod fields;
 #[cfg(any(target_arch = "wasm32", test))]
 mod file_browser;
 mod file_dialog;
+#[cfg(any(target_arch = "wasm32", test))]
+mod files_panel;
 mod icons;
 mod item_tabs;
 mod keymap;

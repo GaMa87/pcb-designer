@@ -103,6 +103,14 @@ icons! {
     Spreadsheet => "tabler/file-spreadsheet",
     FileCode => "tabler/file-code",
     FilePdf => "tabler/file-type-pdf",
+    /// The Files panel (the browser's storage) and its actions.
+    Files => "tabler/folders",
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    File => "tabler/file",
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    NewFolder => "tabler/folder-plus",
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    Upload => "tabler/upload",
     /// Corner styles of drawn wires and tracks.
     Corner90 => "corner-90",
     Corner45 => "corner-45",

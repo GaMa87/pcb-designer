@@ -292,6 +292,7 @@ impl SettingsWindow {
         let size = settings.settings_window.size.unwrap_or([MIN_SIZE[0], 600.0]);
         let keymap_rows: Vec<(String, String)> = Action::ALL
             .iter()
+            .filter(|a| a.available())
             .map(|&a| {
                 let keys: Vec<String> = keymap.shortcuts(a).iter().map(|k| ctx.format_shortcut(&k.to_egui())).collect();
                 (a.label().to_string(), keys.join(" "))
@@ -510,7 +511,7 @@ impl SettingsWindow {
         }
         let mut changed = false;
         egui::Grid::new("keymap").num_columns(2).striped(true).spacing([24.0, 4.0]).show(ui, |ui| {
-            for &action in Action::ALL {
+            for &action in Action::ALL.iter().filter(|a| a.available()) {
                 let keys = map.shortcuts(action).to_vec();
                 let key_text: Vec<String> = keys.iter().map(|k| ui.ctx().format_shortcut(&k.to_egui())).collect();
                 if !filter.matches(action.label(), &key_text.join(" ")) {

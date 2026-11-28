@@ -85,6 +85,7 @@ pub enum Action {
     PanelActivity,
     PanelOverview,
     PanelSimulation,
+    PanelFiles,
     RunSimulation,
     RunAllSimulations,
     StopSimulation,
@@ -171,6 +172,7 @@ impl Action {
         Action::PanelActivity,
         Action::PanelOverview,
         Action::PanelSimulation,
+        Action::PanelFiles,
         Action::RunSimulation,
         Action::RunAllSimulations,
         Action::StopSimulation,
@@ -251,6 +253,7 @@ impl Action {
             Action::PanelActivity => "Show/hide Agent activity panel",
             Action::PanelOverview => "Show/hide Overview panel",
             Action::PanelSimulation => "Show/hide Simulation panel",
+            Action::PanelFiles => "Show/hide Files panel",
             Action::RunSimulation => "Run simulation",
             Action::RunAllSimulations => "Run all simulations",
             Action::StopSimulation => "Stop simulation",
@@ -295,6 +298,11 @@ impl Action {
             | Action::RoundCorners => Some(Context::Board),
             _ => None,
         }
+    }
+
+    /// Whether this build has the action (the Files panel is the browser's).
+    pub fn available(self) -> bool {
+        crate::dock::Panel::of_action(self).is_none_or(|p| p.available())
     }
 
     fn applies(self, context: Context) -> bool {
@@ -613,6 +621,7 @@ mod tests {
             Action::PcbCutout,
             Action::ConvertToPolygon,
             Action::PanelActivity,
+            Action::PanelFiles,
             Action::ShowSimNetlist,
             Action::ShowSimPlot,
             Action::ExportSchematicPdf,

@@ -139,6 +139,12 @@ enum Naming {
     NewSheet(Id),
     /// A simulation (analysis).
     Analysis(Id),
+    /// A new folder in this one (Files panel).
+    #[cfg(target_arch = "wasm32")]
+    NewFolder(PathBuf),
+    /// A file or folder of the Files panel.
+    #[cfg(target_arch = "wasm32")]
+    RenamePath(PathBuf),
 }
 
 /// Content of a dock tab.
@@ -394,6 +400,9 @@ pub struct PcbApp {
     project_tree: ProjectPanel,
     /// Renaming a library item (from the Project panel).
     rename: Option<Rename>,
+    /// The browser's Files panel.
+    #[cfg(target_arch = "wasm32")]
+    files: crate::files_panel::FilesPanel,
     /// Problems not seen in the Messages panel yet.
     unseen: Unseen,
     /// Board creation tools.
@@ -549,6 +558,8 @@ impl PcbApp {
             saved_dock: Dock::default(),
             project_tree: ProjectPanel::default(),
             rename: None,
+            #[cfg(target_arch = "wasm32")]
+            files: Default::default(),
             unseen: Unseen::default(),
             pcb,
             probe_key: None,
@@ -3009,6 +3020,7 @@ impl PcbApp {
             | Action::PcbFindPart
             | Action::PanelActivity
             | Action::PanelSimulation
+            | Action::PanelFiles
             | Action::RunSimulation
             | Action::RunAllSimulations
             | Action::StopSimulation
@@ -3157,6 +3169,7 @@ impl PcbApp {
             | Action::PcbFindPart
             | Action::PanelActivity
             | Action::PanelSimulation
+            | Action::PanelFiles
             | Action::RunSimulation
             | Action::RunAllSimulations
             | Action::StopSimulation
@@ -3612,6 +3625,57 @@ impl PcbApp {
     }
 
     /// Carry out something asked for in the Project panel.
+    /// What the Files panel asked for.
+    #[cfg(target_arch = "wasm32")]
+    fn files_act(&mut self, act: crate::files_panel::Act) {
+        use crate::files_panel::Act;
+        let name = |p: &std::path::Path| p.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+        match act {
+            Act::OpenProject(dir) => {
+                let again = dir.clone();
+                if self.confirm_discard(move |a| a.open_path(&again)) {
+                    self.open_path(&dir);
+                }
+            }
+            Act::ImportKicad(file) => {
+                let again = file.clone();
+                if self.confirm_discard(move |a| a.import_kicad_file(&again)) {
+                    self.import_kicad_file(&file);
+                }
+            }
+            Act::NewFolder(dir) => {
+                let text = crate::file_browser::unused(&dir.join("New folder"))
+                    .file_name()
+                    .map_or("New folder".into(), |n| n.to_string_lossy().into_owned());
+                self.rename = Some(Rename { what: Naming::NewFolder(dir), text, focused: false });
+            }
+            Act::Rename(path) => {
+                let text = name(&path);
+                self.rename = Some(Rename { what: Naming::RenamePath(path), text, focused: false });
+            }
+            Act::Delete(path) => {
+                let folder = model::fs::is_dir(&path);
+                let open = self.doc().path.as_deref().is_some_and(|p| p.starts_with(&path));
+                let mut question = if folder {
+                    format!("Delete the folder \"{}\" and everything in it?", name(&path))
+                } else {
+                    format!("Delete \"{}\"?", name(&path))
+                };
+                if open {
+                    question.push_str(" The open project is in it: it stays open, and saving writes it again.");
+                }
+                if crate::ask::confirm("Delete", &question, "Delete") {
+                    let removed = if folder { model::fs::remove_dir_all(&path) } else { model::fs::remove_file(&path) };
+                    if let Err(e) = removed {
+                        self.set_status(format!("Delete failed: {e}"));
+                    }
+                }
+            }
+            Act::Upload(dir, folder) => self.files.upload(dir, folder),
+            Act::Download(path) => self.files.download(&path),
+        }
+    }
+
     fn tree_act(&mut self, act: project_panel::Act) {
         use project_panel::Act;
         match act {
@@ -3857,6 +3921,10 @@ impl PcbApp {
             Naming::Item(..) => ("Rename", "Rename"),
             Naming::Category(..) => ("Rename category", "Rename"),
             Naming::Analysis(_) => ("Rename simulation", "Rename"),
+            #[cfg(target_arch = "wasm32")]
+            Naming::NewFolder(_) => ("New folder", "Create"),
+            #[cfg(target_arch = "wasm32")]
+            Naming::RenamePath(_) => ("Rename", "Rename"),
         };
         // Sheet names are checked as they are typed.
         let schematic = &self.project.lib.doc.project().schematic;
@@ -3880,13 +3948,38 @@ impl PcbApp {
                 }
             }
             Naming::Item(..) | Naming::Category(..) => None,
+            #[cfg(target_arch = "wasm32")]
+            Naming::NewFolder(ref dir) => crate::files_panel::name_issue(dir, &r.text, None),
+            #[cfg(target_arch = "wasm32")]
+            Naming::RenamePath(ref path) => {
+                let open = self.project.lib.doc.path.as_deref().is_some_and(|p| p.starts_with(path));
+                if open {
+                    Some("The open project is in it: Save As puts it elsewhere".into())
+                } else {
+                    let dir = path.parent().unwrap_or(path);
+                    crate::files_panel::name_issue(dir, &r.text, Some(path))
+                }
+            }
         };
         let mut done = None;
         let modal = theme::dialog(ctx, egui::Id::unique("rename_item"), title, 320.0, |ui| {
-            let edit = ui.add(egui::TextEdit::singleline(&mut r.text).desired_width(f32::INFINITY));
+            let id = egui::Id::unique("rename_text");
+            let edit = ui.add(egui::TextEdit::singleline(&mut r.text).id(id).desired_width(f32::INFINITY));
             if !r.focused {
                 edit.request_focus();
                 r.focused = true;
+                // A file's or folder's name is selected: typing replaces it.
+                #[cfg(target_arch = "wasm32")]
+                if matches!(r.what, Naming::NewFolder(_) | Naming::RenamePath(_))
+                    && let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id)
+                {
+                    let all = egui::text::CCursorRange::two(
+                        egui::text::CCursor::new(0),
+                        egui::text::CCursor::new(r.text.chars().count()),
+                    );
+                    state.cursor.set_char_range(Some(all));
+                    state.store(ui.ctx(), id);
+                }
             }
             if let Some(issue) = &issue {
                 ui.add_space(4.0);
@@ -3952,6 +4045,22 @@ impl PcbApp {
                 self.show_view(ViewId::Sheet(parent));
                 self.set_sch_tool(SchTool::Select);
                 self.sch.place_sheet(text);
+            }
+            #[cfg(target_arch = "wasm32")]
+            Naming::NewFolder(dir) => {
+                let path = dir.join(text.trim());
+                match model::fs::create_dir_all(&path) {
+                    Ok(()) => self.files.reveal(&path),
+                    Err(e) => self.set_status(format!("New folder failed: {e}")),
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            Naming::RenamePath(from) => {
+                let to = from.parent().unwrap_or(&from).join(text.trim());
+                match model::fs::rename(&from, &to) {
+                    Ok(()) => self.files.reveal(&to),
+                    Err(e) => self.set_status(format!("Rename failed: {e}")),
+                }
             }
         }
     }
@@ -4161,6 +4270,8 @@ impl PcbApp {
     fn panel_frame_ui(&mut self, ui: &mut egui::Ui, group: DockGroup, panel: Panel) -> (bool, f32) {
         let mut hide = false;
         let mut header_act = None;
+        #[cfg(target_arch = "wasm32")]
+        let mut files_act = None;
         let mut toggle_agent = false;
         // The Messages tabs sit in the title bar, or below it in a narrow panel.
         let message_tabs = (panel == Panel::Messages)
@@ -4179,6 +4290,11 @@ impl PcbApp {
                 }
                 icons::paint(ui.painter(), rect.shrink(4.0), Icon::Minus, theme::text_dim());
                 hide = r.on_hover_text("Hide").clicked();
+                #[cfg(target_arch = "wasm32")]
+                if panel == Panel::Files {
+                    ui.add_space(6.0);
+                    files_act = self.files.header_ui(ui);
+                }
                 if panel == Panel::Project {
                     ui.add_space(6.0);
                     let roots = self.tree_nodes();
@@ -4200,6 +4316,10 @@ impl PcbApp {
         });
         if let Some(act) = header_act {
             self.tree_act(act);
+        }
+        #[cfg(target_arch = "wasm32")]
+        if let Some(act) = files_act {
+            self.files_act(act);
         }
         if toggle_agent {
             self.run_menu_cmd(ui.ctx(), Cmd::ToggleAgent);
@@ -4356,6 +4476,13 @@ impl PcbApp {
                     Some(SimAct::SelectNet(net)) => self.select_net(&net, false),
                     Some(SimAct::ShowPlot(id)) => self.open_analysis(id, false, true),
                     None => {}
+                }
+            }
+            Panel::Files =>
+            {
+                #[cfg(target_arch = "wasm32")]
+                if let Some(act) = self.files.ui(ui) {
+                    self.files_act(act);
                 }
             }
             Panel::Activity => {
@@ -5792,6 +5919,8 @@ impl eframe::App for PcbApp {
         {
             let unsaved = self.doc().is_modified() || self.libraries.iter().any(|l| l.lib.is_modified());
             crate::web::after_frame(unsaved, || self.save_workspace());
+            // Uploads land, and a drop goes to the panel (if it's there to take it).
+            self.files.receive(self.settings.dock.is_open(Panel::Files));
         }
         self.track_window(&ctx);
         canvas::set_crosshair(self.settings.crosshair);

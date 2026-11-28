@@ -1917,6 +1917,22 @@ files come in and go out through the file dialog's Upload and Download.
   or a folder as `<name>.zip` with the folder in it (`gerber::zip::zip`;
   `gerber::zip::unzip` reads stored or deflated entries), to the browser (`web::download`:
   a blob URL and an `<a download>` click).
+- **Files panel (`files_panel.rs`, `Panel::Files`):** the storage as a tree (rows
+  keyed by `path_hash`; a collapsed folder lists one level so it knows it has entries),
+  under Project in the left bar. `Panel::available` / `Action::available` keep it out
+  of the desktop (dock, `--panel`, keymap settings); the variant exists in both builds
+  so settings parse the same. New folder and Rename go through the app's rename dialog
+  (`Naming::NewFolder` / `RenamePath`, name preselected; renaming a folder holding the
+  open project is refused), Delete through `ask::confirm`. Files in: `web_files.js`
+  (a wasm-bindgen module) picks files or a folder (`<input webkitdirectory>`) or reads a
+  drop with `webkitGetAsEntry` (folders recursively; the entries must be taken during
+  the event), as `[path, bytes | null]`; `files_panel::add_entries` writes them (top
+  names never replace: `name 2`; a loose `.zip` unpacks). eframe's drop handling has no
+  position and no folders, so `web::watch_drops` listens on the window's capture phase
+  (eframe still sees the events and calls `preventDefault`): the drag position (canvas
+  CSS pixels over `zoom_factor`) for the drop target's outline, and the drop's position
+  and files. `PcbApp::ui` hands each drop to the panel every frame (`receive`), which
+  takes it only when it lands on its tree (last frame's rows), else drops it.
 - **Menus:** no Quit in the browser (a page isn't quit).
 - **Reveal / open:** in the browser `project_panel::reveal` and `open_file` download
   (labelled "Download"; "Open" of output files isn't offered twice); the Gerber folder

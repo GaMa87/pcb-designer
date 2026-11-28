@@ -7,8 +7,11 @@
 // (a mouse wheel; DY in pixels, positive scrolls down), `key KEY` (a
 // DOM key name: `r`, `Delete`, `Escape`, with modifiers `Meta+s`, `Control+Shift+z`),
 // `type TEXT`, `reload` (the page; its storage stays), `downloads DIR` (where downloads
-// go), `upload FILE` (answers the next file chooser), `wait MS`, `shot FILE.png`, `eval JS` (prints
-// the result). The page's console is printed. The window is 1600×1000
+// go), `upload FILE` (answers the next file chooser; repeat it for more files),
+// `drop X,Y PATH…` (files or folders from the computer dropped there; `dragover X,Y
+// PATH…` only drags them there), `wait MS`, `shot FILE.png`, `eval JS` (prints the
+// result). The page's console is printed; its confirm() and alert() are answered OK.
+// The window is 1600×1000
 // at 2× (like the desktop screenshots). CHROME overrides the browser's path.
 
 import { spawn } from "node:child_process";
@@ -69,6 +72,10 @@ ws.addEventListener("message", (e) => {
   } else if (msg.method === "Page.fileChooserOpened") {
     const files = uploads.splice(0, uploads.length);
     send("DOM.setFileInputFiles", { files, backendNodeId: msg.params.backendNodeId }).catch((e) => console.log(e.message));
+  } else if (msg.method === "Page.javascriptDialogOpening") {
+    // confirm() and alert() are answered OK.
+    console.log(`dialog (${msg.params.type}): ${msg.params.message}`);
+    send("Page.handleJavaScriptDialog", { accept: true }).catch((e) => console.log(e.message));
   } else if (msg.method === "Runtime.exceptionThrown") {
     console.log("exception:", msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text);
   }
@@ -133,8 +140,10 @@ try {
       const bits = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
       const modifiers = parts.reduce((m, p) => m | (bits[p] ?? 0), 0);
       const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
-      const text = key.length === 1 && !(modifiers & 6) ? key : undefined;
-      await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, text });
+      const text = key === "Enter" ? "\r" : key.length === 1 && !(modifiers & 6) ? key : undefined;
+      // Enter needs its key code and text, else Chrome sends no key press.
+      const windowsVirtualKeyCode = key === "Enter" ? 13 : undefined;
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, text, windowsVirtualKeyCode });
       await send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers });
       await sleep(300);
     } else if (cmd === "type") {
@@ -143,6 +152,15 @@ try {
     } else if (cmd === "upload") {
       uploads.push(arg);
       await send("Page.setInterceptFileChooserDialog", { enabled: true });
+    } else if (cmd === "drop" || cmd === "dragover") {
+      const [x, y] = rest[0].split(",").map(Number);
+      const data = { items: [], files: rest.slice(1), dragOperationsMask: 1 };
+      const types = cmd === "drop" ? ["dragEnter", "dragOver", "drop"] : ["dragEnter", "dragOver"];
+      for (const type of types) {
+        await send("Input.dispatchDragEvent", { type, x, y, data });
+        await sleep(200);
+      }
+      await sleep(300);
     } else if (cmd === "downloads") {
       await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: arg });
     } else if (cmd === "reload") {

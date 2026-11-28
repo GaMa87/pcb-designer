@@ -29,6 +29,8 @@ pub enum Panel {
     Parts,
     Activity,
     Simulation,
+    /// The browser's storage (`files_panel.rs`); the browser build only.
+    Files,
 }
 
 /// A group of panel buttons and the place its panel shows in.
@@ -64,7 +66,7 @@ impl Group {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 11] = [
+    pub const ALL: [Panel; 12] = [
         Panel::Project,
         Panel::Messages,
         Panel::Properties,
@@ -76,12 +78,20 @@ impl Panel {
         Panel::Parts,
         Panel::Activity,
         Panel::Simulation,
+        Panel::Files,
     ];
+
+    /// Whether this build has the panel: the Files panel is the browser's, whose files
+    /// live in its storage.
+    pub fn available(self) -> bool {
+        self != Panel::Files || cfg!(target_arch = "wasm32")
+    }
 
     /// Where the panel is by default (and after Reset layout).
     pub fn default_group(self) -> Group {
         match self {
             Panel::Project => Group::LeftTop,
+            Panel::Files => Group::LeftBottom,
             Panel::Messages | Panel::Activity => Group::Bottom,
             Panel::Properties | Panel::ToolSettings | Panel::BoardSetup | Panel::SchematicSetup | Panel::Overview => {
                 Group::RightTop
@@ -103,6 +113,7 @@ impl Panel {
             Panel::Parts => "Parts",
             Panel::Activity => "Agent activity",
             Panel::Simulation => "Simulation",
+            Panel::Files => "Files",
         }
     }
 
@@ -119,6 +130,7 @@ impl Panel {
             Panel::Parts => Icon::Part,
             Panel::Activity => Icon::Agent,
             Panel::Simulation => Icon::Simulation,
+            Panel::Files => Icon::Files,
         }
     }
 
@@ -136,6 +148,7 @@ impl Panel {
             Panel::Parts => Action::PanelParts,
             Panel::Activity => Action::PanelActivity,
             Panel::Simulation => Action::PanelSimulation,
+            Panel::Files => Action::PanelFiles,
         }
     }
 
@@ -170,7 +183,7 @@ pub struct Dock {
 impl Default for Dock {
     fn default() -> Self {
         let mut groups: BTreeMap<Group, Vec<Panel>> = Group::ALL.iter().map(|&g| (g, Vec::new())).collect();
-        for p in Panel::ALL {
+        for p in Panel::ALL.into_iter().filter(|p| p.available()) {
             groups.entry(p.default_group()).or_default().push(p);
         }
         Dock {
@@ -186,15 +199,15 @@ impl Default for Dock {
 }
 
 impl Dock {
-    /// Every panel in exactly one group (after loading a file from another version or a
-    /// hand edit); open panels in their group.
+    /// Every panel this build has in exactly one group (after loading a file from another
+    /// version or build, or a hand edit); open panels in their group.
     pub fn normalize(&mut self) {
         let mut seen = HashSet::new();
         for g in Group::ALL {
             let list = self.groups.entry(g).or_default();
-            list.retain(|p| seen.insert(*p));
+            list.retain(|p| p.available() && seen.insert(*p));
         }
-        for p in Panel::ALL {
+        for p in Panel::ALL.into_iter().filter(|p| p.available()) {
             if !seen.contains(&p) {
                 self.groups.entry(p.default_group()).or_default().push(p);
             }
@@ -234,6 +247,9 @@ impl Dock {
     }
 
     pub fn show(&mut self, panel: Panel) {
+        if !panel.available() {
+            return;
+        }
         self.open.insert(self.group_of(panel), panel);
     }
 
@@ -426,7 +442,13 @@ mod tests {
         assert_eq!(old.panels(Group::RightTop)[..2], [Panel::Properties, Panel::ToolSettings]);
         assert!(old.panels(Group::Bottom).contains(&Panel::Messages));
         let placed: usize = Group::ALL.iter().map(|&g| old.panels(g).len()).sum();
-        assert_eq!(placed, Panel::ALL.len(), "every panel once");
+        assert_eq!(placed, Panel::ALL.iter().filter(|p| p.available()).count(), "every panel once");
+        // The browser's Files panel isn't the desktop's.
+        let mut web: Dock =
+            serde_json::from_str(r#"{"groups": {"left_bottom": ["files"]}, "open": {"left_bottom": "files"}}"#)
+                .unwrap();
+        web.normalize();
+        assert!(!web.panels(Group::LeftBottom).contains(&Panel::Files) && web.open(Group::LeftBottom).is_none());
         assert_eq!(old.open(Group::RightTop), None);
         assert_eq!(old.left_split, 0.85);
     }

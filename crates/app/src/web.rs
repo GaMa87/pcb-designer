@@ -3,7 +3,8 @@
 //! Files live in the browser's storage (`model::fs`, kept by `web_store`), projects in
 //! [`HOME`]. It opens `?example=NAME`, else the last project, else the audio amplifier example.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -20,6 +21,7 @@ pub const HOME: &str = "/Projects";
 pub fn start() {
     eframe::WebLogger::init(log::LevelFilter::Info).ok();
     watch_wheel();
+    watch_drops();
     warn_before_leaving();
     wasm_bindgen_futures::spawn_local(async move {
         match crate::web_store::load().await {
@@ -35,7 +37,14 @@ pub fn start() {
             .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
             .expect("the canvas in index.html");
         let started = eframe::WebRunner::new()
-            .start(canvas, eframe::WebOptions::default(), Box::new(move |cc| Ok(Box::new(app::PcbApp::new(cc, opts)))))
+            .start(
+                canvas,
+                eframe::WebOptions::default(),
+                Box::new(move |cc| {
+                    CTX.with(|c| *c.borrow_mut() = Some(cc.egui_ctx.clone()));
+                    Ok(Box::new(app::PcbApp::new(cc, opts)))
+                }),
+            )
             .await;
         if let Some(loading) = document.get_element_by_id("loading") {
             match started {
@@ -149,7 +158,6 @@ pub fn download(name: &str, data: &[u8]) {
     }
 }
 
-/// Whether the browser offers WebGPU (the only backend of the browser build).
 /// Whether the site comes with ngspice (`ngspice/`, put there by
 /// scripts/web-ngspice.sh when Emscripten was installed for the build).
 async fn has_ngspice() -> bool {
@@ -165,6 +173,7 @@ async fn has_ngspice() -> bool {
     found
 }
 
+/// Whether the browser offers WebGPU (the only backend of the browser build).
 fn has_webgpu() -> bool {
     web_sys::window().is_some_and(|w| js_sys::Reflect::has(&w.navigator(), &"gpu".into()).unwrap_or(false))
 }
@@ -180,4 +189,116 @@ pub fn set_title(title: &str) {
 fn query(name: &str) -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
     web_sys::UrlSearchParams::new_with_str(&search).ok()?.get(name)
+}
+
+// ----------------------------------------------------------------------------------------
+// Files from the computer (the Files panel): picked, or dropped onto the page.
+
+#[wasm_bindgen::prelude::wasm_bindgen(module = "/src/web_files.js")]
+extern "C" {
+    #[wasm_bindgen(js_name = readDrop)]
+    fn read_drop(data_transfer: &web_sys::DataTransfer) -> js_sys::Promise;
+    #[wasm_bindgen(js_name = pickFiles)]
+    fn pick_files_js(folder: bool) -> js_sys::Promise;
+}
+
+/// What came from the computer: paths relative to what was dropped or picked, a file's
+/// content or `None` for a folder.
+pub enum Received {
+    Files(Vec<(String, Option<Vec<u8>>)>),
+    Failed(String),
+}
+
+/// Files on their way in: `Some` once they're read.
+pub type Incoming = Rc<RefCell<Option<Received>>>;
+
+thread_local! {
+    /// The app's context, to repaint when files arrive.
+    static CTX: RefCell<Option<egui::Context>> = const { RefCell::new(None) };
+    /// Where files are dragged over the page (points, in the canvas), while they are.
+    static DRAG: Cell<Option<(f32, f32)>> = const { Cell::new(None) };
+    /// The last drop: where (points), and its files.
+    static DROPPED: RefCell<Option<(egui::Pos2, Incoming)>> = const { RefCell::new(None) };
+}
+
+/// Reads a promise of `[path, Uint8Array | null]` pairs into `incoming`, then repaints.
+fn receive(promise: js_sys::Promise) -> Incoming {
+    let incoming: Incoming = Rc::default();
+    let slot = incoming.clone();
+    wasm_bindgen_futures::spawn_local(async move {
+        let received = match wasm_bindgen_futures::JsFuture::from(promise).await {
+            Ok(list) => Received::Files(
+                js_sys::Array::from(&list)
+                    .iter()
+                    .filter_map(|pair| {
+                        let pair = js_sys::Array::from(&pair);
+                        let path = pair.get(0).as_string()?;
+                        let data = pair.get(1);
+                        let data = (!data.is_null()).then(|| js_sys::Uint8Array::new(&data).to_vec());
+                        Some((path, data))
+                    })
+                    .collect(),
+            ),
+            Err(e) => Received::Failed(e.as_string().unwrap_or_else(|| format!("{e:?}"))),
+        };
+        *slot.borrow_mut() = Some(received);
+        CTX.with(|c| c.borrow().as_ref().map(egui::Context::request_repaint));
+    });
+    incoming
+}
+
+/// Asks for files (or a folder) in the browser's file chooser.
+pub fn pick_files(folder: bool) -> Incoming {
+    receive(pick_files_js(folder))
+}
+
+/// Where files are being dragged over the app (points), if they are.
+pub fn drag_position() -> Option<egui::Pos2> {
+    DRAG.with(Cell::get).map(|(x, y)| egui::pos2(x, y))
+}
+
+/// The last drop of files onto the app, once: where, and the files (read meanwhile).
+pub fn take_drop() -> Option<(egui::Pos2, Incoming)> {
+    DROPPED.with(|d| d.borrow_mut().take())
+}
+
+/// Follows files dragged over the page and reads what is dropped (folders too, which
+/// eframe's handler leaves out), before eframe's handler on the canvas (the window's
+/// capture phase comes first), which still sees the events.
+fn watch_drops() {
+    let Some(window) = web_sys::window() else { return };
+    // The pointer in egui's points (eframe: CSS pixels from the canvas, over the zoom).
+    let points = |e: &web_sys::DragEvent| -> Option<(f32, f32)> {
+        let canvas = web_sys::window()?.document()?.get_element_by_id(CANVAS_ID)?;
+        let r = canvas.get_bounding_client_rect();
+        let zoom = CTX.with(|c| c.borrow().as_ref().map(egui::Context::zoom_factor)).unwrap_or(1.0);
+        Some(((e.client_x() as f64 - r.left()) as f32 / zoom, (e.client_y() as f64 - r.top()) as f32 / zoom))
+    };
+    let over = Closure::<dyn Fn(web_sys::DragEvent)>::new(move |e: web_sys::DragEvent| {
+        DRAG.with(|d| d.set(points(&e)));
+    });
+    let leave = Closure::<dyn Fn(web_sys::DragEvent)>::new(|e: web_sys::DragEvent| {
+        // Leaving the page (not just moving between its elements).
+        if e.related_target().is_none() {
+            DRAG.with(|d| d.set(None));
+        }
+    });
+    let drop = Closure::<dyn Fn(web_sys::DragEvent)>::new(move |e: web_sys::DragEvent| {
+        DRAG.with(|d| d.set(None));
+        let (Some((x, y)), Some(data)) = (points(&e), e.data_transfer()) else { return };
+        let incoming = receive(read_drop(&data));
+        DROPPED.with(|d| *d.borrow_mut() = Some((egui::pos2(x, y), incoming)));
+    });
+    let options = web_sys::AddEventListenerOptions::new();
+    options.set_capture(true);
+    for (event, listener) in [("dragover", over), ("dragleave", leave), ("drop", drop)] {
+        let added = window.add_event_listener_with_callback_and_add_event_listener_options(
+            event,
+            listener.as_ref().unchecked_ref(),
+            &options,
+        );
+        if added.is_ok() {
+            listener.forget(); // for the page's lifetime
+        }
+    }
 }

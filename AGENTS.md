@@ -181,7 +181,8 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
   `target/web/` (`python3 -m http.server -d target/web 8765`), then `node
   crates/app/web-shot.mjs http://127.0.0.1:8765/ OUT.png "click X,Y; drag X,Y X2,Y2;
   key r; wait MS; shot F.png; eval JS"` (headless Chrome, CSS pixels; prints the
-  console).
+  console; more steps, e.g. `upload FILE` and `drop X,Y PATH` for files from the
+  computer, at the top of the script). Each run starts with empty browser storage.
 - Without a window: `cargo run -p mcp --example render_board -- out.png [w h] [--light]
   [--schematic] [--example amp] [--show-layer "Top Solder Mask"]`.
 - Gerber files of the demo: `cargo run -p view --example export_demo -- DIR`.

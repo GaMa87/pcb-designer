@@ -17,8 +17,9 @@ downloading KiCad's libraries (upload library folders instead, and choose them i
 KiCad import window), recovery copies after a crash, and Paste from the Edit menu
 (Cmd/Ctrl+V works).
 
-To import a KiCad project, upload it (its folder as a `.zip`, or its files into a new
-folder), then **File → Import KiCad project…** and pick its `.kicad_pro`.
+To import a KiCad project, drop its folder onto a folder in the **Files** panel (or
+upload it), then **File → Import KiCad project…** and pick its `.kicad_pro`, or
+double-click the `.kicad_pro` in the Files panel.
 
 ## Files
 
@@ -28,7 +29,14 @@ visits, until the site's data is cleared in the browser.
 
 - **Save** and **Open** work as on the desktop, in a file dialog of the app that shows
   that storage.
-- **Upload…** in a file dialog copies files from your computer into the folder shown. A
+- The **Files** panel (in the left bar, under the Project panel) shows that storage as a
+  tree. Drag files or folders from your computer onto a folder in it to copy them there
+  (onto the empty space below: the top level). Its context menu makes a **New folder…**,
+  uploads **files** or a **folder** into a folder, **Downloads** a file or a folder (as
+  a `.zip`), **Renames** and **Deletes**; on a project folder **Open project**, on a
+  `.kicad_pro` **Import KiCad project** (double-clicking does the same). The buttons in
+  its title make a folder or upload into the selected folder.
+- **Upload…** in a file dialog (and in the Files panel) copies files from your computer into the folder shown. A
   `.zip` is unpacked: a downloaded project (a zip with the project folder in it) comes
   back as that folder. Nothing is replaced: a name in use gets a number (`Demo 2`).
 - **Download** in a file dialog saves the selected file to your computer, or a folder
