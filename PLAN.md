@@ -1991,7 +1991,9 @@ files come in and go out through the file dialog's Upload and Download.
   the desktop; a new instance from the same compiled `WebAssembly.Module` takes ~2 ms,
   so the browser replaces it instead of falling back to processes. Speed: ~1.4× native
   (a 20k-point nonlinear transient, 190 vs 133 ms). It can't link into the Rust wasm
-  (different ABIs), hence the workers.
+  (different ABIs), hence the workers. Init adds `set no_mem_check`: configured on
+  Linux, ngspice reads free RAM from `/proc/meminfo` (absent: 0 bytes) and would warn on
+  every transient (`scripts/ngspice-wasm-test.mjs` fails on that warning).
 - **Wheel:** eframe passes every wheel event as `MouseWheelSource::Unknown`, and Chrome
   and Safari report mouse wheels in pixels like trackpads (the canvas would pan). A
   capture listener on the window (before eframe's on the canvas) classifies each event

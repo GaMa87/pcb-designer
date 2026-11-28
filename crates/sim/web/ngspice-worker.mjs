@@ -125,6 +125,9 @@ async function start() {
   }
   // LTspice and PSpice compatibility, as on the desktop.
   s.command('set ngbehavior=ltpsa');
+  // ngspice compares a run's output size with the free RAM, which it can't find out
+  // here (0 bytes), and would warn on every transient analysis.
+  s.command('set no_mem_check');
   return s;
 }
 

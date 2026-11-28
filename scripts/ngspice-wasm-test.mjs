@@ -72,6 +72,9 @@ async function start() {
     }
   }
   s.command('set ngbehavior=ltpsa');
+  // As the worker: without it, a build configured on Linux reads the free RAM from
+  // /proc/meminfo, which isn't there (0 bytes), and warns on every transient.
+  s.command('set no_mem_check');
   return s;
 }
 
@@ -108,6 +111,7 @@ const vout = vector(tran.raw, 'v(out)');
 const expected = 1 - Math.exp(-time.at(-1) / 1e-3);
 if (Math.abs(vout.at(-1) - expected) > 1e-3) fail(`tran: v(out) at ${time.at(-1)} = ${vout.at(-1)}, expected ${expected}`);
 if (s.points < time.length) fail(`tran: ${s.points} streamed points, ${time.length} in the raw file`);
+if (/memory required|meminfo/.test(out)) fail('tran: a memory warning');
 console.log(`tran: ${time.length} points, v(out) at ${time.at(-1)} s = ${vout.at(-1).toFixed(4)} V (${tran.ms.toFixed(1)} ms)`);
 
 // Code models: a POLY source (spice2poly, as vendor op amp models use) and an XSPICE
