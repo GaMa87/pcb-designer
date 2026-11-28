@@ -40,7 +40,8 @@ pub struct ViewUniform {
     px: f32,
     grid: f32,
     grid_major: f32,
-    _pad: f32,
+    /// Physical pixels per point: the grid's dots and axes keep their size in points.
+    ppp: f32,
     bg: [f32; 4],
     grid_color: [f32; 4],
     axis_color: [f32; 4],
@@ -58,7 +59,7 @@ impl ViewUniform {
             px: 1.0 / (zoom * pixels_per_point),
             grid,
             grid_major: 10.0,
-            _pad: 0.0,
+            ppp: pixels_per_point,
             bg: bg.color.to_f32(),
             grid_color: bg.grid_color.to_f32(),
             axis_color: bg.axis_color.to_f32(),

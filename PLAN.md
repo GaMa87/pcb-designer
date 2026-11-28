@@ -1062,6 +1062,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   default to Bold, KiCad board imports are Bold, schematic ones follow `(bold yes)`.
   Cost: a glyph is ~20–60 triangles, so texts are most of the stress scenes' instances
   (see Performance).
+- Background (`fs_grid`): grid dots 1 pt in radius and origin axes 1 pt wide, scaled by
+  the uniform's `ppp` (pixels per point) so HiDPI screens don't halve them; major lines
+  are a physical pixel. Lines use box-filtered coverage (`line_alpha`): a zero-width line
+  with a half-pixel falloff vanished between pixel centres while panning.
 - Small details hide when zoomed out (`LayerDesc::min_zoom`), and a layer can hide
   zoomed in (`max_zoom`). Per-layer buffers; only dirty items upload;
   pan/zoom is a uniform.

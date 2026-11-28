@@ -11,7 +11,8 @@ struct View {
     grid: f32,
     // Major grid line every N minor steps.
     grid_major: f32,
-    _pad: f32,
+    // Physical pixels per logical point (2 on a HiDPI screen).
+    ppp: f32,
     bg: vec4<f32>,
     grid_color: vec4<f32>,
     axis_color: vec4<f32>,
@@ -36,26 +37,29 @@ fn vs_grid(@builtin(vertex_index) vi: u32) -> GridOut {
     return out;
 }
 
-fn line_alpha(coord: f32, spacing: f32, half_width_px: f32) -> f32 {
+// Coverage of a line `width_px` wide (box-filtered): the pixels it touches add up to the
+// same ink wherever it falls between pixel centres, so it doesn't flicker while panning.
+fn line_alpha(coord: f32, spacing: f32, width_px: f32) -> f32 {
     let d = abs(coord - spacing * round(coord / spacing)) / view.px;
-    return clamp(half_width_px + 0.5 - d, 0.0, 1.0);
+    let w = max(width_px, 1.0);
+    return clamp(0.5 * w + 0.5 - d, 0.0, 1.0) * min(width_px, 1.0);
 }
 
 @fragment
 fn fs_grid(in: GridOut) -> @location(0) vec4<f32> {
     var color = view.bg.rgb;
     if (view.grid > 0.0) {
-        // Minor grid: dots.
+        // Minor grid: dots, 1 point in radius whatever the screen's density.
         let g = view.grid;
         let q = in.world - g * round(in.world / g);
-        let dot = clamp(1.5 - length(q) / view.px, 0.0, 1.0);
-        // Major grid: thin lines.
+        let dot = clamp(view.ppp + 0.5 - length(q) / view.px, 0.0, 1.0);
+        // Major grid: hairlines (a physical pixel).
         let major = g * view.grid_major;
-        let ml = max(line_alpha(in.world.x, major, 0.0), line_alpha(in.world.y, major, 0.0)) * 0.35;
+        let ml = max(line_alpha(in.world.x, major, 1.0), line_alpha(in.world.y, major, 1.0)) * 0.35;
         color = mix(color, view.grid_color.rgb, max(dot * view.grid_color.a, ml * view.grid_color.a));
     }
-    // Origin axes.
-    let ax = max(line_alpha(in.world.x, 1e9, 0.0), line_alpha(in.world.y, 1e9, 0.0));
+    // Origin axes: a point wide.
+    let ax = max(line_alpha(in.world.x, 1e9, view.ppp), line_alpha(in.world.y, 1e9, view.ppp));
     color = mix(color, view.axis_color.rgb, ax * view.axis_color.a);
     return vec4<f32>(color, 1.0);
 }
