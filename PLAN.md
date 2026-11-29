@@ -1144,7 +1144,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   rotation (about the start anchor) and offset from the start. So what stays attached
   is decided by the geometry at drag start (passing over wires never picks them up),
   doglegs never pile up, and a drag equals one MCP `Move`. Carried pastes still move by
-  steps (their group holds the paste). Esc retracts too. Gotcha: a step costs an undo
+  steps (their group holds the paste). Esc retracts too. A step counts as refused only
+  when an edit failed (`replay` returns false), not when nothing ran: back at the start
+  there is nothing to replay. Gotcha: a step costs an undo
   plus a full move (~2 ms for a symbol with wires on a 10k sheet).
 - `Target::drag_axis`: a single straight segment (horizontal/vertical wire, any straight
   track; 45° as a unit diagonal for whole grid steps) moves only across itself.

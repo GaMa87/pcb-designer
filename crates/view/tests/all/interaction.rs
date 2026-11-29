@@ -59,6 +59,24 @@ fn click_selects_and_drag_is_one_undo_step() {
 }
 
 #[test]
+fn a_drag_can_go_back_to_where_it_started() {
+    let mut doc = Document::new(demo_project());
+    let mut it = Interaction::new(mm(1.27));
+    let r1 = symbol(&doc, "R1");
+    let v = ViewId::Sheet(r1.sheet);
+    press(&mut it, &mut doc.target(v), r1.pos);
+    drag(&mut it, &mut doc.target(v), r1.pos + Point::mm(1.0, 0.0));
+    drag(&mut it, &mut doc.target(v), r1.pos + Point::mm(5.08, 0.0));
+    assert_eq!(symbol(&doc, "R1").pos, r1.pos + Point::mm(5.08, 0.0));
+    // Back at the start, the symbol is too (not held at its last place as if refused).
+    drag(&mut it, &mut doc.target(v), r1.pos);
+    assert_eq!(symbol(&doc, "R1").pos, r1.pos);
+    release(&mut it, &mut doc.target(v), r1.pos);
+    assert_eq!(symbol(&doc, "R1").pos, r1.pos);
+    assert!(!doc.is_modified());
+}
+
+#[test]
 fn escape_cancels_drag_including_rotation() {
     let mut doc = Document::new(demo_project());
     let mut it = Interaction::new(mm(1.27));

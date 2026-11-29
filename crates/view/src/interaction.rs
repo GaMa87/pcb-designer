@@ -473,8 +473,8 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         }
         let last = drag.moved;
         drag.moved = target;
-        self.replay(t, drag);
-        if !drag.executed && last != Point::ZERO {
+        // Back at the start there is nothing to replay: that's no refusal.
+        if !self.replay(t, drag) && last != Point::ZERO {
             // Refused (e.g. a shove that can't push something aside): stay where it last
             // went, keeping the message.
             let message = self.message.take();
@@ -486,8 +486,8 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
 
     /// Redo a drag from its start: undo what it did so far and apply its whole rotation
     /// and offset at once. What stays attached is then decided by the geometry at the
-    /// start, never by what the drag passed over.
-    fn replay<T: Target<Id = I>>(&mut self, t: &mut T, drag: &mut Drag<I>) {
+    /// start, never by what the drag passed over. False if an edit was refused.
+    fn replay<T: Target<Id = I>>(&mut self, t: &mut T, drag: &mut Drag<I>) -> bool {
         if drag.executed {
             t.retract(drag.group);
             drag.executed = false;
@@ -509,10 +509,11 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 }
                 Err(e) => {
                     self.message = Some(e);
-                    break;
+                    return false;
                 }
             }
         }
+        true
     }
 
     /// Double click: select the chain of the item under the pointer (with `add`, add it
