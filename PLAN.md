@@ -1732,7 +1732,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   request name (snake case of the `Request` variant, not always the tool's name), its
   `describe`, the `Debug` arguments and `mcp::Outcome` (`handle` returns it: the result
   text, truncated, the error, or `Deferred` for calls the app answers later), plus the
-  undo step when the revision changed. Session only. Rows are a table under column
+  undo step when the revision changed. Every call's responder goes through an
+  `mcp::Relay`; `Agent::poll_answers` (every frame, busy or not) passes deferred answers
+  on and writes them into their entry (by `seq`), so Result shows "waiting" only until
+  they arrive. Session only. Rows are a table under column
   titles (When, Tool, Result, What; `Columns`: fixed columns as wide as their widest
   entry, the titles indented by the rows' expand arrows, `spacing.indent`); What is
   the summary, an error's first line and the undo step, truncated. The panel's header

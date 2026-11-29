@@ -443,6 +443,37 @@ pub enum Outcome {
     Deferred,
 }
 
+/// Stands between a call and its responder, so an activity log learns how a call that was
+/// answered later ([`Outcome::Deferred`]) ended. [`Relay::new`] gives the responder to
+/// hand on; [`Relay::poll`] passes the answer through once it is there.
+pub struct Relay {
+    rx: oneshot::Receiver<Result<Reply, String>>,
+    out: Option<Responder>,
+}
+
+impl Relay {
+    /// Wrap `reply`: answers sent to the returned responder reach it through [`poll`](Self::poll).
+    pub fn new(reply: Responder) -> (Responder, Relay) {
+        let (tx, rx) = oneshot::channel();
+        (tx, Relay { rx, out: Some(reply) })
+    }
+
+    /// `Some` once the call is answered: the answer's short text or the error (also when
+    /// it was dropped unanswered). The answer goes on to the caller.
+    pub fn poll(&mut self) -> Option<Result<String, String>> {
+        let result = match self.rx.try_recv() {
+            Ok(result) => result,
+            Err(oneshot::error::TryRecvError::Empty) => return None,
+            Err(oneshot::error::TryRecvError::Closed) => Err("not answered".to_string()),
+        };
+        let text = result.as_ref().map(outcome_text).map_err(Clone::clone);
+        if let Some(out) = self.out.take() {
+            let _ = out.send(result);
+        }
+        Some(text)
+    }
+}
+
 /// Longest result text an [`Outcome`] keeps.
 const OUTCOME_TEXT: usize = 4000;
 

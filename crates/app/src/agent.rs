@@ -6,7 +6,7 @@ use web_time::Instant;
 
 use mcp::host::{KicadImport as KicadJob, Responder, render_png};
 use mcp::library::LibraryRequest;
-use mcp::{Call, Host, McpServer, Reply};
+use mcp::{Call, Host, McpServer, Relay, Reply};
 use model::{Library, ObjectId};
 use render::offscreen::Offscreen;
 use serde_json::{Value, json};
@@ -30,13 +30,16 @@ pub enum Job {
 /// One agent call in the Agent activity panel.
 #[derive(Clone, Debug)]
 pub struct ActivityEntry {
+    /// Numbers the calls of this session (finds the entry of a call answered later).
+    pub seq: u64,
     pub at: Instant,
     /// The tool (the request's name in snake case).
     pub tool: String,
     pub summary: String,
     /// The request's arguments (truncated).
     pub args: String,
-    /// The result or the error; `None`: answered later (library tabs, screenshots).
+    /// The result or the error; `None`: not answered yet (library tabs, screenshots,
+    /// simulations and imports are answered after the call is logged).
     pub result: Option<Result<String, String>>,
     /// The undo step the call made.
     pub undo: Option<String>,
@@ -78,11 +81,23 @@ pub struct Agent {
     pub error: Option<String>,
     /// Calls of this session, oldest first.
     pub activity: std::collections::VecDeque<ActivityEntry>,
+    /// Calls answered later, by their entry's `seq`: their answers pass through here so the
+    /// entry learns how they ended.
+    pending: Vec<(u64, Relay)>,
+    next_seq: u64,
 }
 
 impl Agent {
     pub fn new(port: u16) -> Self {
-        Agent { server: None, port, offscreen: None, error: None, activity: Default::default() }
+        Agent {
+            server: None,
+            port,
+            offscreen: None,
+            error: None,
+            activity: Default::default(),
+            pending: Vec::new(),
+            next_seq: 0,
+        }
     }
 
     pub fn is_running(&self) -> bool {
@@ -111,6 +126,23 @@ impl Agent {
         self.server = None;
     }
 
+    /// Pass on the answers of calls answered later, noting them in their activity entries.
+    /// Call every frame (answers come from library jobs, screenshots and background runs).
+    pub fn poll_answers(&mut self, ctx: &egui::Context) {
+        let activity = &mut self.activity;
+        self.pending.retain_mut(|(seq, relay)| {
+            let Some(result) = relay.poll() else { return true };
+            if let Some(e) = activity.iter_mut().find(|e| e.seq == *seq) {
+                e.result = Some(result);
+            }
+            false
+        });
+        if !self.pending.is_empty() {
+            // Answers from background threads don't repaint by themselves.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
     /// Answer queued requests. Call once per frame when no interaction is in progress.
     /// KiCad imports and library requests are returned for the app to run (they change
     /// the open libraries).
@@ -128,7 +160,9 @@ impl Agent {
         let (sim, engine) = sim;
         let offscreen = &mut self.offscreen;
         let mut host = AppHost { ctx, doc, panes, libraries, offscreen, kicad, jobs: &mut jobs, sim, engine };
-        while let Ok(call) = rx.try_recv() {
+        while let Ok(mut call) = rx.try_recv() {
+            let (reply, relay) = Relay::new(call.reply);
+            call.reply = reply;
             let description = call.request.describe();
             log::info!("MCP: {description}");
             let debug = format!("{:#?}", call.request);
@@ -140,15 +174,27 @@ impl Agent {
             if self.activity.len() == ACTIVITY {
                 self.activity.pop_front();
             }
+            let seq = self.next_seq;
+            self.next_seq += 1;
+            let mut relay = relay;
+            let result = match outcome {
+                // Already sent: pass it on now.
+                mcp::Outcome::Answered(r) => {
+                    relay.poll();
+                    Some(r)
+                }
+                mcp::Outcome::Deferred => {
+                    self.pending.push((seq, relay));
+                    None
+                }
+            };
             self.activity.push_back(ActivityEntry {
+                seq,
                 at: Instant::now(),
                 tool: tool_name(&debug),
                 summary: description,
                 args: truncated(debug, 4000),
-                result: match outcome {
-                    mcp::Outcome::Answered(r) => Some(r),
-                    mcp::Outcome::Deferred => None,
-                },
+                result,
                 undo,
             });
         }

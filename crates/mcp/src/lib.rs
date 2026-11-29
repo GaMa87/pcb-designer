@@ -23,5 +23,5 @@ pub mod simulation;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stdio;
 
-pub use host::{Call, Host, Outcome, Reply, Request, handle};
+pub use host::{Call, Host, Outcome, Relay, Reply, Request, handle};
 pub use server::{McpServer, Waker};

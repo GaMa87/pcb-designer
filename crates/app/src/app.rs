@@ -6298,6 +6298,7 @@ impl eframe::App for PcbApp {
             }
             self.sync_libraries();
         }
+        self.agent.poll_answers(&ctx);
 
         // Junction dots and unconnected pins follow the schematic.
         // Drags in the Project Library's editors count: they change the project.

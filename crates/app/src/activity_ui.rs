@@ -115,7 +115,7 @@ impl Columns {
         let gap = 12.0;
         let when = ["59 min ago", "59 s ago", "When"].iter().map(|t| width(t, small.clone())).fold(0.0, f32::max);
         let tool = entries.iter().map(|e| width(&e.tool, mono.clone())).fold(width("Tool", small.clone()), f32::max);
-        let result = ["ok", "error", "later", "Result"].iter().map(|t| width(t, body.clone())).fold(0.0, f32::max);
+        let result = ["ok", "error", "waiting", "Result"].iter().map(|t| width(t, body.clone())).fold(0.0, f32::max);
         Columns { when: when + gap, tool: tool + gap, result: result + gap }
     }
 
@@ -130,12 +130,12 @@ impl Columns {
     }
 }
 
-/// The result column: ok, error, or answered later.
+/// The result column: ok, error, or waiting for an answer that comes later.
 fn status(e: &ActivityEntry) -> (&'static str, egui::Color32) {
     match &e.result {
         Some(Ok(_)) => ("ok", theme::success()),
         Some(Err(_)) => ("error", theme::error()),
-        None => ("later", theme::text_dim()),
+        None => ("waiting", theme::text_dim()),
     }
 }
 
