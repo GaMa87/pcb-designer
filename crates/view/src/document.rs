@@ -234,7 +234,14 @@ impl Document {
         }
         self.text_edit = Some((EditSite::View(view), edit, color));
         self.show_text_edit();
+        self.hide_text_of(view, Some(id));
         true
+    }
+
+    /// Draw `id` in `view` without its text (being edited), or nothing hidden.
+    fn hide_text_of(&mut self, view: ViewId, id: Option<ObjectId>) {
+        let (project, v) = self.project_and_view(view);
+        v.hide_text_of(project, id);
     }
 
     /// Start editing a new text (placed by a text tool), drawn like `shape`.
@@ -269,6 +276,7 @@ impl Document {
         let Some((site, edit, _)) = self.text_edit.take() else { return Ok(()) };
         if let EditSite::View(view) = site {
             self.view_mut(view).set_text_edit(None);
+            self.hide_text_of(view, None);
         }
         let command = edit.commit(self.editor.project())?;
         if let Some(c) = command {
@@ -280,6 +288,7 @@ impl Document {
     pub fn cancel_text_edit(&mut self) {
         if let Some((EditSite::View(view), _, _)) = self.text_edit.take() {
             self.view_mut(view).set_text_edit(None);
+            self.hide_text_of(view, None);
         }
     }
 

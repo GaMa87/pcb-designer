@@ -460,6 +460,8 @@ pub struct ItemView {
     hover: Option<Elem>,
     /// The text being edited in place, as drawn.
     edit: Option<(crate::text_edit::EditGeometry, Color)>,
+    /// That text's element, drawn without its text.
+    editing: Option<Elem>,
 }
 
 impl Default for ItemView {
@@ -500,6 +502,7 @@ impl ItemView {
             selection: Vec::new(),
             hover: None,
             edit: None,
+            editing: None,
         }
     }
 
@@ -612,7 +615,7 @@ impl ItemView {
         self.scene.set_item(ORIGIN_KEY, origin);
         let Some(content) = &self.content else { return };
         for e in content.elements() {
-            let mut p = Painter::default();
+            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::default() };
             draw_elem(&self.layers, content, e, &mut p, None);
             if let Some(b) = p.bounds {
                 self.index.set(e, b);
@@ -641,6 +644,22 @@ impl ItemView {
             None => self.scene.remove_item(TEXT_EDIT_KEY),
         }
         self.edit = edit;
+    }
+
+    /// Draw element `e` without its text, which is being edited in place (`None`: none
+    /// is).
+    pub fn hide_text_of(&mut self, e: Option<Elem>) {
+        let old = std::mem::replace(&mut self.editing, e);
+        if old == e {
+            return;
+        }
+        let _theme = crate::style::scope(self.editor());
+        let Some(content) = &self.content else { return };
+        for e in [old, e].into_iter().flatten() {
+            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::default() };
+            draw_elem(&self.layers, content, e, &mut p, None);
+            self.scene.set_item(elem_key(e), p.out);
+        }
     }
 
     pub fn set_highlight(&mut self, selection: &[Elem], hover: Option<Elem>) {

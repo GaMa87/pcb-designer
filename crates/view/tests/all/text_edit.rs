@@ -206,3 +206,38 @@ fn text_tools_start_typing_where_clicked() {
     let b = doc.project().board.texts.iter().last().unwrap();
     assert_eq!((b.layer, b.text.text.as_str(), b.text.bold), (LayerId::BOTTOM_SILK, "v1", true));
 }
+
+#[test]
+fn the_original_text_is_hidden_while_edited() {
+    let count = |doc: &Document, v: ViewId| doc.view(v).scene.instance_count();
+    let (mut doc, view, id) = doc_with_text("MMMMMMMMMMMM");
+    let with = count(&doc, view);
+    doc.execute(Command::Delete { ids: vec![ObjectId::SchText(id)] }).unwrap();
+    let text = with - count(&doc, view);
+    doc.undo();
+    assert!(text > 20, "{text}");
+    // The edit draws the text once (with its frame and caret), not over the original.
+    assert!(doc.begin_text_edit(view, ObjectId::SchText(id), Point::ZERO));
+    assert!(count(&doc, view) < with + text / 2, "{} vs {with} + {text}", count(&doc, view));
+    doc.cancel_text_edit();
+    assert_eq!(count(&doc, view), with);
+    // Committed unchanged: drawn again too.
+    doc.begin_text_edit(view, ObjectId::SchText(id), Point::ZERO);
+    doc.commit_text_edit().unwrap();
+    assert_eq!(count(&doc, view), with);
+}
+
+#[test]
+fn library_editors_hide_the_original_text_too() {
+    use view::item::{Elem, Item, ItemView};
+    let mut lib = view::LibraryDoc::new(Library::new("L"));
+    let sym = lib.new_symbol("S").unwrap();
+    let mut v = ItemView::new();
+    v.show(Some(Item::Symbol(sym)));
+    v.sync(&lib.doc);
+    let with = v.scene.instance_count();
+    v.hide_text_of(Some(Elem::Text(0)));
+    assert!(v.scene.instance_count() < with);
+    v.hide_text_of(None);
+    assert_eq!(v.scene.instance_count(), with);
+}

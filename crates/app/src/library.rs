@@ -751,6 +751,13 @@ impl ItemEditor<'_> {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
         self.tab.view.set_text_edit(self.lib.doc.item_text_edit(item));
+        let editing = self.lib.doc.text_edit().and_then(|(site, e)| match e.target {
+            view::text_edit::TextTarget::ItemText { index, .. } if site == EditSite::Item(item) => {
+                Some(Elem::Text(index))
+            }
+            _ => None,
+        });
+        self.tab.view.hide_text_of(editing);
         self.array_canvas(ui.ctx(), item);
         if !self.tab.it.is_idle() {
             ui.ctx().request_repaint();

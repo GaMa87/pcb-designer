@@ -1268,7 +1268,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   rotated about the anchor) to world quads for the frame, selection and caret, and
   `index_at` back. `Document` holds the one edit (`EditSite`: a view, or an `Item` of a
   library editor, whose `ItemView` pulls `Document::item_text_edit` each frame) and
-  draws it over the text: a frame filled with the background hides the original.
+  draws it where the text is. The original isn't drawn meanwhile (`View::hide_text_of`,
+  `ItemView::hide_text_of`: `Painter::hide_text` leaves out the object's first hit
+  text), since the edit's frame only covers the new text, which may be shorter.
   The edit's shape comes from what the painter recorded (`Painter::texts`, via
   `View::object_text`), so every kind of text edits where it is drawn. `commit`
   returns one command (free text: update, or delete if emptied; label, sheet: rename;

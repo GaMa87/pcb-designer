@@ -154,6 +154,8 @@ pub struct View {
     drc: Vec<(Point, Severity)>,
     /// What the net labels were drawn for (board); None: none drawn, or out of date.
     labels: Option<LabelsDrawn>,
+    /// The object whose text is being edited in place: drawn without it.
+    editing: Option<ObjectId>,
 }
 
 /// The area, zoom step and layer visibility net labels were drawn for.
@@ -228,6 +230,7 @@ impl View {
             nets: Vec::new(),
             drc: Vec::new(),
             labels: None,
+            editing: None,
         };
         v.draw_all(project);
         v
@@ -1234,7 +1237,19 @@ impl View {
         self.scene.set_item(TEXT_EDIT_ITEM, p.out);
     }
 
+    /// Draw `id` without its text, which is being edited in place (`None`: none is).
+    pub fn hide_text_of(&mut self, project: &Project, id: Option<ObjectId>) {
+        let old = std::mem::replace(&mut self.editing, id);
+        if old != id {
+            let _theme = crate::style::scope(self.editor());
+            for o in [old, id].into_iter().flatten() {
+                self.redraw(project, o);
+            }
+        }
+    }
+
     fn draw_object(&self, project: &Project, id: ObjectId, p: &mut Painter) -> bool {
+        p.hide_text = self.editing == Some(id);
         if self.kind == ViewKind::Schematic && project.schematic.sheet_of(id) != self.id.sheet() {
             return false; // on another sheet (or not a schematic object)
         }

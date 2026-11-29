@@ -20,6 +20,9 @@ pub(crate) struct Painter {
     /// Texts drawn for hit testing (an object's own text: a label's name, a field), with
     /// variables substituted, and their colour: what in-place editing edits.
     pub texts: Vec<(Text, Color)>,
+    /// Leave out the first of those texts (it is being edited in place), though it
+    /// still counts for `texts` and the bounds.
+    pub hide_text: bool,
 }
 
 impl Painter {
@@ -27,6 +30,7 @@ impl Painter {
         self.out.clear();
         self.bounds = None;
         self.texts.clear();
+        self.hide_text = false;
     }
 
     pub fn grow(&mut self, r: Rect) {
@@ -137,7 +141,11 @@ impl Painter {
             bold: t.bold,
             mirror: false,
         };
-        font::text_triangles(&s, &p, |([a, b, c], edges)| self.push(layer, Instance::triangle(a, b, c, edges, color)));
+        if !(hit && self.hide_text && self.texts.is_empty()) {
+            font::text_triangles(&s, &p, |([a, b, c], edges)| {
+                self.push(layer, Instance::triangle(a, b, c, edges, color))
+            });
+        }
         if hit {
             self.texts.push((Text { text: s.clone(), ..t.clone() }, color));
         }
