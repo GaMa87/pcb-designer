@@ -15,6 +15,29 @@ fn linear_ticks_are_round() {
 }
 
 #[test]
+fn tick_labels_share_a_prefix_fine_enough_for_their_step() {
+    let labels = |lo: f64, hi: f64, unit: &str| {
+        Scale::new(lo, hi, false).labelled_ticks(5, unit).into_iter().map(|(_, l)| l).collect::<Vec<_>>()
+    };
+    // From zero: the values' own prefix.
+    assert_eq!(labels(0.0, 1e-3, "s"), ["0.0 ms", "0.2 ms", "0.4 ms", "0.6 ms", "0.8 ms", "1.0 ms"]);
+    assert_eq!(labels(0.0, 10e-6, "s"), ["0 µs", "5 µs", "10 µs"]);
+    // A 1 µs window at 2.5 ms: microseconds, one decimal (each value alone would read
+    // "2.5 ms").
+    assert_eq!(labels(2.5e-3, 2.501e-3, "s"), ["2500.0 µs", "2500.5 µs", "2501.0 µs"]);
+    // Nanoseconds when the window is that narrow.
+    let ns = labels(1e-6, 1.00001e-6, "s");
+    assert!(ns.iter().all(|l| l.ends_with(" ns")), "{ns:?}");
+    assert!(ns.len() >= 3, "{ns:?}");
+    // A few millivolts of ripple on 5 V.
+    let v = labels(4.995, 5.005, "V");
+    assert_eq!(v.first().map(String::as_str), Some("4996 mV"), "{v:?}");
+    assert!(v.contains(&"5000 mV".to_string()), "{v:?}");
+    // Around zero: no "-0".
+    assert_eq!(labels(-1.0, 1.0, "V")[2], "0.0 V");
+}
+
+#[test]
 fn log_ticks_are_decades() {
     let s = Scale::new(1.0, 1e7, true);
     assert_eq!(s.ticks(10), vec![1.0, 10.0, 100.0, 1e3, 1e4, 1e5, 1e6, 1e7]);

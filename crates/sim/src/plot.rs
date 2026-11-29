@@ -499,6 +499,15 @@ impl Scale {
     pub fn ticks(&self, count: usize) -> Vec<f64> {
         if self.log { log_ticks(self.lo, self.hi, count) } else { linear_ticks(self.lo, self.hi, count) }
     }
+
+    /// [`ticks`](Self::ticks) with their labels. Linear ticks share one prefix and as many
+    /// decimals as their step needs, so a zoomed-in window far from zero still tells them
+    /// apart ([`tick_labels`]); log ticks are labelled one by one.
+    pub fn labelled_ticks(&self, count: usize, unit: &str) -> Vec<(f64, String)> {
+        let ticks = self.ticks(count);
+        let labels = if self.log { ticks.iter().map(|&v| label(v, unit)).collect() } else { tick_labels(&ticks, unit) };
+        ticks.into_iter().zip(labels).collect()
+    }
 }
 
 /// Values of 1, 2 or 5 × 10ⁿ steps between `lo` and `hi`, about `count` of them.
@@ -540,6 +549,26 @@ fn log_ticks(lo: f64, hi: f64, count: usize) -> Vec<f64> {
         .flat_map(|e| mantissas.iter().map(move |m| m * 10f64.powi(e)))
         .filter(|v| *v >= lo * (1.0 - 1e-9) && *v <= hi * (1.0 + 1e-9))
         .collect()
+}
+
+/// Labels of evenly spaced ticks (from [`linear_ticks`]) with one shared SI prefix: the
+/// values' own (`0.2 ms … 1 ms`) while two decimals tell the ticks apart, else the next
+/// smaller prefix, or the step's, with the decimals the step needs (`2500.2 µs`, `2500.4
+/// µs`: a 1 µs window at 2.5 ms). dB and degrees, and fewer than two ticks, are labelled
+/// one by one ([`label`]).
+pub fn tick_labels(ticks: &[f64], unit: &str) -> Vec<String> {
+    let step = match ticks {
+        [a, b, ..] => (b - a).abs(),
+        _ => 0.0,
+    };
+    if matches!(unit, "dB" | "°") || step <= 0.0 || !step.is_finite() {
+        return ticks.iter().map(|&v| label(v, unit)).collect();
+    }
+    let largest = ticks.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    let decimals = |exp: i32| (-(step / 10f64.powi(exp)).log10() - 1e-9).ceil().max(0.0) as usize;
+    let own = si::engineering_exp(if largest > 0.0 { largest } else { step });
+    let exp = if decimals(own) <= 2 { own } else { si::engineering_exp(step).max(own - 3) };
+    ticks.iter().map(|&v| si::format_fixed(v, exp, decimals(exp), unit)).collect()
 }
 
 /// A tick label: SI prefixed for V, A, s, Hz; plain for dB and degrees.

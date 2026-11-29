@@ -674,10 +674,10 @@ fn draw(
     let py = |s: &Scale, v: f64| analog.bottom() - s.frac(v) as f32 * analog.height();
 
     // Grid and tick labels.
-    for v in x.ticks(((rect.width() / 90.0) as usize).max(2)) {
+    for (v, label) in x.labelled_ticks(((rect.width() / 90.0) as usize).max(2), data.x_unit) {
         let p = px(v);
         painter.vline(p, rect.y_range(), Stroke::new(1.0, grid));
-        painter.text(pos2(p, rect.bottom() + 4.0), Align2::CENTER_TOP, plot::label(v, data.x_unit), font.clone(), text);
+        painter.text(pos2(p, rect.bottom() + 4.0), Align2::CENTER_TOP, label, font.clone(), text);
     }
     painter.text(pos2(rect.center().x, outer.bottom() - 2.0), Align2::CENTER_BOTTOM, &data.x_label, font.clone(), text);
     for (i, axis) in Axis::ALL.into_iter().enumerate() {
@@ -689,26 +689,14 @@ fn draw(
         if analog.height() < 1.0 {
             continue;
         }
-        for v in s.ticks(((analog.height() / 40.0) as usize).max(2)) {
+        for (v, label) in s.labelled_ticks(((analog.height() / 40.0) as usize).max(2), unit) {
             let p = py(s, v);
             if i == 0 {
                 painter.hline(rect.x_range(), p, Stroke::new(1.0, grid));
-                painter.text(
-                    pos2(rect.left() - 6.0, p),
-                    Align2::RIGHT_CENTER,
-                    plot::label(v, unit),
-                    font.clone(),
-                    text,
-                );
+                painter.text(pos2(rect.left() - 6.0, p), Align2::RIGHT_CENTER, label.clone(), font.clone(), text);
             } else {
                 let out = if axis == Axis::Right2 { RIGHT } else { 0.0 };
-                painter.text(
-                    pos2(rect.right() + 6.0 + out, p),
-                    Align2::LEFT_CENTER,
-                    plot::label(v, unit),
-                    font.clone(),
-                    text,
-                );
+                painter.text(pos2(rect.right() + 6.0 + out, p), Align2::LEFT_CENTER, label.clone(), font.clone(), text);
             }
         }
     }

@@ -123,7 +123,20 @@ pub fn format(value: f64, unit: &str) -> String {
         mantissa /= 1000.0;
         exp += 3;
     }
-    let p = match exp {
+    let p = prefix_of(exp);
+    let digits = 4 - (mantissa.abs().log10().floor() as i32 + 1);
+    let digits = digits.clamp(0, 3) as usize;
+    let mut text = format!("{:.*}", digits, round_sig(mantissa, 4));
+    if text.contains('.') {
+        text = text.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    let space = if unit.is_empty() && p.is_empty() { "" } else { " " };
+    format!("{text}{space}{p}{unit}")
+}
+
+/// The prefix of a power of ten that is a multiple of 3 (−15 … 12).
+fn prefix_of(exp: i32) -> &'static str {
+    match exp {
         -15 => "f",
         -12 => "p",
         -9 => "n",
@@ -134,12 +147,25 @@ pub fn format(value: f64, unit: &str) -> String {
         6 => "M",
         9 => "G",
         _ => "T",
-    };
-    let digits = 4 - (mantissa.abs().log10().floor() as i32 + 1);
-    let digits = digits.clamp(0, 3) as usize;
-    let mut text = format!("{:.*}", digits, round_sig(mantissa, 4));
-    if text.contains('.') {
-        text = text.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+}
+
+/// The power of ten (a multiple of 3, −15 … 12) whose prefix [`format`] gives `value`.
+pub fn engineering_exp(value: f64) -> i32 {
+    if value == 0.0 || !value.is_finite() {
+        return 0;
+    }
+    ((value.abs().log10() / 3.0).floor() as i32 * 3).clamp(-15, 12)
+}
+
+/// `value` with the prefix of `exp` (a multiple of 3, as from [`engineering_exp`]) and
+/// exactly `decimals` decimals: `2500.2 µs`. For labels that share a prefix (axis ticks).
+pub fn format_fixed(value: f64, exp: i32, decimals: usize, unit: &str) -> String {
+    let p = prefix_of(exp);
+    let mut text = format!("{:.*}", decimals, value / 10f64.powi(exp));
+    // Rounded to zero: no sign.
+    if text.starts_with('-') && text[1..].chars().all(|c| c == '0' || c == '.') {
+        text.remove(0);
     }
     let space = if unit.is_empty() && p.is_empty() { "" } else { " " };
     format!("{text}{space}{p}{unit}")

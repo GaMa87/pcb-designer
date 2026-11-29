@@ -865,8 +865,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   per column, so a busy clock costs a line per pixel. The data key includes the flags.
   Hover and readout show a logic trace's level (0 or 1, no B − A). Read-out values go
   through `plot::value_label` (`reading`: volts under 1 µV are 0 V, the solver's
-  femtovolt noise; −0 is 0), also the result tables and the schematic's voltage tags;
-  axis ticks keep `label`.
+  femtovolt noise; −0 is 0), also the result tables and the schematic's voltage tags.
+  Axis ticks (`Scale::labelled_ticks`, GUI and MCP) share one SI prefix and decimal
+  count (`plot::tick_labels`): the largest value's prefix unless that needs more than
+  two decimals for the step, then the step's (at most three prefixes finer), so a 10 µs
+  window at 2.5 ms reads "2500 µs … 2510 µs", not "2.5 ms" everywhere. Log axes and
+  dB/° label each tick alone.
   MCP's plot screenshots (`plot_scene`) still draw logic traces as voltages. `Scale`
   (linear or log) does fractions, zoom around a point, pan and a minimum width (flat
   traces still get an axis). `linear_ticks` divides rather than multiplies for negative

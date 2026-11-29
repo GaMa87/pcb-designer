@@ -489,10 +489,10 @@ pub fn plot_scene(
     });
     let px = |v: f64| l + x.frac(v) as f32 * cw;
     let py = |s: &Scale, v: f64| b + s.frac(v) as f32 * ch;
-    for v in x.ticks(((cw / 90.0) as usize).max(2)) {
+    for (v, label) in x.labelled_ticks(((cw / 90.0) as usize).max(2), data.x_unit) {
         let p = px(v);
         prims.push(Instance::line([p, b], [p, t], 1.0, pal.plot_grid));
-        text(&mut prims, &plot::label(v, data.x_unit), [p, b - 6.0], HAlign::Center, VAlign::Top, pal.plot_text);
+        text(&mut prims, &label, [p, b - 6.0], HAlign::Center, VAlign::Top, pal.plot_text);
     }
     text(&mut prims, &data.x_label, [(l + r) / 2.0, 6.0], HAlign::Center, VAlign::Bottom, pal.plot_text);
     for (i, axis) in [Axis::Left, Axis::Right].into_iter().enumerate() {
@@ -500,13 +500,13 @@ pub fn plot_scene(
         if unit.is_empty() {
             continue;
         }
-        for v in ys[i].ticks(((ch / 40.0) as usize).max(2)) {
+        for (v, label) in ys[i].labelled_ticks(((ch / 40.0) as usize).max(2), unit) {
             let p = py(&ys[i], v);
             if i == 0 {
                 prims.push(Instance::line([l, p], [r, p], 1.0, pal.plot_grid));
-                text(&mut prims, &plot::label(v, unit), [l - 6.0, p], HAlign::Right, VAlign::Center, pal.plot_text);
+                text(&mut prims, &label, [l - 6.0, p], HAlign::Right, VAlign::Center, pal.plot_text);
             } else {
-                text(&mut prims, &plot::label(v, unit), [r + 6.0, p], HAlign::Left, VAlign::Center, pal.plot_text);
+                text(&mut prims, &label, [r + 6.0, p], HAlign::Left, VAlign::Center, pal.plot_text);
             }
         }
     }
