@@ -28,7 +28,7 @@ pub(super) fn two_pad(name: &str, description: &str, c: f64, pw: f64, ph: f64, b
     if polar {
         let x = -(c + pw / 2.0 + 0.3).max(bl / 2.0 + 0.2);
         let h = (ph / 2.0).max(bw / 2.0);
-        f.silk(Shape::line(Point::mm(x, -h), Point::mm(x, h), mm(0.12)));
+        f.silk(Shape::line(Point::mm(x, -h), Point::mm(x, h), mm(super::fp::SILK)));
         f.keep([x - 0.1, -h, x, h]);
     }
     f

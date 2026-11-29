@@ -8,7 +8,8 @@ use crate::id::Id;
 use crate::library::*;
 use crate::units::mm;
 
-const SILK: f64 = 0.12;
+/// Silkscreen line width: 0.15 mm, the minimum most fabs print.
+pub(crate) const SILK: f64 = 0.15;
 const FAB: f64 = 0.1;
 const COURT: f64 = 0.05;
 /// Silkscreen to pad copper.

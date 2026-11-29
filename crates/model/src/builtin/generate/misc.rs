@@ -22,7 +22,7 @@ fn crystals(b: &mut Builder) {
     let mut f = Fp::new(hc49, "Crystal, HC-49/US, 4.88 mm pitch");
     f.tht("1", -2.44, 0.0, 1.5, 1.5, 0.8);
     f.tht("2", 2.44, 0.0, 1.5, 1.5, 0.8);
-    let (r, c, w) = (2.325, 3.2, mm(0.12));
+    let (r, c, w) = (2.325, 3.2, mm(super::fp::SILK));
     f.fab(Shape::rect(Point::mm(-c - r, -r), Point::mm(c + r, r), mm(0.1)));
     let rs = r + 0.12;
     for s in [-1.0, 1.0] {
@@ -257,7 +257,7 @@ fn packages(b: &mut Builder) {
         let half = (n / 2) as f64 * 1.27 + 0.3;
         f.body([-3.175, -half, 3.175, half]);
         f.silk_rect([-2.6, -half - 0.12, 2.6, half + 0.12]);
-        let w = mm(0.12);
+        let w = mm(super::fp::SILK);
         f.silk(Shape::Arc {
             center: Point::mm(0.0, half + 0.12),
             radius: mm(1.0),

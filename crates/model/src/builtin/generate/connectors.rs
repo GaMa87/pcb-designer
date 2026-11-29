@@ -77,7 +77,7 @@ fn pin_row(b: &mut Builder, rows: usize, cols: usize, style: Style) -> String {
     }
     // Pin 1 mark left of the outline.
     let x = -half_w - 0.4 - if style == Style::Smd { 1.4 + 0.25 * cols as f64 } else { 0.0 };
-    f.silk(Shape::line(Point::mm(x, y1 - 0.6), Point::mm(x, y1 + 0.6), mm(0.12)));
+    f.silk(Shape::line(Point::mm(x, y1 - 0.6), Point::mm(x, y1 + 0.6), mm(super::fp::SILK)));
     f.keep([x - 0.1, y1 - 0.6, x, y1 + 0.6]);
     b.footprint(f.finish());
     name

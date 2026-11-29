@@ -1541,7 +1541,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
     `Fp::category` overrides it (mounting holes and the fiducial are "Mechanical").
     Hand-made parts carry theirs in the file. The `categories` test checks them all.
   - Most of it is **generated** (`builtin::generate`: `fp::Fp` builds footprints with
-    silkscreen clipped clear of the pads and a courtyard around everything, `sym::Sym`
+    silkscreen clipped clear of the pads (lines `fp::SILK` = 0.15 mm wide, the minimum
+    most fabs print; generators use the constant, not literals) and a courtyard around
+    everything, `sym::Sym`
     symbols; IPC-7351B nominal lands for standard packages, vendor-specific ones say
     "generic land pattern, check the datasheet"). Generated ids are FNV hashes of names
     (`gid("part/Resistor")`, `fp/NAME/pad/I`, `sym/NAME/pin/N`) in their own range

@@ -46,7 +46,7 @@ fn diode_footprints(b: &mut Builder) -> Vec<(&'static str, String)> {
         );
         // Cathode band.
         let x = -l / 2.0 + 0.15 * l;
-        f.silk(Shape::line(Point::mm(x, -d / 2.0 - 0.12), Point::mm(x, d / 2.0 + 0.12), mm(0.12)));
+        f.silk(Shape::line(Point::mm(x, -d / 2.0 - 0.12), Point::mm(x, d / 2.0 + 0.12), mm(super::fp::SILK)));
         f.fab(Shape::line(Point::mm(x, -d / 2.0), Point::mm(x, d / 2.0), mm(0.1)));
         b.footprint(f.finish());
         out.push((pkg, name.to_string()));
@@ -97,7 +97,7 @@ fn leds(b: &mut Builder) {
         f.fab(Shape::Circle { center: Point::ZERO, radius: mm(d / 2.0), width: mm(0.1), fill: false });
         // The flange with its flat side at the cathode.
         let r = (d / 2.0 + 0.4_f64).max(2.9);
-        let w = mm(0.12);
+        let w = mm(super::fp::SILK);
         f.silk(Shape::Arc { center: Point::ZERO, radius: mm(r), start: Angle::deg(210.0), sweep: 300.0, width: w });
         let x = -r * 0.866;
         f.silk(Shape::line(Point::mm(x, -r / 2.0), Point::mm(x, r / 2.0), w));
@@ -162,7 +162,7 @@ pub(super) fn to92(b: &mut Builder) -> &'static str {
     for (n, x) in ["1", "2", "3"].iter().zip(row(3, 1.27)) {
         f.tht(n, x, 0.0, 1.05, 1.5, 0.75);
     }
-    let w = mm(0.12);
+    let w = mm(super::fp::SILK);
     f.silk(Shape::Arc { center: Point::ZERO, radius: mm(2.6), start: Angle::deg(-45.3), sweep: 270.6, width: w });
     f.silk_line(-1.83, -1.85, 1.83, -1.85);
     f.fab(Shape::line(Point::mm(-2.0, -1.6), Point::mm(2.0, -1.6), mm(0.1)));
