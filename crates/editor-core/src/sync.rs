@@ -16,7 +16,12 @@ use crate::transaction::Transaction;
 
 /// Gap between the board and the staging area for new footprints.
 const STAGING_GAP: Coord = 10 * MM;
-const STAGING_PITCH: Coord = 5 * MM;
+/// Width of the staging area: footprints fill it in rows, then it grows downwards.
+const STAGING_WIDTH: Coord = 100 * MM;
+/// Column width of the staging area's packing, and the grid footprints land on.
+const STAGING_STEP: Coord = 1_270_000;
+/// Space kept around each footprint in the staging area.
+const STAGING_MARGIN: Coord = 2_540_000;
 
 pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
     let mut touched: Vec<Id> = Vec::new();
@@ -61,32 +66,98 @@ pub(crate) fn sync_board(tx: &mut Transaction) -> Result<(), CommandError> {
     if new_components.is_empty() {
         return Ok(());
     }
-    let (x, mut y) = staging_origin(tx.project());
+    let mut staging = Staging::new(tx.project());
     for component in new_components {
-        let fp = FootprintInstance {
-            id: Id::new(),
-            component,
-            pos: Point::new(x, y),
-            rotation: Angle::ZERO,
-            side: Side::Top,
-            locked: false,
-        };
+        let p = tx.project();
+        let c = p.schematic.components.get(component);
+        let extent = c.and_then(|c| p.library.footprint_of(c.part, c.variant)).map(crate::query::footprint_extent);
+        let pos = staging.place(extent.unwrap_or(Rect::around(Point::ZERO, MM)));
+        let fp =
+            FootprintInstance { id: Id::new(), component, pos, rotation: Angle::ZERO, side: Side::Top, locked: false };
         let id = fp.id;
         tx.insert(Object::Footprint(fp))?;
         crate::command::insert_fields(tx, id)?;
-        y -= STAGING_PITCH;
     }
     Ok(())
 }
 
-/// New footprints are stacked in a column to the right of the board outline.
-fn staging_origin(project: &Project) -> (Coord, Coord) {
-    let board = &project.board;
-    let outline =
-        Rect::union_all(board.graphics.iter().filter(|g| g.layer == LayerId::OUTLINE).map(|g| g.shape.bounds()));
-    let (right, top) = outline.map_or((0, 0), |r| (r.max.x, r.max.y));
-    let x = right + STAGING_GAP;
-    let lowest_staged = board.footprints.iter().filter(|f| f.pos.x >= x).map(|f| f.pos.y).min();
-    let y = lowest_staged.map_or(top, |y| y - STAGING_PITCH);
-    (x, y)
+/// The staging area to the right of the board outline, packed as a skyline: columns
+/// `STAGING_STEP` wide, each holding how far down it is taken. A footprint goes where it
+/// sits highest (then leftmost), so footprints fill rows and small ones tuck in beside
+/// tall ones. Footprints already there (anything right of the board) take their room.
+struct Staging {
+    /// Left edge of the area.
+    x: Coord,
+    /// Per column: the top of the free room below what is there.
+    sky: Vec<Coord>,
+}
+
+impl Staging {
+    fn new(project: &Project) -> Staging {
+        let board = &project.board;
+        let outline =
+            Rect::union_all(board.graphics.iter().filter(|g| g.layer == LayerId::OUTLINE).map(|g| g.shape.bounds()));
+        let (right, top) = outline.map_or((0, 0), |r| (r.max.x, r.max.y));
+        let x = right + STAGING_GAP;
+        let mut sky = vec![top; (STAGING_WIDTH / STAGING_STEP) as usize];
+        // How far any footprint reaches from its origin (whatever its rotation): those
+        // whose origin is farther left of the area than that are skipped cheaply.
+        let reach = project
+            .library
+            .footprints
+            .iter()
+            .map(|f| {
+                let r = crate::query::footprint_extent(f);
+                [r.min.x, r.min.y, r.max.x, r.max.y].iter().map(|v| v.abs()).max().unwrap_or(0)
+            })
+            .max()
+            .unwrap_or(0);
+        for f in board.footprints.iter().filter(|f| f.pos.x + 2 * reach > x) {
+            let Some(def) = crate::query::footprint_of_instance(project, f) else { continue };
+            let r = crate::query::footprint_extent(def);
+            let t = f.transform();
+            let corners = [r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
+            let Some(r) = Rect::union_all(corners.map(|c| t.point(c)).map(|c| Rect::from_points(c, c))) else {
+                continue;
+            };
+            // Only what reaches into the staging area.
+            if r.max.x <= x {
+                continue;
+            }
+            let first = ((r.min.x - x).max(0) / STAGING_STEP) as usize;
+            let last = ((r.max.x - x + STAGING_MARGIN) / STAGING_STEP).max(0) as usize;
+            for c in sky.iter_mut().take(last + 1).skip(first) {
+                *c = (*c).min(r.min.y - STAGING_MARGIN);
+            }
+        }
+        Staging { x, sky }
+    }
+
+    /// Take room for a footprint covering `extent` (around its origin); returns its
+    /// position, on the `STAGING_STEP` grid.
+    fn place(&mut self, extent: Rect) -> Point {
+        let cols = self.sky.len();
+        let w = extent.max.x - extent.min.x + STAGING_MARGIN;
+        // Columns taken, one more for the snap to the grid below.
+        let n = (((w + STAGING_STEP - 1) / STAGING_STEP) as usize + 1).clamp(1, cols);
+        let (mut best, mut best_top) = (0, Coord::MIN);
+        for first in 0..=cols - n {
+            let top = self.sky[first..first + n].iter().copied().min().unwrap();
+            if top > best_top {
+                (best, best_top) = (first, top);
+            }
+        }
+        // The extent's top left corner at the free room's (x up to the next grid line,
+        // y down to the one below), so the origin is on the grid.
+        let snap_up = |v: Coord| {
+            v.div_euclid(STAGING_STEP) * STAGING_STEP + if v.rem_euclid(STAGING_STEP) == 0 { 0 } else { STAGING_STEP }
+        };
+        let x = snap_up(self.x + best as Coord * STAGING_STEP - extent.min.x);
+        let y = (best_top - extent.max.y).div_euclid(STAGING_STEP) * STAGING_STEP;
+        let bottom = y + extent.min.y - STAGING_MARGIN;
+        for c in &mut self.sky[best..best + n] {
+            *c = bottom;
+        }
+        Point::new(x, y)
+    }
 }

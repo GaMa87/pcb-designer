@@ -144,7 +144,14 @@ things to do **later**.
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
   take a variant's footprint away), then adds placements in the staging area or removes
-  them; copper at removed ones stays. It keys on `variant.footprint.is_some()`, not on
+  them; copper at removed ones stays. New placements go to the staging area right of
+  the outline (`sync::Staging`): a skyline of 1.27 mm columns, 100 mm wide, each holding
+  how far down it is taken; a footprint (`query::footprint_extent`: pads, graphics, texts
+  as boxes, plus a margin) goes where it sits highest, then leftmost, its origin on the
+  1.27 mm grid. Footprints already reaching into the area take their room (prefiltered by
+  the library's largest reach: an extent per board footprint per placement made the 10k
+  stress build 2× slower). A skyline keeps no holes: room freed above other staged
+  footprints (one moved onto the board) isn't reused. It keys on `variant.footprint.is_some()`, not on
   the footprint lookup, so a dangling reference never deletes placements.
 - `ImportParts` / `UpdateParts` carry `PartBundle`s (part plus exactly the symbols and
   footprints it references, checked by `check_bundle`), built by `Library::bundles`,

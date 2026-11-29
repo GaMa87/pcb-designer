@@ -61,11 +61,11 @@ fn placing_a_part_creates_component_symbol_and_footprint() {
     assert_eq!(p.schematic.components.get(r1).unwrap().refdes, "R1");
     assert_eq!(p.schematic.components.get(r2).unwrap().refdes, "R2");
     assert_eq!(p.schematic.components.get(r1).unwrap().value, "10k");
-    // Footprints were created by the sync, stacked in the staging column.
+    // Footprints were created by the sync, side by side in the staging area.
     let f1 = p.board.footprint_of(r1).unwrap();
     let f2 = p.board.footprint_of(r2).unwrap();
-    assert_eq!(f1.pos.x, f2.pos.x);
-    assert!(f2.pos.y < f1.pos.y);
+    assert_eq!(f1.pos.y, f2.pos.y);
+    assert!(f2.pos.x > f1.pos.x);
     assert_eq!(p.validate(), Vec::<String>::new());
 }
 
@@ -514,4 +514,48 @@ fn import_rejects_bundles_that_dont_match_their_part() {
     ed.execute(Command::ImportParts { parts: vec![good] }).unwrap();
     assert_eq!(ed.project().validate(), Vec::<String>::new());
     assert!(matches!(Command::import_parts(&lib, &[Id::new()]), Err(CommandError::NotFound(_))));
+}
+
+/// World boxes of the placed footprints (by `footprint_extent`).
+fn footprint_boxes(p: &Project) -> Vec<Rect> {
+    p.board
+        .footprints
+        .iter()
+        .map(|f| {
+            let r = editor_core::query::footprint_extent(editor_core::query::footprint_of_instance(p, f).unwrap());
+            Rect { min: r.min + f.pos, max: r.max + f.pos }
+        })
+        .collect()
+}
+
+#[test]
+fn staged_footprints_fill_rows_without_overlapping() {
+    let mut ed = editor_with_parts();
+    ed.execute(Command::import_parts(&builtin::builtin_library(), &[builtin::PART_74HC00]).unwrap()).unwrap();
+    // Small and large parts mixed, one command each.
+    for i in 0..40 {
+        let part = match i % 5 {
+            0 => builtin::PART_74HC00,
+            1 => PART_HEADER_1X4,
+            2 => PART_LED,
+            3 => PART_CAPACITOR,
+            _ => PART_RESISTOR,
+        };
+        place(&mut ed, part, i as f64 * 10.16, 0.0);
+    }
+    let p = ed.project();
+    let boxes = footprint_boxes(p);
+    assert_eq!(boxes.len(), 40);
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[i + 1..] {
+            assert!(!a.intersects(b), "{a:?} overlaps {b:?}");
+        }
+    }
+    // Rows: the area is 100 mm wide, so 40 parts take several rows, not one column.
+    let left = boxes.iter().map(|r| r.min.x).min().unwrap();
+    let right = boxes.iter().map(|r| r.max.x).max().unwrap();
+    assert!(right - left <= mm(105.0), "{}", (right - left) as f64 / 1e6);
+    assert!(right - left >= mm(60.0), "{}", (right - left) as f64 / 1e6);
+    // On the grid.
+    assert!(p.board.footprints.iter().all(|f| f.pos.x % 1_270_000 == 0 && f.pos.y % 1_270_000 == 0));
 }

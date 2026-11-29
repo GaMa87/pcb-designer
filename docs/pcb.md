@@ -1,8 +1,8 @@
 # PCB
 
 The board follows the schematic: components placed in the schematic get their footprints
-on the board (new ones in the staging area beside it), and their pads take the nets the
-schematic gives them. Board edits never change connectivity. Copper whose net no longer
+on the board (new ones in the staging area to the right of it, in rows about 100 mm
+wide, spaced by their size), and their pads take the nets the schematic gives them. Board edits never change connectivity. Copper whose net no longer
 fits the schematic is flagged, never deleted.
 
 ## Tools

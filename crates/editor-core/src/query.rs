@@ -21,6 +21,18 @@ pub fn symbol_of_instance<'a>(project: &'a Project, inst: &SymbolInstance) -> Op
     project.library.symbols.get(part.units.get(inst.unit as usize)?.symbol)
 }
 
+/// Roughly what a footprint covers around its origin: pads, graphics and texts (a
+/// text as a box a few characters wide, as `${REF}` turns into a short reference).
+pub fn footprint_extent(f: &Footprint) -> Rect {
+    let pads = f.pads.iter().map(|pad| Rect::around(pad.pos, pad.size.w.max(pad.size.h) / 2));
+    let graphics = f.graphics.iter().map(|g| g.shape.bounds());
+    let texts = f.texts.iter().map(|t| {
+        let (w, h) = (2 * t.text.size, t.text.size);
+        Rect { min: t.text.pos - Point::new(w, h), max: t.text.pos + Point::new(w, h) }
+    });
+    Rect::union_all(pads.chain(graphics).chain(texts)).unwrap_or(Rect::around(Point::ZERO, MM))
+}
+
 /// The library footprint drawn by a footprint instance.
 pub fn footprint_of_instance<'a>(project: &'a Project, inst: &FootprintInstance) -> Option<&'a Footprint> {
     let c = project.schematic.components.get(inst.component)?;
