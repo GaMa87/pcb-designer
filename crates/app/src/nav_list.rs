@@ -31,6 +31,8 @@ pub struct Output {
     pub activate: Option<usize>,
     /// Esc while the list had focus.
     pub escape: bool,
+    /// A draggable row whose drag started (the pointer moved past the click distance).
+    pub drag_started: Option<usize>,
 }
 
 /// Arrow keys and Enter typed into the search field `field` (consumed before the field
@@ -95,13 +97,15 @@ pub fn show(
     extra: Keys,
     row: impl FnMut(&mut Ui, usize),
 ) -> Output {
-    show_with_menu(ui, id, len, selected, max_height, space_activates, extra, row, None, &|_| None)
+    show_with_menu(ui, id, len, selected, max_height, space_activates, extra, row, None, &|_| None, &|_| false)
 }
 
 /// Fills the context menu of row `i`.
 pub type RowMenu<'a> = dyn FnMut(&mut Ui, usize) + 'a;
 
 /// [`show`] with a context menu on the rows and a background colour per row (`fill`) (`menu` fills it for row `i`).
+/// Rows for which `draggable` is true can also be dragged ([`Output::drag_started`]); the
+/// row senses both, so a click still selects it.
 #[allow(clippy::too_many_arguments)]
 pub fn show_with_menu(
     ui: &mut Ui,
@@ -114,6 +118,7 @@ pub fn show_with_menu(
     mut row: impl FnMut(&mut Ui, usize),
     mut menu: Option<&mut RowMenu>,
     fill: &dyn Fn(usize) -> Option<egui::Color32>,
+    draggable: &dyn Fn(usize) -> bool,
 ) -> Output {
     let mut out = Output::default();
     let focused = ui.memory(|m| m.has_focus(id));
@@ -159,7 +164,11 @@ pub fn show_with_menu(
             if !clip.intersects(rect) {
                 continue;
             }
-            let r = ui.interact(rect, id.with(i), Sense::click());
+            let sense = if draggable(i) { Sense::click_and_drag() } else { Sense::click() };
+            let r = ui.interact(rect, id.with(i), sense);
+            if r.drag_started() {
+                out.drag_started = Some(i);
+            }
             if let Some(c) = fill(i) {
                 ui.painter().rect_filled(rect, 4.0, c);
             }

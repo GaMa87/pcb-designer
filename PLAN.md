@@ -1680,9 +1680,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   the width from before the list. Actions are the Project
   panel's `Act`s (`Place` imports into the Project Library like the tree). Placing
   surrenders the field's and list's focus so the canvas gets R / X / Esc. Drag and drop
-  (the Parts panel and the Project tree's part rows): a part row has a drag-only sense
-  on top of its click sense (`nav_list` rows only sense clicks; the tree's part rows
-  sense both), a drag start is `Act::DragPart` → `App::part_drag` (`PartDrag`). The
+  (the Parts panel and the Project tree's part rows): part rows sense clicks and drags
+  in one widget (`nav_list::show_with_menu`'s `draggable`, `Output::drag_started`). Not
+  a drag-only widget on top of the row: egui's hit test then drops the click widget
+  below, and a drag-only widget counts as dragged on press, so a click never selects.
+  A drag start is `Act::DragPart` → `App::part_drag` (`PartDrag`). The
   canvas isn't `hovered` while another widget is dragged, so `view_ui` takes
   `contains_pointer` of a canvas of the right kind (`drop_here`: sheets for schematic
   parts, the board for board parts) as hovering: it marks `over`, feeds the tool the

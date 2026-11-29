@@ -273,8 +273,6 @@ impl PartsPanel {
             ui.add_space(4.0);
         }
         let list_height = (list_height - if no_parts { 40.0 } else { 0.0 }).max(40.0);
-        // A part's row dragged onto a canvas places it there.
-        let mut dragged = None;
         let out = {
             let mut menu = |ui: &mut Ui, i: usize| {
                 let Row::Part { key, part, .. } = rows[i] else {
@@ -313,11 +311,6 @@ impl PartsPanel {
                     nav_list::dim(ui, &count.to_string());
                 }
                 Row::Part { key, part, nested } => {
-                    // Over the row's click sense: drags only, so clicks still select it.
-                    let drag = ui.interact(ui.max_rect(), list_id().with(("drag", i)), egui::Sense::drag());
-                    if drag.drag_started() {
-                        dragged = Some(Act::DragPart(owner(*key), *part));
-                    }
                     // Names line up with the library titles (after the chevron's room), or
                     // the category names.
                     ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
@@ -350,6 +343,7 @@ impl PartsPanel {
                         row_ui,
                         Some(&mut menu),
                         &fill,
+                        &|i| matches!(rows[i], Row::Part { .. }),
                     )
                 })
                 .inner;
@@ -385,8 +379,9 @@ impl PartsPanel {
             self.selected = Some((*key, *part));
             act = Some(Act::Place(owner(*key), *part));
         }
-        if let Some(d) = dragged {
-            act = Some(d);
+        // A part's row dragged onto a canvas places it there.
+        if let Some(Row::Part { key, part, .. }) = out.drag_started.map(|i| &rows[i]) {
+            act = Some(Act::DragPart(owner(*key), *part));
         }
         if matches!(act, Some(Act::Place(..))) {
             // The canvas takes the keys (R, X, Esc) of the part being placed.
