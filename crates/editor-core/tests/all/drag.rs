@@ -132,6 +132,23 @@ fn labels_on_a_moved_wire_slide_along() {
 }
 
 #[test]
+fn pins_on_a_moved_wire_stay_joined() {
+    let mut ed = editor();
+    let (_, pin) = place_resistor(&mut ed);
+    // A moved wire isn't cut where it lands, so this one ends up with the pin inside.
+    let side = p(5.08, 0.0);
+    let w = wires(&mut ed, &[pin + side + p(0.0, -10.16), pin + side + p(0.0, 10.16)])[0];
+    mv(&mut ed, vec![ObjectId::Wire(w)], p(-5.08, 0.0));
+    assert_eq!(wire_set(&ed), [(pin + p(0.0, -10.16), pin + p(0.0, 10.16))]);
+    // Moved on, a new wire joins the pin to it.
+    mv(&mut ed, vec![ObjectId::Wire(w)], p(-5.08, 0.0));
+    let to = pin - side;
+    let moved = ed.project().schematic.wires.get(w).unwrap();
+    assert_eq!((moved.a, moved.b), (to + p(0.0, -10.16), to + p(0.0, 10.16)));
+    assert!(wire_set(&ed).contains(&(to, pin)));
+}
+
+#[test]
 fn a_tee_onto_a_moved_line_stretches() {
     let mut ed = editor();
     wires(&mut ed, &[p(0.0, 0.0), p(20.0, 0.0)]);

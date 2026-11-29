@@ -3,8 +3,9 @@
 //!
 //! 1. Segments lying on top of each other on the same line become one, covering both
 //!    (overlapping segments always connect, so they're always of one net).
-//! 2. A segment is split where another segment's end, a junction or a via lies on its
-//!    inside (a T connection), so each piece ends where something connects.
+//! 2. A segment is split where another segment's end, a junction, a via, or (wires) a
+//!    pin, sheet pin or bus entry's wire end lies on its inside (a T connection), so each piece ends where
+//!    something connects.
 //! 3. Collinear segments meeting end to end with nothing else at the shared point become
 //!    one: no other segment and no T onto it; for wires no pin, label, junction, entry or
 //!    sheet pin; for tracks no via or pad covering it.
@@ -127,8 +128,8 @@ impl Family {
     }
 
     /// Points where something may attach to a segment, from one object (before or after
-    /// a change).
-    fn points_of(self, p: &Project, o: &Object) -> Vec<(Space, Point)> {
+    /// a change). `gone`: components the command removed (a deleted symbol's pins).
+    fn points_of(self, p: &Project, gone: &HashMap<Id, &Component>, o: &Object) -> Vec<(Space, Point)> {
         match (self, o) {
             (Family::Wire, Object::Wire(w)) => vec![(w.sheet, w.a), (w.sheet, w.b)],
             (Family::Bus, Object::BusWire(w)) => vec![(w.sheet, w.a), (w.sheet, w.b)],
@@ -136,6 +137,16 @@ impl Family {
             (Family::Bus, Object::BusEntry(e)) => vec![(e.sheet, e.pos)],
             (Family::Wire | Family::Bus, Object::Junction(j)) => vec![(j.sheet, j.pos)],
             (Family::Wire | Family::Bus, Object::Label(l)) => vec![(l.sheet, l.pos)],
+            (Family::Wire, Object::Symbol(i)) => {
+                let c = p.schematic.components.get(i.component).or_else(|| gone.get(&i.component).copied());
+                let part = c.and_then(|c| p.library.parts.get(c.part));
+                let sym = part.and_then(|part| p.library.symbols.get(part.units.get(i.unit as usize)?.symbol));
+                let t = i.transform();
+                sym.map_or(Vec::new(), |sym| sym.pins.iter().map(|pin| (i.sheet, t.point(pin.pos))).collect())
+            }
+            (Family::Wire, Object::Sheet(sh)) => sh.parent.map_or(Vec::new(), |parent| {
+                sh.layout(&p.schematic.hier_ports(sh.id)).1.into_iter().map(|pin| (parent, pin.pos)).collect()
+            }),
             (Family::Track, Object::Track(t)) => vec![(layer_space(t.layer), t.a), (layer_space(t.layer), t.b)],
             (Family::Track, Object::Via(v)) => via_spaces(p, v).into_iter().map(|s| (s, v.pos)).collect(),
             _ => Vec::new(),
@@ -302,9 +313,18 @@ fn tidy_family(tx: &mut Transaction, family: Family, keep: &HashSet<Id>) -> Resu
     let mut fresh: HashSet<Id> = HashSet::new();
     let mut changed: HashSet<Id> = HashSet::new();
     let p = tx.project();
+    let gone: HashMap<Id, &Component> = tx
+        .changes()
+        .iter()
+        .filter(|c| c.after.is_none())
+        .filter_map(|c| match &c.before {
+            Some((_, Object::Component(comp))) => Some((comp.id, comp)),
+            _ => None,
+        })
+        .collect();
     for c in tx.changes() {
         for o in c.before.iter().map(|(_, o)| o).chain(&c.after) {
-            points.extend(family.points_of(p, o));
+            points.extend(family.points_of(p, &gone, o));
         }
         if let Some(id) = family.of(c.id)
             && c.after.is_some()
@@ -338,16 +358,23 @@ fn tidy_family(tx: &mut Transaction, family: Family, keep: &HashSet<Id>) -> Resu
     for seg in family.segments(p, &spaces, region) {
         s.index(seg);
     }
-    // Other things segments are cut at: junctions (wires, buses), vias (tracks).
+    // Other things segments are cut at: junctions (wires, buses), pins, sheet pins and
+    // entries' wire ends (wires; buses aren't cut at their many entries), vias (tracks).
     let mut nodes: HashSet<(Space, Point)> = HashSet::new();
     match family {
-        Family::Wire | Family::Bus => nodes.extend(
-            p.schematic
-                .junctions
-                .iter()
-                .filter(|j| spaces.contains(&j.sheet) && region.contains(j.pos))
-                .map(|j| (j.sheet, j.pos)),
-        ),
+        Family::Wire | Family::Bus => {
+            nodes.extend(
+                p.schematic
+                    .junctions
+                    .iter()
+                    .filter(|j| spaces.contains(&j.sheet) && region.contains(j.pos))
+                    .map(|j| (j.sheet, j.pos)),
+            );
+            if family == Family::Wire {
+                let pins = Kind::Wire.pins_in(p, &spaces, region);
+                nodes.extend(pins.into_iter().map(|(_, sheet, q)| (sheet, q)));
+            }
+        }
         Family::Track => {
             for v in p.board.vias.iter().filter(|v| region.contains(v.pos)) {
                 nodes.extend(via_spaces(p, v).into_iter().filter(|s| spaces.contains(s)).map(|s| (s, v.pos)));

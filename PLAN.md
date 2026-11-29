@@ -106,7 +106,9 @@ things to do **later**.
   label, junction, entry, sheet pin, branch, a collinear or diagonal neighbour, a wire's
   inside) is *held*: an orthogonal wire keeps its direction and a dogleg joins it back,
   others stretch; a single perpendicular neighbour follows instead. Unmoved wire ends,
-  labels and junctions on a moved wire's inside slide across with it. Merging what the
+  labels and junctions on a moved wire's inside slide across with it; stationary pins,
+  sheet pins and entries' wire ends there get a new wire to it (`Plan::stubs`; wires
+  only, buses leave their entries). Merging what the
   move left collinear is `segment_tidy`'s (below). `track_band`: track ends inside moved pad/via copper
   (`copper::footprint_copper`, grid-indexed ends) follow; a straight follower moves
   along and its far end slides along a single straight, non-parallel, unmoved neighbour
@@ -118,7 +120,8 @@ things to do **later**.
 - **Segment tidy** (`segment_tidy`, run by `Editor::execute_grouped` after every
   command; wires and buses per sheet, tracks per copper layer): around the points the
   command changed, overlapping collinear segments become one, a segment is split where
-  another's end or a junction (tracks: a via) lies inside it, and collinear segments
+  another's end or a junction (wires also: a pin, sheet pin or entry's wire end, from
+  `Kind::pins_in`; buses aren't cut at their entries; tracks: a via) lies inside it, and collinear segments
   meeting with nothing else attached are joined (wires: `attach_counts`; tracks: no pad
   or via copper covering the point; no tee). So a T always ends wires, and four ends
   meeting stay four (joined they'd only cross, unconnected). Tracks: only straight ones,
@@ -134,6 +137,9 @@ things to do **later**.
   box around the changed points are indexed, and `attach_counts` / `pads_near` skip
   symbols and footprints farther than the library's longest pin or pad reach from it; a
   full scan per command made the 10k stress sheet 8× slower to build and drags 3× slower.
+  A changed symbol's pins come from its before and after objects; a deleted one's
+  component is gone from the project, so `points_of` finds it among the removed
+  objects. Wires saved before pins cut them stay whole until an edit nearby.
 - `Document::read_only` (Built-in Library) makes every command fail with a reason.
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
@@ -2142,7 +2148,6 @@ defers.
 - ERC/DRC review: importing KiCad's exclusions (their keys are KiCad's own; reported as
   skipped); the flagged-copper line in Messages ignores DRC severities (only shorts
   follow them).
-- Pins lying on a moved wire's inside (not at its ends) are left behind.
 - Inner-layer footprint graphics.
 - Reference and value texts: re-sync fields when the library templates change; fields
   of other texts than `${REF}` / `${VALUE}`; a Text tool placed field of a symbol

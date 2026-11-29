@@ -26,7 +26,8 @@
 //!   back to the point; other wires (and rotations) stretch to the point.
 //!
 //! Unmoved wire ends, labels and junctions on the inside of a moved wire (T connections)
-//! slide along with it. Wires that become zero-length are deleted; joining collinear
+//! slide along with it; a new wire joins stationary pins, entries' wire ends and sheet
+//! pins there to the moved wire. Wires that become zero-length are deleted; joining collinear
 //! wires afterwards is `segment_tidy`'s, which runs after every command.
 //!
 //! Bus wires follow the same rules, separately: they attach to bus wires, bus entries'
@@ -98,47 +99,68 @@ impl Kind {
     }
 
     /// How many other things (not segments of this kind) attach at each of the `wanted`
-    /// points: labels and junctions, plus pins, entries' wire ends and sheet pins (wires)
-    /// or entries' bus ends (buses).
+    /// points: labels and junctions, plus [`pins_in`](Self::pins_in).
     pub fn attach_counts(self, p: &Project, wanted: &HashSet<(Id, Point)>) -> HashMap<(Id, Point), u32> {
         let mut out: HashMap<(Id, Point), u32> = HashMap::new();
         if wanted.is_empty() {
             return out;
         }
         let sheets: HashSet<Id> = wanted.iter().map(|w| w.0).collect();
-        // The box around the wanted points: what's outside is skipped before hashing, and
-        // symbols whose pins can't reach it (by the longest pin reach in the library).
+        // The box around the wanted points: what's outside is skipped before hashing.
         let region = Rect::union_all(wanted.iter().map(|w| Rect::from_points(w.1, w.1))).unwrap();
-        let reach = p
-            .library
-            .symbols
-            .iter()
-            .flat_map(|s| s.pins.iter())
-            .map(|pin| pin.pos.x.abs() + pin.pos.y.abs())
-            .max()
-            .unwrap_or(0);
-        let near = region.grow(reach);
-        let s = &p.schematic;
         let mut add = |sheet: Id, pt: Point| {
             if region.contains(pt) && wanted.contains(&(sheet, pt)) {
                 *out.entry((sheet, pt)).or_default() += 1;
             }
         };
+        let s = &p.schematic;
         s.labels.iter().for_each(|l| add(l.sheet, l.pos));
         s.junctions.iter().for_each(|j| add(j.sheet, j.pos));
+        for (_, sheet, pt) in self.pins_in(p, &sheets, region) {
+            add(sheet, pt);
+        }
+        out
+    }
+
+    /// Pins, sheet pins and entries' wire ends (wires) or entries' bus ends (buses) on
+    /// `sheets` in `region`, with what they belong to: (owner, sheet, point). A segment
+    /// connects to these anywhere along it, so they cut segments (`segment_tidy`) and a
+    /// moved segment stays joined to those on its inside ([`plan`]). Symbols whose pins
+    /// can't reach `region` (by the longest pin reach in the library) are skipped.
+    pub fn pins_in(self, p: &Project, sheets: &HashSet<Id>, region: Rect) -> Vec<(ObjectId, Id, Point)> {
+        let s = &p.schematic;
+        let mut out = Vec::new();
+        let mut add = |owner: ObjectId, sheet: Id, pt: Point| {
+            if sheets.contains(&sheet) && region.contains(pt) {
+                out.push((owner, sheet, pt));
+            }
+        };
         match self {
             Kind::Wire => {
+                let reach = p
+                    .library
+                    .symbols
+                    .iter()
+                    .flat_map(|s| s.pins.iter())
+                    .map(|pin| pin.pos.x.abs() + pin.pos.y.abs())
+                    .max()
+                    .unwrap_or(0);
+                let near = region.grow(reach);
                 for i in s.symbols.iter().filter(|i| near.contains(i.pos) && sheets.contains(&i.sheet)) {
-                    crate::query::pin_points(p, i.id).into_iter().for_each(|pt| add(i.sheet, pt));
+                    for pt in crate::query::pin_points(p, i.id) {
+                        add(ObjectId::Symbol(i.id), i.sheet, pt);
+                    }
                 }
-                s.bus_entries.iter().for_each(|e| add(e.sheet, e.wire_end()));
+                s.bus_entries.iter().for_each(|e| add(ObjectId::BusEntry(e.id), e.sheet, e.wire_end()));
                 for sheet in s.sheets.iter() {
                     if let Some(parent) = sheet.parent.filter(|parent| sheets.contains(parent)) {
-                        crate::query::sheet_pin_points(p, sheet.id).into_iter().for_each(|pt| add(parent, pt));
+                        for pt in crate::query::sheet_pin_points(p, sheet.id) {
+                            add(ObjectId::Sheet(sheet.id), parent, pt);
+                        }
                     }
                 }
             }
-            Kind::Bus => s.bus_entries.iter().for_each(|e| add(e.sheet, e.pos)),
+            Kind::Bus => s.bus_entries.iter().for_each(|e| add(ObjectId::BusEntry(e.id), e.sheet, e.pos)),
         }
         out
     }
@@ -182,11 +204,23 @@ pub(crate) struct Plan {
     tees: Vec<(Id, Point, Point)>,
     /// Labels and junctions on the inside of a moved segment: (object, old, new).
     riders: Vec<(ObjectId, Point, Point)>,
+    /// Stationary pins, sheet pins and entries on the inside of a moved segment: a new
+    /// segment joins them to where it went: (sheet, old, new).
+    stubs: Vec<(Id, Point, Point)>,
 }
 
-/// Something that may lie on the inside of a moved segment: an unmoved segment's end
-/// (index), or a label or junction, at a point.
-type Rider = (Option<usize>, Option<ObjectId>, Point);
+/// What may lie on the inside of a moved segment.
+#[derive(Clone, Copy)]
+enum On {
+    /// An unmoved segment's end (index): it slides along.
+    End(usize),
+    /// A label or junction: it rides along.
+    Rider(ObjectId),
+    /// A pin, sheet pin or entry that stays: a stub joins it.
+    Pin,
+}
+
+type Rider = (On, Point);
 
 /// Plan how wires of `kind` stay attached when `ids` move by `t`.
 pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> Plan {
@@ -203,6 +237,7 @@ pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> 
         joins: Vec::new(),
         tees: Vec::new(),
         riders: Vec::new(),
+        stubs: Vec::new(),
     };
     if moved.is_empty() {
         return plan;
@@ -278,30 +313,42 @@ pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> 
     // Indexed by row and column for horizontal and vertical segments.
     let mut by_row: HashMap<(Id, Coord), Vec<Rider>> = HashMap::new();
     let mut by_col: HashMap<(Id, Coord), Vec<Rider>> = HashMap::new();
-    let mut all: Vec<(Id, Option<usize>, Option<ObjectId>, Point)> = Vec::new();
+    let mut all: Vec<(Id, On, Point)> = Vec::new();
     for (i, s) in segs.iter().enumerate().filter(|(_, s)| !moved.contains(&s.id)) {
-        all.push((s.sheet, Some(i), None, s.a));
-        all.push((s.sheet, Some(i), None, s.b));
+        all.push((s.sheet, On::End(i), s.a));
+        all.push((s.sheet, On::End(i), s.b));
     }
     let sch = &p.schematic;
     for l in sch.labels.iter().filter(|l| !selected.contains(&ObjectId::Label(l.id))) {
-        all.push((l.sheet, None, Some(ObjectId::Label(l.id)), l.pos));
+        all.push((l.sheet, On::Rider(ObjectId::Label(l.id)), l.pos));
     }
     for j in sch.junctions.iter().filter(|j| !selected.contains(&ObjectId::Junction(j.id))) {
-        all.push((j.sheet, None, Some(ObjectId::Junction(j.id)), j.pos));
+        all.push((j.sheet, On::Rider(ObjectId::Junction(j.id)), j.pos));
     }
-    for &(sheet, seg, obj, q) in &all {
-        by_row.entry((sheet, q.y)).or_default().push((seg, obj, q));
-        by_col.entry((sheet, q.x)).or_default().push((seg, obj, q));
+    let moved_segs = segs.iter().filter(|w| moved.contains(&w.id));
+    let sheets: HashSet<Id> = moved_segs.clone().map(|w| w.sheet).collect();
+    // Wires only: buses leave their entries where they are.
+    if kind == Kind::Wire
+        && let Some(region) = Rect::union_all(moved_segs.map(|w| Rect::from_points(w.a, w.b)))
+    {
+        for (owner, sheet, q) in kind.pins_in(p, &sheets, region) {
+            if !selected.contains(&owner) {
+                all.push((sheet, On::Pin, q));
+            }
+        }
+    }
+    for &(sheet, on, q) in &all {
+        by_row.entry((sheet, q.y)).or_default().push((on, q));
+        by_col.entry((sheet, q.x)).or_default().push((on, q));
     }
     for w in segs.iter().filter(|w| moved.contains(&w.id)) {
         let horizontal = orientation(w.a, w.b);
         let candidates: Box<dyn Iterator<Item = Rider>> = match horizontal {
             Some(true) => Box::new(by_row.get(&(w.sheet, w.a.y)).into_iter().flatten().copied()),
             Some(false) => Box::new(by_col.get(&(w.sheet, w.a.x)).into_iter().flatten().copied()),
-            None => Box::new(all.iter().filter(|e| e.0 == w.sheet).map(|e| (e.1, e.2, e.3))),
+            None => Box::new(all.iter().filter(|e| e.0 == w.sheet).map(|e| (e.1, e.2))),
         };
-        for (seg, obj, q) in candidates {
+        for (on, q) in candidates {
             let key = (w.sheet, q);
             if !on_segment_inside(q, w.a, w.b) || fixed_set.contains(&key) {
                 continue;
@@ -314,10 +361,10 @@ pub(crate) fn plan(p: &Project, kind: Kind, ids: &[ObjectId], t: &Transform) -> 
                 (Some(d), Some(h)) => q + across(h, d),
                 _ => t.point(q),
             };
-            match (seg, obj) {
-                (Some(i), _) => plan.tees.push((segs[i].id, q, to)),
-                (_, Some(o)) => plan.riders.push((o, q, to)),
-                _ => {}
+            match on {
+                On::End(i) => plan.tees.push((segs[i].id, q, to)),
+                On::Rider(o) => plan.riders.push((o, q, to)),
+                On::Pin => plan.stubs.push((w.sheet, q, to)),
             }
         }
     }
@@ -374,6 +421,11 @@ pub(crate) fn apply(tx: &mut Transaction, plan: Plan, t: &Transform) -> Result<(
     }
     for &(sheet, q) in &plan.joins {
         let to = t.point(q);
+        if to != q {
+            created.insert(insert(tx, kind, sheet, q, to)?);
+        }
+    }
+    for &(sheet, q, to) in &plan.stubs {
         if to != q {
             created.insert(insert(tx, kind, sheet, q, to)?);
         }

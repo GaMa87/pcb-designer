@@ -86,6 +86,37 @@ fn a_junction_splits_crossing_wires() {
 }
 
 #[test]
+fn pins_split_the_wires_they_lie_on() {
+    let mut ed = Editor::new(Project::new("t"));
+    ed.execute(Command::import_parts(&builtin::builtin_library(), &[builtin::PART_RESISTOR]).unwrap()).unwrap();
+    let part = ed.project().library.parts.iter().next().unwrap().id;
+    let place = Command::PlacePart {
+        part,
+        variant: None,
+        sheet: None,
+        pos: p(0.0, 0.0),
+        rotation: Angle::ZERO,
+        mirror: false,
+        refdes: None,
+        value: None,
+    };
+    let c = ed.execute(place.clone()).unwrap();
+    let sym = c.ids().find_map(|id| if let ObjectId::Symbol(s) = id { Some(s) } else { None }).unwrap();
+    let pin = editor_core::query::pin_points(ed.project(), sym)[0];
+    let (lo, hi) = (pin + p(0.0, -10.16), pin + p(0.0, 10.16));
+    // A wire drawn across a pin is cut there.
+    wire(&mut ed, &[lo, hi]);
+    assert_eq!(wires(&ed), [(lo, pin), (pin, hi)]);
+    // A symbol placed with a pin on a wire cuts it; deleting the symbol joins it again.
+    ed.execute(Command::Delete { ids: vec![ObjectId::Symbol(sym)] }).unwrap();
+    assert_eq!(wires(&ed), [(lo, hi)]);
+    ed.execute(place).unwrap();
+    assert_eq!(wires(&ed), [(lo, pin), (pin, hi)]);
+    ed.undo();
+    assert_eq!(wires(&ed), [(lo, hi)]);
+}
+
+#[test]
 fn collinear_pieces_join() {
     let mut ed = Editor::new(Project::new("t"));
     // One polyline with a point in the middle of a straight run.

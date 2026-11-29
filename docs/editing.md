@@ -27,7 +27,7 @@ Routing has more to it (design rules, vias, push and shove): see
 
 Schematic wires and buses, and tracks on the board, tidy themselves after every edit:
 
-- A wire ending on another wire's middle, or a junction placed on a wire, splits that
+- A wire ending on another wire's middle, or a junction or pin on a wire, splits that
   wire there, so each piece ends where something connects. On the board, a track ending
   on another track's centre line (on the same layer), or a via on it, splits that track.
 - Wires in a straight line that meet end to end, with nothing else at the joint (no other
