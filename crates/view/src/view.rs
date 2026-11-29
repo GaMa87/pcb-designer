@@ -1100,7 +1100,12 @@ impl View {
     /// Topmost object at `p` within `tol`. Thin objects (wires, tracks) win over bodies,
     /// smaller bodies over larger ones.
     pub fn hit(&self, project: &Project, p: Point, tol: Coord) -> Option<ObjectId> {
-        let mut best: Option<((u8, f64), ObjectId)> = None;
+        self.hits(project, p, tol).into_iter().next()
+    }
+
+    /// Every object at `p` within `tol`, topmost first (the order of [`View::hit`]).
+    pub fn hits(&self, project: &Project, p: Point, tol: Coord) -> Vec<ObjectId> {
+        let mut found: Vec<((u8, f64), ObjectId)> = Vec::new();
         for id in self.index.near(p, tol) {
             // Areas: on the outline like a line, inside after everything else (smallest
             // first), outside not at all (a concave zone's bounding box isn't the zone).
@@ -1113,11 +1118,7 @@ impl View {
                 } else {
                     None
                 };
-                if let Some(s) = score
-                    && best.as_ref().is_none_or(|(bs, _)| s < *bs)
-                {
-                    best = Some((s, id));
-                }
+                found.extend(score.map(|s| (s, id)));
                 continue;
             }
             let score = match id {
@@ -1159,13 +1160,9 @@ impl View {
                 let grown = Rect { min: b.min - Point::new(tol, tol), max: b.max + Point::new(tol, tol) };
                 grown.contains(p).then(|| (1u8, b.width() as f64 * b.height() as f64))
             });
-            if let Some(s) = score
-                && best.as_ref().is_none_or(|(bs, _)| s < *bs)
-            {
-                best = Some((s, id));
-            }
+            found.extend(score.map(|s| (s, id)));
         }
-        best.map(|(_, id)| id)
+        rank(found)
     }
 
     /// Whether a drag from `p` on `id` (a hit) may move it: not from inside an area (a
@@ -2089,6 +2086,12 @@ fn path_instance(points: &[Point], r: Coord, extra: f32, color: Color) -> Option
         (r as f64 * 2e-6) as f32 + extra,
         color,
     ))
+}
+
+/// Hits by score, best first; equal scores keep the order they were found in.
+pub(crate) fn rank<I>(mut found: Vec<((u8, f64), I)>) -> Vec<I> {
+    found.sort_by(|(a, _), (b, _)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    found.into_iter().map(|(_, id)| id).collect()
 }
 
 #[cfg(test)]

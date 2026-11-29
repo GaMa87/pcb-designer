@@ -654,7 +654,7 @@ impl Properties {
                 heading(ui, "Graphic", "");
                 grid(ui, |ui| {
                     row(ui, "Layer", layer_name(cx.doc.project(), g.layer));
-                    row(ui, "Shape", shape_name(&g.shape).into());
+                    row(ui, "Shape", view::describe::shape_name(&g.shape).into());
                 });
             }
             Object::FootprintField(mut f) => {
@@ -1113,16 +1113,6 @@ fn copper_layer_combo_mixed(
         }
     });
     layer.filter(|_| layer != current)
-}
-
-fn shape_name(s: &Shape) -> &'static str {
-    match s {
-        Shape::Line { .. } => "Line",
-        Shape::Arc { .. } => "Arc",
-        Shape::Circle { .. } => "Circle",
-        Shape::Rect { .. } => "Rectangle",
-        Shape::Polygon { .. } => "Polygon",
-    }
 }
 
 /// Net of board copper (from the pads it touches).

@@ -45,6 +45,13 @@ box adds to the selection. What the box will select shows as selected while you 
 A box never selects a part's reference or value text on its own; it takes them along
 with their symbol or footprint (click one to select just the text).
 
+Where objects lie on top of each other (a via on a track, tracks crossing on different
+layers, a wire over a symbol), a click selects the topmost. Click the same spot again to
+select the next one, and so on round all of them; the status bar says how many there
+are. A drag from there then moves the one you picked. Or hold the button still for half a
+second: a list of everything under the pointer opens. Hovering an entry highlights it, and
+a click selects it.
+
 The schematic and the board share one selection. Selecting parts on one side selects
 their footprints or symbols on the other (replacing what was selected there); a wire,
 label or junction selects its net's tracks and vias, and a track or via its net's wires,

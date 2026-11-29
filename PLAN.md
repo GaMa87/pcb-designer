@@ -1150,6 +1150,18 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   dragging), `snap` toggle. Locked footprints don't move. A press becomes a drag when
   the *hand* moves the pointer 4 points on screen (`PointerInput::screen`), not when the
   view shifts under it (a panel changing width); the drag then follows the hand's motion.
+- Overlapping objects: `Target::hits` lists everything under the pointer in hit order
+  (`View::hits`, `ItemView::hits`; `hit` is its first, ties keep the R-tree's order;
+  `Interaction::under` keeps it). A plain click within the tolerance of the last click
+  that picked something (`last_click`) selects the next object under it (round and
+  round), and there the pointer counts as on the picked object (hover, drag, right-click),
+  not the topmost. Gotcha: a double or triple click's second press cycles too, so
+  `clicked_on(n)` gives what the first press of the run hit (`presses`, the last three);
+  double-click actions read it, not `hover`. A press held still for 0.5 s over two or
+  more objects (`LONG_PRESS`, app) ends the press (`take_press`) and opens `PickMenu`
+  (`app.rs`), named by `view::describe::name`; hovering an entry highlights it,
+  `Interaction::pick` selects it and makes its point the last click. The status bar
+  says "N objects here" over a stack (`hint::stacked`).
 - A drag *replays* itself: each step retracts the previous one (`Target::retract` →
   `Editor::retract`: pops the open group without a redo entry) and runs the whole
   rotation (about the start anchor) and offset from the start. So what stays attached
@@ -2343,6 +2355,7 @@ defers.
   it has a pull request (or is merged).
 
 **GUI**
+- The long-press pick list in library item tabs (cycling by clicking works there).
 - Item tabs: a "Keep preview open" action and a "Close tab" key; a way to discard a
   listed library's unsaved changes short of removing it from the project.
 - macOS: a Liquid Glass app icon made with Icon Composer (needs Xcode's `actool`); more

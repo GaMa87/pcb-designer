@@ -85,8 +85,12 @@ impl<I> Edit<I> {
 pub trait Target {
     type Id: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug;
 
+    /// Every item at `p` (within `tol`), topmost first.
+    fn hits(&self, p: Point, tol: Coord) -> Vec<Self::Id>;
     /// Topmost item at `p` (within `tol`).
-    fn hit(&self, p: Point, tol: Coord) -> Option<Self::Id>;
+    fn hit(&self, p: Point, tol: Coord) -> Option<Self::Id> {
+        self.hits(p, tol).into_iter().next()
+    }
     /// Items inside `r` (fully, or touching when `crossing`).
     fn in_rect(&self, r: Rect, crossing: bool) -> Vec<Self::Id>;
     fn all(&self) -> Vec<Self::Id>;
@@ -134,6 +138,9 @@ enum State<I> {
         start_screen: Option<[f64; 2]>,
         hit: Option<I>,
         was_selected: bool,
+        /// What a click here selects instead of `hit`, which it already selected: the next
+        /// item under the pointer (see [`Interaction::under`]).
+        next: Option<I>,
         /// A drag from here may move `hit` (see [`Target::grips`]); if not, the hit is
         /// selected on release (a click) and a drag boxes, unless `hit` is selected with
         /// other objects, which it then moves along with.
@@ -189,11 +196,29 @@ pub struct Interaction<I> {
     state: State<I>,
     /// Last error or remark from an edit (e.g. moving a locked footprint), for the status bar.
     pub message: Option<String>,
+    /// Everything under the pointer, topmost first (when idle).
+    pub under: Vec<I>,
+    /// Where the last click selected something: clicking there again cycles through
+    /// what lies under it.
+    last_click: Option<Point>,
+    /// What the last presses hit, oldest first (at most three): a double or triple click
+    /// acts on what its first press hit, though that press may have cycled on.
+    presses: Vec<Option<I>>,
 }
 
 impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     pub fn new(grid: Coord) -> Self {
-        Interaction { selection: Vec::new(), hover: None, grid, snap: true, state: State::Idle, message: None }
+        Interaction {
+            selection: Vec::new(),
+            hover: None,
+            grid,
+            snap: true,
+            state: State::Idle,
+            message: None,
+            under: Vec::new(),
+            last_click: None,
+            presses: Vec::new(),
+        }
     }
 
     pub fn snap(&self, p: Point) -> Point {
@@ -208,6 +233,31 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     /// No press, drag or box selection in progress.
     pub fn is_idle(&self) -> bool {
         matches!(self.state, State::Idle)
+    }
+
+    /// The primary button is down where it was pressed (no drag yet).
+    pub fn is_pressed(&self) -> bool {
+        matches!(self.state, State::Pressed { .. })
+    }
+
+    /// End a press without a click (a long press opens a list instead), returning where
+    /// it was.
+    pub fn take_press(&mut self) -> Option<Point> {
+        match std::mem::replace(&mut self.state, State::Idle) {
+            State::Pressed { start, .. } => Some(start),
+            other => {
+                self.state = other;
+                None
+            }
+        }
+    }
+
+    /// Select `id`, picked from a list of what lies under `at`: a click at `at` goes on
+    /// with the item after it.
+    pub fn pick<T: Target<Id = I>>(&mut self, t: &mut T, id: I, at: Point) {
+        self.selection = vec![id];
+        self.last_click = Some(at);
+        self.refresh(t);
     }
 
     pub fn is_dragging(&self) -> bool {
@@ -267,6 +317,9 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         self.hover = None;
         self.state = State::Idle;
         self.message = None;
+        self.under.clear();
+        self.last_click = None;
+        self.presses.clear();
     }
 
     /// Drop stale ids (after undo, delete, file reload) and push highlights to the target.
@@ -293,9 +346,28 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         let state = std::mem::replace(&mut self.state, State::Idle);
         self.state = match (state, input.world) {
             (State::Idle, Some(p)) => {
-                self.hover = t.hit(p, input.tolerance);
+                self.under = t.hits(p, input.tolerance);
+                // Where the last click picked something, the pointer is on what it picked
+                // (a later click there cycles on), else on the topmost item.
+                let held = match self.selection[..] {
+                    [s] if self.last_click.is_some_and(|c| (c - p).length() <= input.tolerance as f64)
+                        && self.under.contains(&s) =>
+                    {
+                        Some(s)
+                    }
+                    _ => None,
+                };
+                self.hover = held.or(self.under.first().copied());
                 if input.pressed {
                     let hit = self.hover;
+                    if self.presses.len() == 3 {
+                        self.presses.remove(0);
+                    }
+                    self.presses.push(hit);
+                    let next = held.and_then(|h| {
+                        let i = self.under.iter().position(|&u| u == h)?;
+                        Some(self.under[(i + 1) % self.under.len()]).filter(|&n| n != h)
+                    });
                     let was_selected = hit.is_some_and(|h| self.selection.contains(&h));
                     let grip = hit.is_none_or(|h| t.grips(h, p, input.tolerance));
                     if let Some(h) = hit
@@ -307,16 +379,17 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         }
                         self.selection.push(h);
                     }
-                    State::Pressed { start: p, start_screen: input.screen, hit, was_selected, grip }
+                    State::Pressed { start: p, start_screen: input.screen, hit, was_selected, next, grip }
                 } else {
                     State::Idle
                 }
             }
             (State::Idle, None) => {
                 self.hover = None;
+                self.under.clear();
                 State::Idle
             }
-            (State::Pressed { start, start_screen, hit, was_selected, grip }, p) => {
+            (State::Pressed { start, start_screen, hit, was_selected, next, grip }, p) => {
                 let p = p.unwrap_or(start);
                 // How far the hand moved, in world units: on screen when known.
                 let moved = match (start_screen, input.screen) {
@@ -328,7 +401,10 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                 };
                 if input.released || !input.down {
                     // Click without drag.
+                    let plain = !(input.shift || input.command);
                     match hit {
+                        // Again where the last click was: the next item under it.
+                        Some(_) if plain && next.is_some() => self.selection = next.into_iter().collect(),
                         Some(h) if was_selected && input.command => self.selection.retain(|&s| s != h),
                         Some(h) if was_selected && !input.shift => self.selection = vec![h],
                         Some(h) if !was_selected && !grip => {
@@ -338,11 +414,13 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                             self.selection.push(h);
                         }
                         Some(_) => {}
-                        None if !(input.shift || input.command) => self.selection.clear(),
+                        None if plain => self.selection.clear(),
                         None => {}
                     }
+                    self.last_click = hit.filter(|_| plain).map(|_| start);
                     State::Idle
                 } else if moved.length() > input.drag_threshold as f64 {
+                    self.last_click = None;
                     match hit {
                         // Grabbed where the pointer is now, less the hand's motion: if the
                         // view moved meanwhile, the object doesn't jump with it.
@@ -358,7 +436,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                         },
                     }
                 } else {
-                    State::Pressed { start, start_screen, hit, was_selected, grip }
+                    State::Pressed { start, start_screen, hit, was_selected, next, grip }
                 }
             }
             (State::Dragging(mut drag), p) => {
@@ -518,6 +596,15 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
 
     /// Double click: select the chain of the item under the pointer (with `add`, add it
     /// to the selection).
+    /// What a click of `count` clicks (2: double) is on: what its first press hit, not
+    /// what that press cycled on to.
+    pub fn clicked_on(&self, count: usize) -> Option<I> {
+        match self.presses.len().checked_sub(count) {
+            Some(i) => self.presses[i],
+            None => self.hover,
+        }
+    }
+
     pub fn double_click<T: Target<Id = I>>(&mut self, t: &mut T, add: bool) {
         self.select_run(t, add, false);
     }
@@ -529,7 +616,7 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
     }
 
     fn select_run<T: Target<Id = I>>(&mut self, t: &mut T, add: bool, connected: bool) {
-        let Some(h) = self.hover else { return };
+        let Some(h) = self.clicked_on(if connected { 3 } else { 2 }) else { return };
         match self.state {
             State::Idle => {}
             // The second press may not have been released yet: the double click uses it up.

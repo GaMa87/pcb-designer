@@ -19,3 +19,8 @@ impl Hint {
         Hint { text: text.into(), warn: true }
     }
 }
+
+/// Over `n` (more than one) objects lying on each other, with the Select tool.
+pub fn stacked(n: usize) -> Hint {
+    Hint::new(format!("{n} objects here · click again for the next · hold for a list"))
+}

@@ -705,8 +705,13 @@ impl ItemView {
     // Hit testing
 
     pub fn hit(&self, p: Point, tol: Coord) -> Option<Elem> {
-        let content = self.content.as_ref()?;
-        let mut best: Option<((u8, f64), Elem)> = None;
+        self.hits(p, tol).into_iter().next()
+    }
+
+    /// Every element at `p` within `tol`, topmost first.
+    pub fn hits(&self, p: Point, tol: Coord) -> Vec<Elem> {
+        let Some(content) = self.content.as_ref() else { return Vec::new() };
+        let mut found: Vec<((u8, f64), Elem)> = Vec::new();
         for e in self.index.near(p, tol) {
             let Some(b) = self.index.bounds(e) else { continue };
             let inside = Rect { min: b.min - Point::new(tol, tol), max: b.max + Point::new(tol, tol) }.contains(p);
@@ -727,13 +732,9 @@ impl ItemView {
                 }
                 _ => inside.then_some((2, area)),
             };
-            if let Some(s) = score
-                && best.as_ref().is_none_or(|(bs, _)| s < *bs)
-            {
-                best = Some((s, e));
-            }
+            found.extend(score.map(|s| (s, e)));
         }
-        best.map(|(_, e)| e)
+        crate::view::rank(found)
     }
 
     pub fn in_rect(&self, r: Rect, crossing: bool) -> Vec<Elem> {
@@ -925,8 +926,8 @@ pub struct ItemTarget<'a> {
 impl Target for ItemTarget<'_> {
     type Id = Elem;
 
-    fn hit(&self, p: Point, tol: Coord) -> Option<Elem> {
-        self.view.hit(p, tol)
+    fn hits(&self, p: Point, tol: Coord) -> Vec<Elem> {
+        self.view.hits(p, tol)
     }
 
     fn in_rect(&self, r: Rect, crossing: bool) -> Vec<Elem> {

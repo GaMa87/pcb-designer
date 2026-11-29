@@ -172,7 +172,19 @@ pub(crate) struct Pane {
     pub grip_hover: Option<(ObjectId, view::handles::Grip)>,
     /// A corner handle being dragged.
     pub grip_drag: Option<GripDrag>,
+    /// The list a long press opened of what lies under the pointer.
+    pub pick: Option<PickMenu>,
 }
+
+/// What lies where a long press was (world `at`, screen `pos`), named, to pick one from.
+pub(crate) struct PickMenu {
+    at: Point,
+    pos: egui::Pos2,
+    items: Vec<(ObjectId, String)>,
+}
+
+/// How long a press without moving takes to open the [`PickMenu`] (seconds).
+const LONG_PRESS: f64 = 0.5;
 
 /// A corner handle drag: the object as it was, the handle, its offset from the pointer,
 /// the undo group, the snap points (built once at the start) and whether it moved yet.
@@ -193,8 +205,55 @@ impl Pane {
             ViewKind::Board => 0.5,
         };
         let canvas = Canvas::new(view::view::editor_of(view.kind()), grid as f32);
-        Pane { view, canvas, it: Interaction::new(mm(grid)), text_drag: false, grip_hover: None, grip_drag: None }
+        Pane {
+            view,
+            canvas,
+            it: Interaction::new(mm(grid)),
+            text_drag: false,
+            grip_hover: None,
+            grip_drag: None,
+            pick: None,
+        }
     }
+}
+
+/// The [`PickMenu`] of `pane`, if open: hovering an entry highlights its object, a click
+/// selects it; Esc or a click elsewhere closes it.
+fn pick_menu(ui: &egui::Ui, pane: &mut Pane, doc: &mut Document, view: ViewId) {
+    let Some(menu) = &pane.pick else { return };
+    let mut hovered = None;
+    let mut chosen = None;
+    let area = egui::Area::new(egui::Id::unique("pick_menu"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(menu.pos + egui::vec2(8.0, 8.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.label(RichText::new("Select").color(theme::text_dim()));
+                for &(id, ref name) in &menu.items {
+                    let selected = pane.it.selection == [id];
+                    let r = ui.selectable_label(selected, name);
+                    if r.hovered() {
+                        hovered = Some(id);
+                    }
+                    if r.clicked() {
+                        chosen = Some(id);
+                    }
+                }
+            });
+        });
+    let at = menu.at;
+    let (escape, pressed) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.pointer.any_pressed()));
+    let outside = pressed && !area.response.contains_pointer();
+    if let Some(id) = chosen {
+        pane.it.pick(&mut doc.target(view), id, at);
+    }
+    if chosen.is_some() || escape || outside {
+        pane.pick = None;
+        pane.it.hover = None;
+    } else {
+        pane.it.hover = hovered;
+    }
+    pane.it.refresh(&mut doc.target(view));
 }
 
 /// The panes of the board and of the schematic sheets (made when first needed). Sheet
@@ -4925,6 +4984,18 @@ impl PcbApp {
             (None, _) if !self.is_open(self.active) => return None,
             (None, _) => self.active,
         };
+        let selecting = match view.kind() {
+            ViewKind::Schematic => self.sch.tool() == view::sch_tools::SchTool::Select,
+            ViewKind::Board => self.pcb.tool() == view::pcb_tools::PcbTool::Select,
+        };
+        if let Some(n) = self
+            .panes
+            .find(view)
+            .map(|p| p.it.under.len())
+            .filter(|&n| selecting && n > 1 && self.hovered == Some(view))
+        {
+            return Some(view::hint::stacked(n));
+        }
         Some(match view.kind() {
             ViewKind::Schematic => Hint::new(self.sch.tool().hint()),
             ViewKind::Board => self.pcb.status_hint(self.doc()),
@@ -5598,19 +5669,37 @@ impl TreeBehavior<'_> {
                 && !carried_off
                 && !on_edit
                 && !on_grip
+                && pane.pick.is_none()
             {
                 pane.it.pointer(&mut doc.target(view), &input);
             }
+            // Held still where several objects lie: a list of them to pick from.
+            if pane.it.is_pressed() && pane.it.under.len() > 1 {
+                let (held, pos) =
+                    ui.input(|i| (i.pointer.press_start_time().map(|t| i.time - t), i.pointer.press_origin()));
+                if let (Some(held), Some(pos)) = (held, pos) {
+                    if held >= LONG_PRESS {
+                        if let Some(at) = pane.it.take_press() {
+                            let items = pane.it.under.iter().map(|&id| (id, view::describe::name(doc, id))).collect();
+                            pane.pick = Some(PickMenu { at, pos, items });
+                        }
+                    } else {
+                        ui.ctx().request_repaint_after(Duration::from_secs_f64(LONG_PRESS - held));
+                    }
+                }
+            }
+            pick_menu(ui, pane, doc, view);
             // Double-clicking a text edits it; a sheet symbol opens the sheet; on a wire
             // or track it selects the whole chain.
             if response.double_clicked() && !on_edit && !on_grip {
-                let edits = match (pane.it.hover, pointer) {
+                let on = pane.it.clicked_on(2);
+                let edits = match (on, pointer) {
                     (Some(h), Some(p)) => doc.begin_text_edit(view, h, p),
                     _ => false,
                 };
                 if edits {
                     pane.it.key(&mut doc.target(view), KeyAction::Escape);
-                } else if let Some(ObjectId::Sheet(s)) = pane.it.hover {
+                } else if let Some(ObjectId::Sheet(s)) = on {
                     self.deferred.push(Deferred::EnterSheet(s));
                 } else {
                     let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);

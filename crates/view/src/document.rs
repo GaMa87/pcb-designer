@@ -870,8 +870,8 @@ impl ProjectTarget<'_> {
 impl Target for ProjectTarget<'_> {
     type Id = ObjectId;
 
-    fn hit(&self, p: Point, tol: Coord) -> Option<ObjectId> {
-        self.doc.view(self.view).hit(self.doc.project(), p, tol)
+    fn hits(&self, p: Point, tol: Coord) -> Vec<ObjectId> {
+        self.doc.view(self.view).hits(self.doc.project(), p, tol)
     }
 
     fn grips(&self, id: ObjectId, p: Point, tol: Coord) -> bool {

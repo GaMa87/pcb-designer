@@ -729,7 +729,7 @@ impl ItemEditor<'_> {
                 && !on_grip
                 && !on_edit
                 && !self.is_builtin()
-                && let Some(Elem::Text(i)) = self.tab.it.hover
+                && let Some(Elem::Text(i)) = self.tab.it.clicked_on(2)
                 && self.lib.doc.begin_item_text_edit(item, i)
             {
                 let mut t = ItemTarget { doc: &mut self.lib.doc, view: &mut self.tab.view };
@@ -1377,12 +1377,12 @@ impl ItemEditor<'_> {
             }
             (Content::Symbol(s), Elem::Graphic(i)) => {
                 let Some(g) = s.graphics.get_mut(i) else { return };
-                fields::subject(ui, shape_name(g), "", None);
+                fields::subject(ui, view::describe::shape_name(g), "", None);
                 grid(ui, "graphic", |ui| changed = shape_fields(ui, f, g));
             }
             (Content::Footprint(fp), Elem::Graphic(i)) => {
                 let Some(g) = fp.graphics.get_mut(i) else { return };
-                fields::subject(ui, shape_name(&g.shape), "", None);
+                fields::subject(ui, view::describe::shape_name(&g.shape), "", None);
                 grid(ui, "graphic", |ui| {
                     label(ui, "Layer");
                     if let Some(l) = layer_combo(ui, "g_layer", g.layer) {
@@ -1439,16 +1439,6 @@ pub fn issues_ui(ui: &mut egui::Ui, issues: &[String]) {
     fields::section(ui, &format!("Problems ({})", issues.len()), None);
     for i in issues {
         ui.label(RichText::new(i).color(theme::warn()));
-    }
-}
-
-pub fn shape_name(s: &Shape) -> &'static str {
-    match s {
-        Shape::Line { .. } => "Line",
-        Shape::Arc { .. } => "Arc",
-        Shape::Circle { .. } => "Circle",
-        Shape::Rect { .. } => "Rectangle",
-        Shape::Polygon { .. } => "Polygon",
     }
 }
 

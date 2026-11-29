@@ -10,6 +10,7 @@ pub mod array;
 pub mod bend;
 pub mod clipboard;
 pub mod demo;
+pub mod describe;
 pub mod document;
 mod draw;
 pub mod findings;

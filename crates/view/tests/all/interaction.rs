@@ -595,3 +595,86 @@ fn a_shove_that_cannot_push_stops_the_drag() {
     assert!(it.message.as_deref().unwrap_or("").contains("push"), "{:?}", it.message);
     assert!(copper_clashes(&mut doc).is_empty());
 }
+
+/// Two crossing tracks (top and bottom) with a via where they cross (which splits
+/// them: five objects meet there).
+fn crossing_board() -> (Document, ObjectId) {
+    let mut doc = Document::new(Project::new("T"));
+    let top = Track::straight(LayerId::TOP_COPPER, Point::mm(-5.0, 0.0), Point::mm(5.0, 0.0), mm(0.25));
+    let bottom = Track::straight(LayerId::BOTTOM_COPPER, Point::mm(0.0, -5.0), Point::mm(0.0, 5.0), mm(0.25));
+    let via = Via {
+        id: Id::new(),
+        pos: Point::ZERO,
+        diameter: mm(0.6),
+        drill: mm(0.3),
+        from: LayerId::TOP_COPPER,
+        to: LayerId::BOTTOM_COPPER,
+        locked: false,
+    };
+    let id = ObjectId::Via(via.id);
+    doc.execute(Command::Insert { objects: vec![Object::Track(top), Object::Track(bottom), Object::Via(via)] })
+        .unwrap();
+    (doc, id)
+}
+
+fn click(it: &mut Interaction<ObjectId>, t: &mut ProjectTarget, p: Point) {
+    press(it, t, p);
+    release(it, t, p);
+}
+
+#[test]
+fn clicking_again_cycles_through_what_lies_under_the_pointer() {
+    let (mut doc, via) = crossing_board();
+    let v = ViewId::Board;
+    let mut it = Interaction::new(mm(0.1));
+    let at = Point::mm(0.05, 0.05);
+    let under = doc.target(v).hits(at, mm(0.3));
+    assert_eq!(under.len(), 5, "{under:?}");
+    assert_eq!(under[0], via, "the via is on top of the tracks");
+
+    // Each click there selects the next one, round and round.
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        click(&mut it, &mut doc.target(v), at);
+        assert_eq!(it.selection.len(), 1);
+        seen.push(it.selection[0]);
+    }
+    assert_eq!(seen[..5], under[..]);
+    assert_eq!(seen[5], under[0]);
+    // The pointer is on the picked one: hovering there shows it, a drag moves it.
+    click(&mut it, &mut doc.target(v), at);
+    assert_eq!(it.selection, vec![under[1]]);
+    it.pointer(&mut doc.target(v), &input(at));
+    assert_eq!(it.hover, Some(under[1]));
+    press(&mut it, &mut doc.target(v), at);
+    drag(&mut it, &mut doc.target(v), at + Point::mm(1.0, 1.0));
+    drag(&mut it, &mut doc.target(v), at + Point::mm(2.0, 2.0));
+    release(&mut it, &mut doc.target(v), at + Point::mm(2.0, 2.0));
+    assert_eq!(it.selection, vec![under[1]]);
+    assert_eq!(doc.editor().history().undo_label(), Some("Move 1 object(s)"));
+    doc.undo();
+
+    // A click elsewhere starts over with the topmost one.
+    click(&mut it, &mut doc.target(v), Point::mm(3.0, 0.0));
+    click(&mut it, &mut doc.target(v), at);
+    assert_eq!(it.selection, vec![under[0]]);
+    // Shift adds rather than cycling.
+    it.pointer(&mut doc.target(v), &PointerInput { pressed: true, down: true, shift: true, ..input(at) });
+    it.pointer(&mut doc.target(v), &PointerInput { released: true, shift: true, ..input(at) });
+    assert_eq!(it.selection, vec![under[0]]);
+}
+
+#[test]
+fn a_double_click_acts_on_what_its_first_click_hit() {
+    let (mut doc, _) = crossing_board();
+    let v = ViewId::Board;
+    let mut it = Interaction::new(mm(0.1));
+    let at = Point::mm(0.05, 0.05);
+    let under = doc.target(v).hits(at, mm(0.3));
+    click(&mut it, &mut doc.target(v), at);
+    // Its second click cycles on, but the double click takes the first click's pick.
+    click(&mut it, &mut doc.target(v), at);
+    assert_eq!(it.clicked_on(2), Some(under[0]));
+    it.double_click(&mut doc.target(v), false);
+    assert_eq!(it.selection, vec![under[0]]);
+}
