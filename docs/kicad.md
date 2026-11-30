@@ -88,7 +88,7 @@ that holds other things is refused. A report window lists what changed on the wa
 - The board is moved onto KiCad's page; KiCad's drill/place origin and grid origin mark
   where our origin was (importing back moves it back).
 - Texts keep their size and place, but KiCad draws its own font, so their widths differ.
-- Dashed lines stay dashed, but KiCad sets the dash and gap lengths from the line's
+- Dashed drawings stay dashed, but KiCad sets the dash and gap lengths from the line's
   width.
 - Simulation models and setups aren't exported yet, nor ERC/DRC exclusions.
 

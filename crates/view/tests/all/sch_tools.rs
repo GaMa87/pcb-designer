@@ -463,9 +463,22 @@ fn draw_rectangles_circles_arcs_and_polygons() {
 
     let s = shapes(&doc);
     assert_eq!(s.len(), 4);
-    assert_eq!(s[0], Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true });
-    assert_eq!(s[1], Shape::Circle { center: p(40.0, 10.0), radius: mm(5.0), width: mm(0.2), fill: false });
+    assert_eq!(s[0], Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true, dash: None });
+    assert_eq!(s[1], Shape::Circle { center: p(40.0, 10.0), radius: mm(5.0), width: mm(0.2), fill: false, dash: None });
     let Shape::Arc { sweep, .. } = s[2] else { panic!("{:?}", s[2]) };
     assert!((sweep + 270.0).abs() < 1e-6, "the long way round: {sweep}");
     assert!(matches!(&s[3], Shape::Polygon { points, .. } if points.len() == 3));
+
+    // Dashed outlines; a filled shape stays solid.
+    t.settings.line.dashed = true;
+    t.set_tool(SchTool::Draw(Draw::Circle));
+    t.click(&mut doc, p(80.0, 10.0)).unwrap();
+    t.click(&mut doc, p(85.0, 10.0)).unwrap();
+    t.set_tool(SchTool::Draw(Draw::Rect));
+    t.settings.fill = true;
+    t.click(&mut doc, p(80.0, 20.0)).unwrap();
+    t.click(&mut doc, p(85.0, 25.0)).unwrap();
+    let s = shapes(&doc);
+    assert_eq!(s[4].dash(), Some(t.settings.line.dash));
+    assert!(s[5].filled() && s[5].dash().is_none());
 }

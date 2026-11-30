@@ -818,7 +818,7 @@ fn draw_a_filled_polygon_on_the_silkscreen() {
     assert!(t.click(&mut doc).unwrap(), "closing it finishes it");
     let g = doc.project().board.graphics.iter().next().unwrap();
     assert_eq!(g.layer, LayerId::TOP_SILK);
-    assert_eq!(g.shape, Shape::Polygon { points: corners.to_vec(), width: mm(0.15), fill: true });
+    assert_eq!(g.shape, Shape::Polygon { points: corners.to_vec(), width: mm(0.15), fill: true, dash: None });
     // `/` turns an arc being drawn, not a track's corner.
     t.set_tool(PcbTool::Draw(Draw::Arc));
     for q in [Point::mm(20.0, 0.0), Point::mm(25.0, 0.0), Point::mm(20.0, 5.0)] {

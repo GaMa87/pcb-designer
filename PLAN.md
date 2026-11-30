@@ -70,12 +70,16 @@ things to do **later**.
   first with sub-sheets in `natural_cmp` name order (the Project panel's order).
 - Drawings: `Shape` (line, arc, circle, rect, polygon) in symbols, footprints, on the
   board (`BoardGraphic`, a layer) and on sheets (`SchGraphic`, a sheet; drawn on the
-  Frame layer in the frame's colour, never connected). `Shape::Line` has an optional
-  `dash: Dash {dash, gap}`; both lengths are as seen, a dash's round ends included, so
-  `Dash::pieces` cuts centre lines `width` shorter than the dash (dots when the dash is
-  no longer than the width) and `width` longer gaps, the last cut at the end, solid when
-  the pattern is too fine (`MAX_PIECES`). The renderer, Gerber and anything else that
-  draws a line uses `pieces`; hit testing and handles use the whole line.
+  Frame layer in the frame's colour, never connected). Every `Shape` has an optional
+  `dash: Dash {dash, gap}` (ignored while filled: `Shape::dashes` is `None`); both
+  lengths are as seen, a dash's round ends included, so `Dash::along` cuts centre lines
+  `width` shorter than the dash (dots when the dash is no longer than the width) and
+  `width` longer gaps, the last cut at the end, solid when the pattern is too fine
+  (`MAX_PIECES`). The pattern runs on along a path of `Stroke`s (lines and arcs; a
+  piece is split at a corner); closed outlines (rect, polygon, circle) stretch the
+  period to a whole number of periods (solid when shorter than one). The renderer and
+  Gerber draw `Shape::dashes`; hit testing and handles use the whole shape. No colours
+  for drawings: they'd mean nothing on the board's layers.
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
   component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
   technical layers from 100.
@@ -546,8 +550,8 @@ things to do **later**.
   it) and `export.json` (`Manifest`: files and assembly files with kinds and labels,
   and `design_hash` of board + schematic + library, for "outdated"). `Document::export_gerber`
   refills, runs DRC (violations are warnings) and needs a saved project and an outline.
-  Dashed lines are written as their dashes (`Dash::pieces`, a draw each; a dot is a
-  zero-length draw).
+  Dashed outlines are written as their dashes (`Shape::dashes`, a draw or arc each; a
+  dot is a zero-length draw).
   Used by the menu (⇧⌘E), MCP `export_gerber` and `pcb-designer export-gerber DIR`.
 - Pads are flashes; rectangles and ovals at quarter turns use R/O with swapped sides,
   everything else the `RoundRect` macro with the corner centres pre-rotated (readers
@@ -2217,8 +2221,7 @@ defers.
 - After sheets: hierarchical bus pins (bus-named hierarchical labels are drawn as pins
   but don't connect), ERC of pin directions across sheet pins.
 - KiCad's "unfold bus".
-- Sheet drawings: colours, a dashed style for other shapes than lines; dotted and
-  dash-dot lines. Importing KiCad's dashed lines and sheet graphics (their dash lengths
+- Drawings: dotted and dash-dot lines. Importing KiCad's dashed lines and sheet graphics (their dash lengths
   follow the width).
 - ERC/DRC review: importing KiCad's exclusions (their keys are KiCad's own; reported as
   skipped); the flagged-copper line in Messages ignores DRC severities (only shorts

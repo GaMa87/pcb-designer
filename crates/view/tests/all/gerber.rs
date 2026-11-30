@@ -586,4 +586,15 @@ fn dashed_lines_are_cut_into_dashes() {
     for x in [1.5, 3.5, 9.5] {
         assert!(!image.covers(Point::mm(x, 0.0)), "gap at {x}");
     }
+
+    // A dashed circle: arcs, 2 mm apart round its 31.4 mm (stretched to 15 periods).
+    let mut p = Project::new("T");
+    let shape = Shape::Circle { center: Point::ZERO, radius: mm(5.0), width: mm(0.2), fill: false, dash };
+    p.board.graphics.insert(BoardGraphic { id: Id::new(), layer: LayerId::TOP_SILK, shape });
+    let image = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::TOP_SILK)).unwrap();
+    assert_eq!(image.objects.len(), 15, "an arc per dash");
+    let at = |deg: f64| Point::mm(5.0 * deg.to_radians().cos(), 5.0 * deg.to_radians().sin());
+    let period = 360.0 / 15.0;
+    assert!(image.covers(at(period * 0.25)), "on a dash");
+    assert!(!image.covers(at(period * 0.75)), "in a gap");
 }

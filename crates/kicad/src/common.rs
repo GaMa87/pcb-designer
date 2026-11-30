@@ -86,6 +86,7 @@ pub fn arc3(start: Point, mid: Point, end: Point, width: Coord) -> Option<Shape>
         start: Angle::deg(s),
         sweep,
         width,
+        dash: None,
     })
 }
 

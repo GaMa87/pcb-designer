@@ -306,16 +306,31 @@ fn closed(w: &mut GerberWriter, points: &[Point]) {
 }
 
 fn write_shape(w: &mut GerberWriter, shape: &Shape, function: Option<&str>) {
-    match shape {
-        Shape::Line { a, b, width, dash } => {
-            let width = stroke_width(*width);
-            w.aperture(Aperture::Circle(width), function);
-            match dash {
-                Some(d) => d.pieces(*a, *b, width).into_iter().for_each(|(a, b)| w.line(a, b)),
-                None => w.line(*a, *b),
+    if let Some(pieces) = shape.dashes() {
+        let width = shape.stroke_width();
+        let width = stroke_width(width);
+        w.aperture(Aperture::Circle(width), function);
+        for s in pieces {
+            match s {
+                Stroke::Line(a, b) => w.line(a, b),
+                Stroke::Arc { center, sweep, .. } => {
+                    let (a, b) = s.ends();
+                    if a == b {
+                        w.line(a, b);
+                    } else {
+                        w.arc(a, b, center, sweep > 0.0);
+                    }
+                }
             }
         }
-        Shape::Arc { center, radius, start, sweep, width } => {
+        return;
+    }
+    match shape {
+        Shape::Line { a, b, width, .. } => {
+            w.aperture(Aperture::Circle(stroke_width(*width)), function);
+            w.line(*a, *b);
+        }
+        Shape::Arc { center, radius, start, sweep, width, .. } => {
             w.aperture(Aperture::Circle(stroke_width(*width)), function);
             let at = |deg: f64| {
                 let r = deg.to_radians();
@@ -332,7 +347,7 @@ fn write_shape(w: &mut GerberWriter, shape: &Shape, function: Option<&str>) {
                 w.arc(a, at(start.degrees() + sweep), *center, *sweep > 0.0);
             }
         }
-        Shape::Circle { center, radius, width, fill } => {
+        Shape::Circle { center, radius, width, fill, .. } => {
             if *fill {
                 w.aperture(Aperture::Circle(2 * radius + width.max(&0)), function);
                 w.flash(*center);
@@ -342,11 +357,11 @@ fn write_shape(w: &mut GerberWriter, shape: &Shape, function: Option<&str>) {
                 w.arc(a, a, *center, true);
             }
         }
-        Shape::Rect { a, b, width, fill } => {
+        Shape::Rect { a, b, width, fill, .. } => {
             let pts = [*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)];
             polygon(w, &pts, *width, *fill, function);
         }
-        Shape::Polygon { points, width, fill } => polygon(w, points, *width, *fill, function),
+        Shape::Polygon { points, width, fill, .. } => polygon(w, points, *width, *fill, function),
     }
 }
 

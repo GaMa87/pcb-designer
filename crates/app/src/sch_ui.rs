@@ -345,13 +345,14 @@ pub fn draw_rows(
         *width = v;
     }
     ui.end_row();
-    if draw == Draw::Line {
-        fields::line_style_rows(ui, &mut style.dashed, &mut style.dash, &mut |ui, v| length(ui, v));
-    }
     if draw.can_fill() {
         label(ui, "Filled");
         ui.checkbox(fill, "");
         ui.end_row();
+    }
+    // A filled shape is drawn solid.
+    if !(draw.can_fill() && *fill) {
+        fields::line_style_rows(ui, &mut style.dashed, &mut style.dash, &mut |ui, v| length(ui, v));
     }
 }
 

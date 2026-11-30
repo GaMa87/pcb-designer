@@ -267,14 +267,14 @@ fn convert_graphic(n: &Node) -> Vec<Shape> {
             let (Some(a), Some(b)) = (child_point(n, "start", false), child_point(n, "end", false)) else {
                 return Vec::new();
             };
-            vec![Shape::Rect { a, b, width, fill }]
+            vec![Shape::Rect { a, b, width, fill, dash: None }]
         }
         "circle" => {
             let (Some(center), Some(r)) = (child_point(n, "center", false), n.child("radius").and_then(|r| r.num(0)))
             else {
                 return Vec::new();
             };
-            vec![Shape::Circle { center, radius: nm(r), width, fill }]
+            vec![Shape::Circle { center, radius: nm(r), width, fill, dash: None }]
         }
         "arc" => {
             let (Some(s), Some(m), Some(e)) =
@@ -300,7 +300,7 @@ pub fn polyline(mut p: Vec<Point>, width: Coord, fill: bool) -> Vec<Shape> {
         if closed {
             p.pop();
         }
-        return vec![Shape::Polygon { points: p, width, fill }];
+        return vec![Shape::Polygon { points: p, width, fill, dash: None }];
     }
     p.windows(2).map(|w| Shape::line(w[0], w[1], width)).collect()
 }

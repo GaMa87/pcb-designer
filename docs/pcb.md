@@ -28,9 +28,9 @@ and polygons on the Top Silkscreen, or on the layer chosen in the Properties pan
 are clicked like in the schematic ([Drawings](schematic.md#drawings)); F puts the next
 ones on the other side. Points snap to pad and via centres, track ends and the corners of
 other drawings (Alt: the grid only). Rectangles, circles and polygons can be **Filled**;
-lines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the current
-unit (a dash's length includes its round ends, and the Gerber files have exactly these
-dashes). Drawings on copper have no net.
+outlines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the
+current unit (a dash's length includes its round ends, and the Gerber files have exactly
+these dashes). Both can be changed afterwards in Properties. Drawings on copper have no net.
 
 ## Board parts
 

@@ -123,15 +123,15 @@ impl Properties {
         v
     }
 
-    /// A drawing's Width row and, for a line, its style. True when it changed.
+    /// A drawing's Width, Filled (rectangles, circles, polygons) and line style rows.
+    /// True when it changed.
     fn stroke(&mut self, ui: &mut egui::Ui, shape: &mut Shape) -> bool {
         let mut changed = false;
-        let width = match shape {
-            Shape::Line { width, .. }
-            | Shape::Arc { width, .. }
-            | Shape::Circle { width, .. }
-            | Shape::Rect { width, .. }
-            | Shape::Polygon { width, .. } => width,
+        let (width, fill) = match shape {
+            Shape::Line { width, .. } | Shape::Arc { width, .. } => (width, None),
+            Shape::Circle { width, fill, .. }
+            | Shape::Rect { width, fill, .. }
+            | Shape::Polygon { width, fill, .. } => (width, Some(fill)),
         };
         label(ui, "Width");
         if let Some(v) = self.length(ui, *width, 0.0) {
@@ -139,7 +139,14 @@ impl Properties {
             changed = true;
         }
         ui.end_row();
-        if let Shape::Line { dash, .. } = shape {
+        if let Some(fill) = fill {
+            label(ui, "Filled");
+            changed |= ui.checkbox(fill, "").changed();
+            ui.end_row();
+        }
+        // A filled shape is drawn solid.
+        if !shape.filled() {
+            let dash = shape.dash_mut();
             let (mut dashed, mut d) = (dash.is_some(), dash.unwrap_or_default());
             if crate::fields::line_style_rows(ui, &mut dashed, &mut d, &mut |ui, v| self.length(ui, v, 0.0)) {
                 *dash = dashed.then_some(d);

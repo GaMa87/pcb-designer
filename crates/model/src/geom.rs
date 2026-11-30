@@ -284,13 +284,25 @@ pub enum Shape {
         dash: Option<Dash>,
     },
     /// Arc from `start` sweeping `sweep` degrees (positive = counterclockwise).
-    Arc { center: Point, radius: Coord, start: Angle, sweep: f64, width: Coord },
+    Arc {
+        center: Point,
+        radius: Coord,
+        start: Angle,
+        sweep: f64,
+        width: Coord,
+        /// Dashed (else solid).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<Dash>,
+    },
     Circle {
         center: Point,
         radius: Coord,
         width: Coord,
         #[serde(default)]
         fill: bool,
+        /// Dashed outline (else solid; a filled shape is drawn solid).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<Dash>,
     },
     Rect {
         a: Point,
@@ -298,12 +310,18 @@ pub enum Shape {
         width: Coord,
         #[serde(default)]
         fill: bool,
+        /// Dashed outline (else solid; a filled shape is drawn solid).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<Dash>,
     },
     Polygon {
         points: Vec<Point>,
         width: Coord,
         #[serde(default)]
         fill: bool,
+        /// Dashed outline (else solid; a filled shape is drawn solid).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<Dash>,
     },
 }
 
@@ -312,17 +330,8 @@ impl Shape {
         Shape::Line { a, b, width, dash: None }
     }
 
-    /// The pieces drawn of a line (several when dashed, see [`Dash::pieces`]), else
-    /// `None`: the shape is drawn whole.
-    pub fn dashes(&self) -> Option<Vec<(Point, Point)>> {
-        match self {
-            Shape::Line { a, b, width, dash: Some(d) } => Some(d.pieces(*a, *b, *width)),
-            _ => None,
-        }
-    }
-
     pub fn rect(a: Point, b: Point, width: Coord) -> Shape {
-        Shape::Rect { a, b, width, fill: false }
+        Shape::Rect { a, b, width, fill: false, dash: None }
     }
 
     pub fn transformed(&self, t: &Transform) -> Shape {
@@ -330,28 +339,99 @@ impl Shape {
             Shape::Line { a, b, width, dash } => {
                 Shape::Line { a: t.point(*a), b: t.point(*b), width: *width, dash: *dash }
             }
-            Shape::Arc { center, radius, start, sweep, width } => Shape::Arc {
+            Shape::Arc { center, radius, start, sweep, width, dash } => Shape::Arc {
                 center: t.point(*center),
                 radius: *radius,
                 start: t.angle(*start),
                 sweep: t.sweep(*sweep),
                 width: *width,
+                dash: *dash,
             },
-            Shape::Circle { center, radius, width, fill } => {
-                Shape::Circle { center: t.point(*center), radius: *radius, width: *width, fill: *fill }
+            Shape::Circle { center, radius, width, fill, dash } => {
+                Shape::Circle { center: t.point(*center), radius: *radius, width: *width, fill: *fill, dash: *dash }
             }
-            Shape::Rect { a, b, width, fill } => {
+            Shape::Rect { a, b, width, fill, dash } => {
                 if t.rotation.quarter_turns().is_some() {
-                    Shape::Rect { a: t.point(*a), b: t.point(*b), width: *width, fill: *fill }
+                    Shape::Rect { a: t.point(*a), b: t.point(*b), width: *width, fill: *fill, dash: *dash }
                 } else {
                     let pts = [*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)];
-                    Shape::Polygon { points: pts.iter().map(|p| t.point(*p)).collect(), width: *width, fill: *fill }
+                    let points = pts.iter().map(|p| t.point(*p)).collect();
+                    Shape::Polygon { points, width: *width, fill: *fill, dash: *dash }
                 }
             }
-            Shape::Polygon { points, width, fill } => {
-                Shape::Polygon { points: points.iter().map(|p| t.point(*p)).collect(), width: *width, fill: *fill }
-            }
+            Shape::Polygon { points, width, fill, dash } => Shape::Polygon {
+                points: points.iter().map(|p| t.point(*p)).collect(),
+                width: *width,
+                fill: *fill,
+                dash: *dash,
+            },
         }
+    }
+
+    /// The dash pattern, `None`: solid.
+    pub fn dash(&self) -> Option<Dash> {
+        match self {
+            Shape::Line { dash, .. }
+            | Shape::Arc { dash, .. }
+            | Shape::Circle { dash, .. }
+            | Shape::Rect { dash, .. }
+            | Shape::Polygon { dash, .. } => *dash,
+        }
+    }
+
+    /// The dash pattern's slot (all kinds have one).
+    pub fn dash_mut(&mut self) -> &mut Option<Dash> {
+        match self {
+            Shape::Line { dash, .. }
+            | Shape::Arc { dash, .. }
+            | Shape::Circle { dash, .. }
+            | Shape::Rect { dash, .. }
+            | Shape::Polygon { dash, .. } => dash,
+        }
+    }
+
+    /// The stroke width.
+    pub fn stroke_width(&self) -> Coord {
+        match self {
+            Shape::Line { width, .. }
+            | Shape::Arc { width, .. }
+            | Shape::Circle { width, .. }
+            | Shape::Rect { width, .. }
+            | Shape::Polygon { width, .. } => *width,
+        }
+    }
+
+    /// Filled (rectangles, circles and polygons can be).
+    pub fn filled(&self) -> bool {
+        matches!(
+            self,
+            Shape::Circle { fill: true, .. } | Shape::Rect { fill: true, .. } | Shape::Polygon { fill: true, .. }
+        )
+    }
+
+    /// The pieces of a dashed outline (see [`Dash::along`]), `None` when the shape is
+    /// drawn whole: solid, or filled.
+    pub fn dashes(&self) -> Option<Vec<Stroke>> {
+        let d = self.dash()?;
+        if self.filled() {
+            return None;
+        }
+        let lines = |pts: &[Point]| -> Vec<Stroke> {
+            (0..pts.len()).map(|i| Stroke::Line(pts[i], pts[(i + 1) % pts.len()])).collect()
+        };
+        Some(match self {
+            Shape::Line { a, b, width, .. } => d.along(&[Stroke::Line(*a, *b)], false, *width),
+            &Shape::Arc { center, radius, start, sweep, width, .. } => {
+                d.along(&[Stroke::Arc { center, radius, start, sweep }], false, width)
+            }
+            &Shape::Circle { center, radius, width, .. } => {
+                d.along(&[Stroke::Arc { center, radius, start: Angle::ZERO, sweep: 360.0 }], true, width)
+            }
+            Shape::Rect { a, b, width, .. } => {
+                d.along(&lines(&[*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)]), true, *width)
+            }
+            Shape::Polygon { points, width, .. } => d.along(&lines(points), true, *width),
+        })
     }
 
     /// Bounding box including stroke width.
@@ -393,24 +473,109 @@ impl Dash {
     /// width), the last one cut at `b`. The whole line when the pattern doesn't fit
     /// (no gap, or too many pieces).
     pub fn pieces(&self, a: Point, b: Point, width: Coord) -> Vec<(Point, Point)> {
-        let len = (b - a).length();
+        self.along(&[Stroke::Line(a, b)], false, width)
+            .into_iter()
+            .filter_map(|s| match s {
+                Stroke::Line(a, b) => Some((a, b)),
+                Stroke::Arc { .. } => None,
+            })
+            .collect()
+    }
+
+    /// The dashes along a path of lines and arcs stroked `width` wide, as for
+    /// [`Dash::pieces`]; the pattern runs on round corners. A `closed` path stretches its
+    /// gaps a little so that it ends with a whole gap (and is drawn solid when shorter
+    /// than one dash and gap).
+    pub fn along(&self, path: &[Stroke], closed: bool, width: Coord) -> Vec<Stroke> {
+        let lens: Vec<f64> = path.iter().map(Stroke::length).collect();
+        let len: f64 = lens.iter().sum();
         let on = (self.dash - width).max(0) as f64;
-        let period = on + (self.gap + width).max(0) as f64;
+        let mut period = on + (self.gap + width).max(0) as f64;
         if self.gap <= 0 || period <= 0.0 || len < 1.0 || len / period > Self::MAX_PIECES as f64 {
-            return vec![(a, b)];
+            return path.to_vec();
         }
-        let at = |t: f64| {
-            let f = t / len.max(1.0);
-            Point::new(a.x + ((b.x - a.x) as f64 * f).round() as Coord, a.y + ((b.y - a.y) as f64 * f).round() as Coord)
-        };
+        if closed {
+            let n = (len / period).floor();
+            if n < 1.0 {
+                return path.to_vec();
+            }
+            period = len / n;
+        }
         let mut out = Vec::new();
         let mut t = 0.0;
         // No dot for a dash that would start right at the end.
         while t < len - 0.5 {
-            out.push((at(t), at((t + on).min(len))));
+            let end = (t + on).min(len);
+            // The pieces of the path in [t, end].
+            let mut start = 0.0;
+            for (s, &l) in path.iter().zip(&lens) {
+                let (a, b) = (t.max(start), end.min(start + l));
+                if b > a || (on == 0.0 && a == t && t >= start && t < start + l) {
+                    out.push(s.part((a - start) / l.max(1.0), (b - start) / l.max(1.0)));
+                }
+                start += l;
+                if start > end {
+                    break;
+                }
+            }
             t += period;
         }
         out
+    }
+}
+
+/// A piece of a stroked outline: a line or an arc (degrees, counterclockwise positive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stroke {
+    Line(Point, Point),
+    Arc { center: Point, radius: Coord, start: Angle, sweep: f64 },
+}
+
+impl Stroke {
+    pub fn length(&self) -> f64 {
+        match *self {
+            Stroke::Line(a, b) => (b - a).length(),
+            Stroke::Arc { radius, sweep, .. } => radius as f64 * sweep.to_radians().abs(),
+        }
+    }
+
+    /// The part from fraction `f0` to `f1` of the way.
+    fn part(&self, f0: f64, f1: f64) -> Stroke {
+        match *self {
+            Stroke::Line(a, b) => {
+                let at = |f: f64| {
+                    Point::new(
+                        a.x + ((b.x - a.x) as f64 * f).round() as Coord,
+                        a.y + ((b.y - a.y) as f64 * f).round() as Coord,
+                    )
+                };
+                Stroke::Line(at(f0), at(f1))
+            }
+            Stroke::Arc { center, radius, start, sweep } => Stroke::Arc {
+                center,
+                radius,
+                start: Angle::deg(start.degrees() + sweep * f0),
+                sweep: sweep * (f1 - f0),
+            },
+        }
+    }
+
+    /// The arc's end points.
+    pub fn ends(&self) -> (Point, Point) {
+        match *self {
+            Stroke::Line(a, b) => (a, b),
+            Stroke::Arc { center, radius, start, sweep } => {
+                let at = |deg: f64| {
+                    let r = deg.to_radians();
+                    center
+                        + Point::new(
+                            (radius as f64 * r.cos()).round() as Coord,
+                            (radius as f64 * r.sin()).round() as Coord,
+                        )
+                };
+                (at(start.degrees()), at(start.degrees() + sweep))
+            }
+        }
     }
 }
 
@@ -543,6 +708,56 @@ mod tests {
         let json = serde_json::to_string(&line).unwrap();
         assert!(json.contains(r#""dash":{"dash":1000000,"gap":500000}"#), "{json}");
         assert_eq!(serde_json::from_str::<Shape>(&json).unwrap(), line);
+    }
+
+    #[test]
+    fn dashed_outlines_go_round_corners_evenly() {
+        let d = Dash { dash: 1_000_000, gap: 500_000 };
+        let w = 200_000;
+        // A 3 × 2 mm rectangle: 10 mm round, 6 periods of 1.5 mm stretched to 10/6 mm.
+        let r = Shape::Rect { a: Point::ZERO, b: Point::mm(3.0, 2.0), width: w, fill: false, dash: Some(d) };
+        let pieces = r.dashes().unwrap();
+        let dashes: Vec<f64> = {
+            // Pieces meeting at a corner are one dash.
+            let mut out: Vec<f64> = Vec::new();
+            let mut last: Option<Point> = None;
+            for s in &pieces {
+                let (a, b) = s.ends();
+                match (last, out.last_mut()) {
+                    (Some(l), Some(x)) if l == a => *x += s.length(),
+                    _ => out.push(s.length()),
+                }
+                last = Some(b);
+            }
+            out
+        };
+        assert_eq!(dashes.len(), 6, "{pieces:?}");
+        assert!(dashes.iter().all(|&l| (l - 800_000.0).abs() < 2.0), "{dashes:?}");
+        assert_eq!(pieces[0].ends().0, Point::ZERO);
+        // A circle's dashes are arcs; filled or too small shapes are drawn whole.
+        let c = Shape::Circle { center: Point::ZERO, radius: mm(2.0), width: w, fill: false, dash: Some(d) };
+        let arcs = c.dashes().unwrap();
+        assert_eq!(arcs.len(), (2.0 * std::f64::consts::PI * 2.0 / 1.5).floor() as usize);
+        assert!(arcs.iter().all(|s| matches!(s, Stroke::Arc { radius, .. } if *radius == mm(2.0))));
+        let filled = Shape::Circle { center: Point::ZERO, radius: mm(2.0), width: w, fill: true, dash: Some(d) };
+        assert!(filled.dashes().is_none());
+        let tiny = Shape::Circle { center: Point::ZERO, radius: mm(0.1), width: w, fill: false, dash: Some(d) };
+        assert_eq!(tiny.dashes().unwrap().len(), 1);
+        // Arcs dash like lines, from their start.
+        let arc = Shape::Arc {
+            center: Point::ZERO,
+            radius: mm(1.0),
+            start: Angle::ZERO,
+            sweep: -90.0,
+            width: w,
+            dash: Some(d),
+        };
+        let arcs = arc.dashes().unwrap();
+        assert_eq!(arcs[0].ends().0, Point::mm(1.0, 0.0));
+        assert!(matches!(arcs[0], Stroke::Arc { sweep, .. } if (sweep + 0.8f64.to_degrees()).abs() < 1e-6));
+        // Transforms keep the dash, also a rectangle turning into a polygon.
+        let t = Transform::new(Point::ZERO, Angle::deg(30.0), false);
+        assert_eq!(r.transformed(&t).dash(), Some(d));
     }
 
     #[test]

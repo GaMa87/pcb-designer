@@ -328,32 +328,32 @@ impl Ctx<'_> {
                 .push(l("pts").push(self.pt("xy", sheet, *a)).push(self.pt("xy", sheet, *b)))
                 .push(stroke(*width, *dash))
                 .push(fill(false)),
-            Shape::Arc { center, radius, start, sweep, width } => {
+            Shape::Arc { center, radius, start, sweep, width, .. } => {
                 let [s, m, e] = super::lib::arc_points(*center, *radius, *start, *sweep);
                 l("arc")
                     .push(self.pt("start", sheet, s))
                     .push(self.pt("mid", sheet, m))
                     .push(self.pt("end", sheet, e))
-                    .push(stroke(*width, None))
+                    .push(stroke(*width, g.shape.dash()))
                     .push(fill(false))
             }
-            Shape::Circle { center, radius, width, fill: f } => {
+            Shape::Circle { center, radius, width, fill: f, .. } => {
                 let r = self.c(*radius);
                 l("circle")
                     .push(self.pt("center", sheet, *center))
                     .push(l("radius").sym(r))
-                    .push(stroke(*width, None))
+                    .push(stroke(*width, g.shape.dash()))
                     .push(fill(*f))
             }
-            Shape::Rect { a, b, width, fill: f } => l("rectangle")
+            Shape::Rect { a, b, width, fill: f, .. } => l("rectangle")
                 .push(self.pt("start", sheet, *a))
                 .push(self.pt("end", sheet, *b))
-                .push(stroke(*width, None))
+                .push(stroke(*width, g.shape.dash()))
                 .push(fill(*f)),
-            Shape::Polygon { points, width, fill: f } => {
+            Shape::Polygon { points, width, fill: f, .. } => {
                 let closed = points.iter().chain(points.first());
                 let pts: Vec<X> = closed.map(|p| self.pt("xy", sheet, *p)).collect();
-                l("polyline").push(l("pts").extend(pts)).push(stroke(*width, None)).push(fill(*f))
+                l("polyline").push(l("pts").extend(pts)).push(stroke(*width, g.shape.dash())).push(fill(*f))
             }
         };
         x.push(uuid(g.id))

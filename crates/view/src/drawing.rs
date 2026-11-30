@@ -57,10 +57,18 @@ impl Draw {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Style {
     pub width: Coord,
-    /// Lines: solid or dashed.
+    /// Solid or dashed (outlines of unfilled shapes).
     pub line: LineStyle,
     /// Rectangles, circles and polygons.
     pub fill: bool,
+}
+
+impl Style {
+    /// The line style on `shape` (a filled shape stays solid).
+    fn apply(&self, mut shape: Shape) -> Shape {
+        *shape.dash_mut() = if shape.filled() { None } else { self.line.dash() };
+        shape
+    }
 }
 
 /// The shape being drawn: the points clicked so far and the pointer.
@@ -112,6 +120,10 @@ impl Drawing {
     /// on from the new end (clicking the last point again ends it: `in_progress` is false
     /// afterwards).
     pub fn click(&mut self, draw: Draw, p: Point, style: &Style) -> Result<Option<Shape>, String> {
+        Ok(self.click_shape(draw, p, style)?.map(|s| style.apply(s)))
+    }
+
+    fn click_shape(&mut self, draw: Draw, p: Point, style: &Style) -> Result<Option<Shape>, String> {
         self.cursor = Some(p);
         let width = style.width;
         Ok(match draw {
@@ -160,7 +172,7 @@ impl Drawing {
                     return Err("a polygon needs at least three corners".into());
                 } else {
                     let points = std::mem::take(&mut self.points);
-                    Some(Shape::Polygon { points, width, fill: style.fill })
+                    Some(Shape::Polygon { points, width, fill: style.fill, dash: None })
                 }
             }
             Draw::Rect | Draw::Circle => match self.points.first() {
@@ -181,6 +193,10 @@ impl Drawing {
 
     /// The shape as it would be with the pointer at `p` (`None` before the first click).
     pub fn ghost(&self, draw: Draw, p: Point, style: &Style) -> Option<Shape> {
+        self.ghost_shape(draw, p, style).map(|s| style.apply(s))
+    }
+
+    fn ghost_shape(&self, draw: Draw, p: Point, style: &Style) -> Option<Shape> {
         let width = style.width;
         match draw {
             Draw::Line | Draw::Rect | Draw::Circle => {
@@ -201,7 +217,7 @@ impl Drawing {
                 Some(if points.len() == 2 {
                     Shape::line(points[0], points[1], width)
                 } else {
-                    Shape::Polygon { points, width, fill: false }
+                    Shape::Polygon { points, width, fill: false, dash: None }
                 })
             }
         }
@@ -211,7 +227,14 @@ impl Drawing {
     fn arc(&self, width: Coord) -> Option<Shape> {
         let [c, start] = self.points.as_slice() else { return None };
         let radius = (*start - *c).length().round() as Coord;
-        Some(Shape::Arc { center: *c, radius, start: Angle::deg(angle_of(*c, *start)), sweep: self.sweep, width })
+        Some(Shape::Arc {
+            center: *c,
+            radius,
+            start: Angle::deg(angle_of(*c, *start)),
+            sweep: self.sweep,
+            width,
+            dash: None,
+        })
     }
 }
 
@@ -219,9 +242,9 @@ impl Drawing {
 fn two_point(draw: Draw, a: Point, b: Point, style: &Style) -> Shape {
     let (width, fill) = (style.width, style.fill);
     match draw {
-        Draw::Circle => Shape::Circle { center: a, radius: (b - a).length().round() as Coord, width, fill },
+        Draw::Circle => Shape::Circle { center: a, radius: (b - a).length().round() as Coord, width, fill, dash: None },
         Draw::Line => style.line.line(a, b, width),
-        _ => Shape::Rect { a, b, width, fill },
+        _ => Shape::Rect { a, b, width, fill, dash: None },
     }
 }
 

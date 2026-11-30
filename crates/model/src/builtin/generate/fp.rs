@@ -191,11 +191,11 @@ impl Fp {
     }
 
     pub fn silk_circle(&mut self, x: f64, y: f64, r: f64) {
-        self.silk(Shape::Circle { center: Point::mm(x, y), radius: mm(r), width: mm(SILK), fill: false });
+        self.silk(Shape::Circle { center: Point::mm(x, y), radius: mm(r), width: mm(SILK), fill: false, dash: None });
     }
 
     pub fn silk_dot(&mut self, x: f64, y: f64) {
-        self.silk(Shape::Circle { center: Point::mm(x, y), radius: mm(0.15), width: 0, fill: true });
+        self.silk(Shape::Circle { center: Point::mm(x, y), radius: mm(0.15), width: 0, fill: true, dash: None });
     }
 
     /// A "+" on the silkscreen, `s` long.

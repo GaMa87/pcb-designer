@@ -81,7 +81,7 @@ fn resistors(b: &mut Builder) {
     let mut f = Fp::new(standing, "Resistor, axial DIN0207 (1/4 W), standing, 2.54 mm pitch");
     f.tht("1", -1.27, 0.0, 1.6, 1.6, 0.8);
     f.tht("2", 1.27, 0.0, 1.6, 1.6, 0.8);
-    f.fab(Shape::Circle { center: Point::mm(-1.27, 0.0), radius: mm(1.25), width: mm(0.1), fill: false });
+    f.fab(Shape::Circle { center: Point::mm(-1.27, 0.0), radius: mm(1.25), width: mm(0.1), fill: false, dash: None });
     f.silk_circle(-1.27, 0.0, 1.37);
     f.keep([-2.64, -1.37, 0.1, 1.37]);
     b.footprint(f.finish());
@@ -166,7 +166,7 @@ fn polarized(b: &mut Builder) {
         f.tht("1", -pitch / 2.0, 0.0, pad, pad, drill);
         f.tht("2", pitch / 2.0, 0.0, pad, pad, drill);
         let r = d / 2.0;
-        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(r), width: mm(0.1), fill: false });
+        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(r), width: mm(0.1), fill: false, dash: None });
         f.silk_circle(0.0, 0.0, r + 0.12);
         f.silk_plus(-r - 0.6, r - 0.4, 0.8);
         f.keep([-r - 1.0, -r - 0.12, r + 0.12, r + 0.12]);

@@ -94,11 +94,18 @@ fn leds(b: &mut Builder) {
         let mut f = Fp::new(&name, format!("LED, Ø{d} mm through-hole, 2.54 mm pitch, pad 1 is the cathode"));
         f.tht("1", -1.27, 0.0, 1.8, 1.8, 0.9);
         f.tht("2", 1.27, 0.0, 1.8, 1.8, 0.9);
-        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(d / 2.0), width: mm(0.1), fill: false });
+        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(d / 2.0), width: mm(0.1), fill: false, dash: None });
         // The flange with its flat side at the cathode.
         let r = (d / 2.0 + 0.4_f64).max(2.9);
         let w = mm(super::fp::SILK);
-        f.silk(Shape::Arc { center: Point::ZERO, radius: mm(r), start: Angle::deg(210.0), sweep: 300.0, width: w });
+        f.silk(Shape::Arc {
+            center: Point::ZERO,
+            radius: mm(r),
+            start: Angle::deg(210.0),
+            sweep: 300.0,
+            width: w,
+            dash: None,
+        });
         let x = -r * 0.866;
         f.silk(Shape::line(Point::mm(x, -r / 2.0), Point::mm(x, r / 2.0), w));
         f.keep([-r, -r, r, r]);
@@ -163,10 +170,24 @@ pub(super) fn to92(b: &mut Builder) -> &'static str {
         f.tht(n, x, 0.0, 1.05, 1.5, 0.75);
     }
     let w = mm(super::fp::SILK);
-    f.silk(Shape::Arc { center: Point::ZERO, radius: mm(2.6), start: Angle::deg(-45.3), sweep: 270.6, width: w });
+    f.silk(Shape::Arc {
+        center: Point::ZERO,
+        radius: mm(2.6),
+        start: Angle::deg(-45.3),
+        sweep: 270.6,
+        width: w,
+        dash: None,
+    });
     f.silk_line(-1.83, -1.85, 1.83, -1.85);
     f.fab(Shape::line(Point::mm(-2.0, -1.6), Point::mm(2.0, -1.6), mm(0.1)));
-    f.fab(Shape::Arc { center: Point::ZERO, radius: mm(2.4), start: Angle::deg(-41.8), sweep: 263.6, width: mm(0.1) });
+    f.fab(Shape::Arc {
+        center: Point::ZERO,
+        radius: mm(2.4),
+        start: Angle::deg(-41.8),
+        sweep: 263.6,
+        width: mm(0.1),
+        dash: None,
+    });
     f.keep([-2.6, -1.85, 2.6, 2.6]);
     b.footprint(f.finish());
     name

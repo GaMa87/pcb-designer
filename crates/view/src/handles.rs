@@ -239,8 +239,8 @@ pub fn shape_without_corner(s: &Shape, grip: Grip) -> Result<Shape, String> {
 
 /// A rectangle as a polygon of its four corners (other shapes: `None`).
 pub fn rect_shape_to_polygon(s: &Shape) -> Option<Shape> {
-    let Shape::Rect { a, b, width, fill } = *s else { return None };
-    Some(Shape::Polygon { points: rect_corners(a, b).to_vec(), width, fill })
+    let Shape::Rect { a, b, width, fill, dash } = *s else { return None };
+    Some(Shape::Polygon { points: rect_corners(a, b).to_vec(), width, fill, dash })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -432,14 +432,15 @@ mod tests {
 
     #[test]
     fn circles_and_arcs() {
-        let c = Shape::Circle { center: Point::ZERO, radius: mm(2.0), width: 0, fill: false };
+        let c = Shape::Circle { center: Point::ZERO, radius: mm(2.0), width: 0, fill: false, dash: None };
         let h = shape_handles(&c);
         assert_eq!(h[0].pos, Point::mm(2.0, 0.0));
         let Some(Shape::Circle { radius, .. }) = shape_moved(&c, Grip::Radius, Point::mm(0.0, 3.0)) else { panic!() };
         assert_eq!(radius, mm(3.0));
 
         // A quarter arc from (2, 0) to (0, 2).
-        let arc = Shape::Arc { center: Point::ZERO, radius: mm(2.0), start: Angle::ZERO, sweep: 90.0, width: 0 };
+        let arc =
+            Shape::Arc { center: Point::ZERO, radius: mm(2.0), start: Angle::ZERO, sweep: 90.0, width: 0, dash: None };
         let h = shape_handles(&arc);
         assert_eq!((h[0].pos, h[1].pos), (Point::mm(2.0, 0.0), Point::mm(0.0, 2.0)));
         // The end turns on to (-2, 0): a half circle; the start stays.

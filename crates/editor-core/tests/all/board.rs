@@ -378,7 +378,7 @@ fn add_outline(b: &mut B, r: Rect) {
     let g = BoardGraphic {
         id: Id::new(),
         layer: LayerId::OUTLINE,
-        shape: Shape::Rect { a: r.min, b: r.max, width: 100_000, fill: false },
+        shape: Shape::Rect { a: r.min, b: r.max, width: 100_000, fill: false, dash: None },
     };
     b.ed.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] }).unwrap();
 }

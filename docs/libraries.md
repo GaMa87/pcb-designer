@@ -133,8 +133,8 @@ per footprint variant, fields, category, simulation model).
 The symbol and footprint editors draw lines (**L**), rectangles (**B**), circles (**C**),
 arcs (**A**: click the centre, the start, then the end follows the pointer; **/** goes
 round the other way) and polygons (**G**: click the corners, close on the first or last
-one), plus pins or pads (**P**) and texts (**T**). Lines are solid or dashed (set the dash
-and gap lengths in the Properties panel). Drawing snaps to the grid and to pins,
+one), plus pins or pads (**P**) and texts (**T**). Outlines are solid or dashed (set the
+dash and gap lengths in the Properties panel; filled shapes are solid). Drawing snaps to the grid and to pins,
 pads and corners; Alt snaps to the grid only. A selected drawing has the same handles as
 board drawings ([Editing outlines](editing.md#editing-outlines)).
 

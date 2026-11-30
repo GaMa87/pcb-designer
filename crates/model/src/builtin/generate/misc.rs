@@ -28,8 +28,22 @@ fn crystals(b: &mut Builder) {
     for s in [-1.0, 1.0] {
         f.silk(Shape::line(Point::mm(-c, s * rs), Point::mm(c, s * rs), w));
     }
-    f.silk(Shape::Arc { center: Point::mm(c, 0.0), radius: mm(rs), start: Angle::deg(-90.0), sweep: 180.0, width: w });
-    f.silk(Shape::Arc { center: Point::mm(-c, 0.0), radius: mm(rs), start: Angle::deg(90.0), sweep: 180.0, width: w });
+    f.silk(Shape::Arc {
+        center: Point::mm(c, 0.0),
+        radius: mm(rs),
+        start: Angle::deg(-90.0),
+        sweep: 180.0,
+        width: w,
+        dash: None,
+    });
+    f.silk(Shape::Arc {
+        center: Point::mm(-c, 0.0),
+        radius: mm(rs),
+        start: Angle::deg(90.0),
+        sweep: 180.0,
+        width: w,
+        dash: None,
+    });
     f.keep([-c - rs, -rs, c + rs, rs]);
     b.footprint(f.finish());
     // Four pads counterclockwise from the bottom left: 1 and 3 the crystal, 2 and 4 the
@@ -191,7 +205,7 @@ fn mounting_holes(b: &mut Builder) {
         let plain = format!("MountingHole_{drill}mm_{m}");
         let mut f = Fp::new(&plain, format!("Mounting hole for {m} screws, not plated"));
         f.npth(0.0, 0.0, drill);
-        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(r), width: mm(0.1), fill: false });
+        f.fab(Shape::Circle { center: Point::ZERO, radius: mm(r), width: mm(0.1), fill: false, dash: None });
         f.keep([-r, -r, r, r]);
         f.category("Mechanical");
         b.footprint(f.finish());
@@ -264,6 +278,7 @@ fn packages(b: &mut Builder) {
             start: Angle::DEG180,
             sweep: 180.0,
             width: w,
+            dash: None,
         });
         b.footprint(f.finish());
     }

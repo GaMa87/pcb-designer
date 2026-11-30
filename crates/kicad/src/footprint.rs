@@ -203,7 +203,7 @@ pub(crate) fn graphic(n: &Node, origin: Point, rot: Angle) -> Vec<Shape> {
             _ => Vec::new(),
         },
         "rect" => match (at("start"), at("end")) {
-            (Some(a), Some(b)) if rot.quarter_turns().is_some() => vec![Shape::Rect { a, b, width, fill }],
+            (Some(a), Some(b)) if rot.quarter_turns().is_some() => vec![Shape::Rect { a, b, width, fill, dash: None }],
             (Some(_), Some(_)) => {
                 // Rotated rectangle (pad primitive): as a polygon.
                 let (a, b) = (child_point(n, "start", true).unwrap(), child_point(n, "end", true).unwrap());
@@ -214,7 +214,7 @@ pub(crate) fn graphic(n: &Node, origin: Point, rot: Angle) -> Vec<Shape> {
         },
         "circle" => match (at("center"), at("end")) {
             (Some(c), Some(e)) => {
-                vec![Shape::Circle { center: c, radius: (e - c).length().round() as Coord, width, fill }]
+                vec![Shape::Circle { center: c, radius: (e - c).length().round() as Coord, width, fill, dash: None }]
             }
             _ => Vec::new(),
         },
@@ -417,16 +417,20 @@ fn pad(cx: &mut Ctx, n: &Node, fp: &mut Footprint, seen: &mut std::collections::
                 if let Some((layer, back)) = layer {
                     let t = Transform::new(pos, rotation, false);
                     let outline = match &shape {
-                        PadShape::Circle => Shape::Circle { center: pos, radius: w / 2, width: 0, fill: true },
+                        PadShape::Circle => {
+                            Shape::Circle { center: pos, radius: w / 2, width: 0, fill: true, dash: None }
+                        }
                         PadShape::Polygon { points } => Shape::Polygon {
                             points: points.iter().map(|&p| t.point(p)).collect(),
                             width: 0,
                             fill: true,
+                            dash: None,
                         },
                         _ => Shape::Polygon {
                             points: rect_outline(w, h, 0, [false; 4]).into_iter().map(|p| t.point(p)).collect(),
                             width: 0,
                             fill: true,
+                            dash: None,
                         },
                     };
                     fp.graphics.push(FootprintGraphic { back, layer, shape: outline });

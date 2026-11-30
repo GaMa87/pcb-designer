@@ -210,6 +210,7 @@ impl Track {
             start: Angle::deg(start.to_degrees()),
             sweep: sweep.to_degrees(),
             width: self.width,
+            dash: None,
         })
     }
 

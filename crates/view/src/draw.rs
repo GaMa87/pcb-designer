@@ -1,6 +1,6 @@
 //! Painter: converts model shapes and text into render instances and tracks bounds.
 
-use model::{Coord, HAlign, Point, Rect, Shape, Text, VAlign};
+use model::{Coord, HAlign, Point, Rect, Shape, Stroke, Text, VAlign};
 use render::font::{self, HAlign as FH, VAlign as FV};
 use render::{Color, Instance, LayerId};
 
@@ -55,27 +55,21 @@ impl Painter {
     }
 
     pub fn shape(&mut self, layer: LayerId, shape: &Shape, color: Color, fill_layer: Option<(LayerId, Color)>) {
+        if let Some(pieces) = shape.dashes() {
+            let width = shape.stroke_width();
+            for s in pieces {
+                self.push(layer, stroke(s, width, color));
+            }
+            self.grow(shape.bounds());
+            return;
+        }
         match shape {
-            Shape::Line { a, b, width, dash } => match dash {
-                Some(d) => {
-                    for (a, b) in d.pieces(*a, *b, *width) {
-                        self.push(layer, Instance::line(mmf(a), mmf(b), len(*width), color));
-                    }
-                }
-                None => self.push(layer, Instance::line(mmf(*a), mmf(*b), len(*width), color)),
-            },
-            Shape::Arc { center, radius, start, sweep, width } => self.push(
+            Shape::Line { a, b, width, .. } => self.push(layer, Instance::line(mmf(*a), mmf(*b), len(*width), color)),
+            Shape::Arc { center, radius, start, sweep, width, .. } => self.push(
                 layer,
-                Instance::arc(
-                    mmf(*center),
-                    len(*radius),
-                    start.radians() as f32,
-                    sweep.to_radians() as f32,
-                    len(*width),
-                    color,
-                ),
+                stroke(Stroke::Arc { center: *center, radius: *radius, start: *start, sweep: *sweep }, *width, color),
             ),
-            Shape::Circle { center, radius, width, fill } => {
+            Shape::Circle { center, radius, width, fill, .. } => {
                 if *fill {
                     let (l, c) = fill_layer.unwrap_or((layer, color));
                     self.push(l, Instance::circle(mmf(*center), len(radius + width / 2), c));
@@ -84,7 +78,7 @@ impl Painter {
                     self.push(layer, Instance::circle_outline(mmf(*center), len(*radius), len(*width), color));
                 }
             }
-            Shape::Rect { a, b, width, fill } => {
+            Shape::Rect { a, b, width, fill, .. } => {
                 let r = Rect::from_points(*a, *b);
                 if *fill {
                     let (l, c) = fill_layer.unwrap_or((layer, color));
@@ -98,7 +92,7 @@ impl Painter {
                     }
                 }
             }
-            Shape::Polygon { points, width, fill } => {
+            Shape::Polygon { points, width, fill, .. } => {
                 if *fill {
                     let (l, c) = fill_layer.unwrap_or((layer, color));
                     let pts: Vec<[f32; 2]> = points.iter().map(|&q| mmf(q)).collect();
@@ -175,4 +169,19 @@ pub(crate) fn substitute(text: &str, refdes: &str, value: &str) -> String {
         return text.to_string();
     }
     text.replace("${REF}", refdes).replace("${VALUE}", value)
+}
+
+/// A line or arc piece of an outline.
+fn stroke(s: Stroke, width: Coord, color: Color) -> Instance {
+    match s {
+        Stroke::Line(a, b) => Instance::line(mmf(a), mmf(b), len(width), color),
+        Stroke::Arc { center, radius, start, sweep } => Instance::arc(
+            mmf(center),
+            len(radius),
+            start.radians() as f32,
+            sweep.to_radians() as f32,
+            len(width),
+            color,
+        ),
+    }
 }

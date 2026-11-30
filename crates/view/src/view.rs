@@ -1347,7 +1347,8 @@ impl View {
                     // The outline and holes; fills are derived (see `set_copper`).
                     if let Some(&layer) = l.map.get(&z.layer) {
                         for ring in std::iter::once(&z.outline).chain(&z.holes) {
-                            let shape = Shape::Polygon { points: ring.clone(), width: 100_000, fill: false };
+                            let shape =
+                                Shape::Polygon { points: ring.clone(), width: 100_000, fill: false, dash: None };
                             p.shape(layer, &shape, board_layer_color(z.layer).with_alpha(0xa0), None);
                         }
                     }
@@ -1364,7 +1365,8 @@ impl View {
                         let Some(&layer) = l.map.get(&bl.id) else { continue };
                         let color = board_layer_color(bl.id).with_alpha(0xc0);
                         for ring in std::iter::once(&k.outline).chain(&k.holes) {
-                            let shape = Shape::Polygon { points: ring.clone(), width: 100_000, fill: false };
+                            let shape =
+                                Shape::Polygon { points: ring.clone(), width: 100_000, fill: false, dash: None };
                             p.shape(layer, &shape, color, None);
                         }
                         for &(a, b) in &hatch {
@@ -1438,13 +1440,13 @@ impl Area {
             ObjectId::Zone(z) => b.zones.get(z).map(|z| Area::Rings(rings(&z.outline, &z.holes), 0)),
             ObjectId::Keepout(k) => b.keepouts.get(k).map(|k| Area::Rings(rings(&k.outline, &k.holes), 0)),
             ObjectId::BoardGraphic(g) => match &b.graphics.get(g)?.shape {
-                &Shape::Rect { a, b, width, fill: true } => {
+                &Shape::Rect { a, b, width, fill: true, .. } => {
                     let r = Rect::from_points(a, b);
                     let c = vec![r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
                     Some(Area::Rings(vec![c], width))
                 }
-                Shape::Polygon { points, width, fill: true } => Some(Area::Rings(vec![points.clone()], *width)),
-                &Shape::Circle { center, radius, width, fill: true } => Some(Area::Circle(center, radius, width)),
+                Shape::Polygon { points, width, fill: true, .. } => Some(Area::Rings(vec![points.clone()], *width)),
+                &Shape::Circle { center, radius, width, fill: true, .. } => Some(Area::Circle(center, radius, width)),
                 _ => None,
             },
             _ => None,
@@ -1533,13 +1535,13 @@ pub(crate) fn stroke_dist(s: &Shape, p: Point) -> Option<f64> {
     let ring = |c: &[Point]| (0..c.len()).map(|i| seg_dist(p, c[i], c[(i + 1) % c.len()])).fold(f64::MAX, f64::min);
     let (d, width) = match s {
         Shape::Line { a, b, width, .. } => (seg_dist(p, *a, *b), *width),
-        Shape::Rect { a, b, width, fill: false } => {
+        Shape::Rect { a, b, width, fill: false, .. } => {
             let r = Rect::from_points(*a, *b);
             (ring(&[r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)]), *width)
         }
-        Shape::Polygon { points, width, fill: false } if !points.is_empty() => (ring(points), *width),
-        Shape::Circle { center, radius, width, fill: false } => ((dist(p, *center) - *radius as f64).abs(), *width),
-        Shape::Arc { center, radius, start, sweep, width } => {
+        Shape::Polygon { points, width, fill: false, .. } if !points.is_empty() => (ring(points), *width),
+        Shape::Circle { center, radius, width, fill: false, .. } => ((dist(p, *center) - *radius as f64).abs(), *width),
+        Shape::Arc { center, radius, start, sweep, width, .. } => {
             let at = |deg: f64| {
                 let (sin, cos) = deg.to_radians().sin_cos();
                 let r = *radius as f64;
@@ -1727,7 +1729,7 @@ fn draw_symbol_graphics(
 /// inside the rectangle).
 fn draw_sheet_symbol(s: &Schematic, sheet: &Sheet, l: &SchLayers, p: &mut Painter) {
     let (r, pins) = sheet.layout(&s.hier_ports(sheet.id));
-    let shape = Shape::Rect { a: r.min, b: r.max, width: 254_000, fill: true };
+    let shape = Shape::Rect { a: r.min, b: r.max, width: 254_000, fill: true, dash: None };
     p.shape(l.body, &shape, pal().sch_sheet, Some((l.body_fill, pal().sch_sheet_fill)));
     p.grow(r);
     let name = Text::new(sheet.name.clone(), Point::new(r.min.x, r.max.y + 500_000), 1_270_000);
@@ -1832,8 +1834,13 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
         LabelKind::Power => {
             let c = pal().sch_power;
             let ring = |p: &mut Painter, y: f64, r: f64| {
-                let shape =
-                    Shape::Circle { center: t.point(Point::mm(0.0, y)), radius: mm(r), width: WIRE_WIDTH, fill: false };
+                let shape = Shape::Circle {
+                    center: t.point(Point::mm(0.0, y)),
+                    radius: mm(r),
+                    width: WIRE_WIDTH,
+                    fill: false,
+                    dash: None,
+                };
                 p.shape(l.labels, &shape, c, None);
             };
             let style = lab.power_style();

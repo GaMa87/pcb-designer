@@ -288,7 +288,7 @@ fn unfilled_drawings_are_hit_on_their_line_only() {
     let outline = BoardGraphic {
         id: Id::new(),
         layer: LayerId::OUTLINE,
-        shape: Shape::Polygon { points: corners, width: mm(0.1), fill: false },
+        shape: Shape::Polygon { points: corners, width: mm(0.1), fill: false, dash: None },
     };
     let arc = BoardGraphic {
         id: Id::new(),
@@ -299,6 +299,7 @@ fn unfilled_drawings_are_hit_on_their_line_only() {
             start: Angle::ZERO,
             sweep: 90.0,
             width: mm(0.1),
+            dash: None,
         },
     };
     let (o, a) = (ObjectId::BoardGraphic(outline.id), ObjectId::BoardGraphic(arc.id));

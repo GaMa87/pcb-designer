@@ -51,16 +51,16 @@ impl Sym {
     }
 
     pub fn rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, fill: bool) {
-        self.graphics.push(Shape::Rect { a: p(x0, y0), b: p(x1, y1), width: mm(LINE), fill });
+        self.graphics.push(Shape::Rect { a: p(x0, y0), b: p(x1, y1), width: mm(LINE), fill, dash: None });
     }
 
     pub fn poly(&mut self, pts: &[(f64, f64)], fill: bool) {
         let points = pts.iter().map(|&(x, y)| p(x, y)).collect();
-        self.graphics.push(Shape::Polygon { points, width: mm(LINE), fill });
+        self.graphics.push(Shape::Polygon { points, width: mm(LINE), fill, dash: None });
     }
 
     pub fn circle(&mut self, x: f64, y: f64, r: f64, fill: bool) {
-        self.graphics.push(Shape::Circle { center: p(x, y), radius: mm(r), width: mm(LINE), fill });
+        self.graphics.push(Shape::Circle { center: p(x, y), radius: mm(r), width: mm(LINE), fill, dash: None });
     }
 
     /// Arc around (x, y) from `start` degrees, `sweep` degrees counterclockwise.
@@ -71,6 +71,7 @@ impl Sym {
             start: Angle::deg(start),
             sweep,
             width: mm(LINE),
+            dash: None,
         });
     }
 

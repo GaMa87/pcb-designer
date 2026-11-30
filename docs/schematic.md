@@ -36,10 +36,11 @@ group parts of a circuit or point something out. They connect nothing.
 - **Polygon:** click the corners; click the first or last again to close it.
 
 In the Properties panel, set the width, whether rectangles, circles and polygons are
-**Filled**, and a line's style: **Solid** or **Dashed**, with the length of each **Dash**
-and the **Gap** between dashes in the current unit (mm, mil or in). A dash's length
-includes its round ends. A selected drawing shows the same settings in Properties, and
-its corners can be dragged.
+**Filled**, and the line style of the outline: **Solid** or **Dashed**, with the length
+of each **Dash** and the **Gap** between dashes in the current unit (mm, mil or in). A
+dash's length includes its round ends; round a closed shape the gaps stretch a little so
+that the pattern meets itself evenly. Filled shapes are solid. A selected drawing shows
+the same settings in Properties, and its corners can be dragged.
 
 ## Sheets
 

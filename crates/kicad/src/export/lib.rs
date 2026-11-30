@@ -148,10 +148,6 @@ pub fn effects(t: &Text, mirror: bool, thickness: Option<Coord>) -> X {
     e
 }
 
-fn stroke(width: Coord) -> X {
-    l("stroke").push(l("width").mm(width)).push(l("type").sym("default"))
-}
-
 /// The stroke of a line, dashed or not. KiCad has no dash lengths of its own: its dashes
 /// follow the width.
 pub fn line_stroke(width: Coord, dash: Option<Dash>, solid: &str) -> X {
@@ -188,27 +184,31 @@ fn symbol_graphic(s: &Shape) -> X {
             .push(l("pts").push(xy_up(*a)).push(xy_up(*b)))
             .push(line_stroke(*width, *dash, "default"))
             .push(fill(false)),
-        Shape::Arc { center, radius, start, sweep, width } => {
+        Shape::Arc { center, radius, start, sweep, width, dash } => {
             let [s, m, e] = arc_points(*center, *radius, *start, *sweep);
             l("arc")
                 .push(at_up("start", s))
                 .push(at_up("mid", m))
                 .push(at_up("end", e))
-                .push(stroke(*width))
+                .push(line_stroke(*width, *dash, "default"))
                 .push(fill(false))
         }
-        Shape::Circle { center, radius, width, fill: f } => {
-            l("circle").push(at_up("center", *center)).push(l("radius").mm(*radius)).push(stroke(*width)).push(fill(*f))
-        }
-        Shape::Rect { a, b, width, fill: f } => {
-            l("rectangle").push(at_up("start", *a)).push(at_up("end", *b)).push(stroke(*width)).push(fill(*f))
-        }
-        Shape::Polygon { points, width, fill: f } => {
+        Shape::Circle { center, radius, width, fill: f, .. } => l("circle")
+            .push(at_up("center", *center))
+            .push(l("radius").mm(*radius))
+            .push(line_stroke(*width, s.dash(), "default"))
+            .push(fill(*f)),
+        Shape::Rect { a, b, width, fill: f, .. } => l("rectangle")
+            .push(at_up("start", *a))
+            .push(at_up("end", *b))
+            .push(line_stroke(*width, s.dash(), "default"))
+            .push(fill(*f)),
+        Shape::Polygon { points, width, fill: f, .. } => {
             let mut pts = l("pts").extend(points.iter().map(|p| xy_up(*p)));
             if let Some(first) = points.first() {
                 pts = pts.push(xy_up(*first));
             }
-            l("polyline").push(pts).push(stroke(*width)).push(fill(*f))
+            l("polyline").push(pts).push(line_stroke(*width, s.dash(), "default")).push(fill(*f))
         }
     }
 }
@@ -419,10 +419,6 @@ fn fill_yes_no(f: bool) -> X {
     l("fill").sym(if f { "yes" } else { "no" })
 }
 
-fn fp_stroke(width: Coord) -> X {
-    l("stroke").push(l("width").mm(width)).push(l("type").sym("solid"))
-}
-
 /// A graphic in footprint (`fp_`) or board (`gr_`) form. `xy` maps a point.
 pub fn graphic(prefix: &str, s: &Shape, xy: &dyn Fn(&str, Point) -> X) -> X {
     let h = |n: &str| format!("{prefix}_{n}");
@@ -430,21 +426,27 @@ pub fn graphic(prefix: &str, s: &Shape, xy: &dyn Fn(&str, Point) -> X) -> X {
         Shape::Line { a, b, width, dash } => {
             l(&h("line")).push(xy("start", *a)).push(xy("end", *b)).push(line_stroke(*width, *dash, "solid"))
         }
-        Shape::Arc { center, radius, start, sweep, width } => {
+        Shape::Arc { center, radius, start, sweep, width, dash } => {
             let [s, m, e] = arc_points(*center, *radius, *start, *sweep);
-            l(&h("arc")).push(xy("start", s)).push(xy("mid", m)).push(xy("end", e)).push(fp_stroke(*width))
+            l(&h("arc"))
+                .push(xy("start", s))
+                .push(xy("mid", m))
+                .push(xy("end", e))
+                .push(line_stroke(*width, *dash, "solid"))
         }
-        Shape::Circle { center, radius, width, fill } => l(&h("circle"))
+        Shape::Circle { center, radius, width, fill, .. } => l(&h("circle"))
             .push(xy("center", *center))
             .push(xy("end", *center + Point::new(*radius, 0)))
-            .push(fp_stroke(*width))
+            .push(line_stroke(*width, s.dash(), "solid"))
             .push(fill_yes_no(*fill)),
-        Shape::Rect { a, b, width, fill } => {
-            l(&h("rect")).push(xy("start", *a)).push(xy("end", *b)).push(fp_stroke(*width)).push(fill_yes_no(*fill))
-        }
-        Shape::Polygon { points, width, fill } => l(&h("poly"))
+        Shape::Rect { a, b, width, fill, .. } => l(&h("rect"))
+            .push(xy("start", *a))
+            .push(xy("end", *b))
+            .push(line_stroke(*width, s.dash(), "solid"))
+            .push(fill_yes_no(*fill)),
+        Shape::Polygon { points, width, fill, .. } => l(&h("poly"))
             .push(l("pts").extend(points.iter().map(|p| xy("xy", *p))))
-            .push(fp_stroke(*width))
+            .push(line_stroke(*width, s.dash(), "solid"))
             .push(fill_yes_no(*fill)),
     }
 }

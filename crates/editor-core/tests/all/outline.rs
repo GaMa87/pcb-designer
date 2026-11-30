@@ -12,7 +12,7 @@ fn outline(ed: &mut Editor, shape: Shape) {
 }
 
 fn arc(cx: f64, cy: f64, r: f64, start: f64, sweep: f64) -> Shape {
-    Shape::Arc { center: Point::mm(cx, cy), radius: mm(r), start: Angle::deg(start), sweep, width: 100_000 }
+    Shape::Arc { center: Point::mm(cx, cy), radius: mm(r), start: Angle::deg(start), sweep, width: 100_000, dash: None }
 }
 
 #[test]
