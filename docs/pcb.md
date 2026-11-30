@@ -30,7 +30,8 @@ ones on the other side. Points snap to pad and via centres, track ends and the c
 other drawings (Alt: the grid only). Rectangles, circles and polygons can be **Filled**;
 outlines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the
 current unit (a dash's length includes its round ends, and the Gerber files have exactly
-these dashes). Both can be changed afterwards in Properties. Drawings on copper have no net.
+these dashes). Layer, fill and style can be changed afterwards in Properties, as can a
+text's layer. Drawings on copper have no net.
 
 ## Board parts
 

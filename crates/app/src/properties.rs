@@ -686,7 +686,21 @@ impl Properties {
             Object::BoardGraphic(mut g) => {
                 heading(ui, view::describe::shape_name(&g.shape), "");
                 grid(ui, |ui| {
-                    row(ui, "Layer", layer_name(cx.doc.project(), g.layer));
+                    // The board outline stays where it is (and nothing moves onto it).
+                    if g.layer == LayerId::OUTLINE {
+                        row(ui, "Layer", layer_name(cx.doc.project(), g.layer));
+                    } else {
+                        label(ui, "Layer");
+                        if crate::pcb_ui::graphic_layer_combo(
+                            ui,
+                            "graphic_layer",
+                            &mut g.layer,
+                            &cx.doc.project().board,
+                        ) {
+                            self.update(cx, Object::BoardGraphic(g.clone()), false);
+                        }
+                        ui.end_row();
+                    }
                     if self.stroke(ui, &mut g.shape) {
                         self.update(cx, Object::BoardGraphic(g.clone()), true);
                     }
@@ -831,7 +845,11 @@ impl Properties {
                         self.update(cx, Object::BoardText(t.clone()), false);
                     }
                     ui.end_row();
-                    row(ui, "Layer", layer_name(cx.doc.project(), t.layer));
+                    label(ui, "Layer");
+                    if crate::pcb_ui::graphic_layer_combo(ui, "text_layer", &mut t.layer, &cx.doc.project().board) {
+                        self.update(cx, Object::BoardText(t.clone()), false);
+                    }
+                    ui.end_row();
                     label(ui, "Size");
                     if let Some(v) = self.length(ui, t.text.size, 0.1) {
                         t.text.size = v;

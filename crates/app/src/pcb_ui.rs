@@ -112,6 +112,19 @@ fn layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, doc: &Documen
         .response
 }
 
+/// A combo box of the layers drawings and texts can go on (all but the board outline).
+/// True when `layer` changed.
+pub fn graphic_layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, board: &model::Board) -> bool {
+    let name = |id: LayerId| board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone());
+    let before = *layer;
+    fields::combo_box(ui, salt).selected_text(name(*layer)).show_ui(ui, |ui| {
+        for l in board.layers.iter().filter(|l| l.id != LayerId::OUTLINE) {
+            ui.selectable_value(layer, l.id, &l.name);
+        }
+    });
+    *layer != before
+}
+
 /// Settings of the active tool.
 pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
     let tool = pcb.tool();
@@ -233,15 +246,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
         PcbTool::Text => {
             grid(ui, "pcb_tool", |ui| {
                 label(ui, "Layer");
-                let board = &doc.project().board;
-                let name = |id: LayerId| {
-                    board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone())
-                };
-                fields::combo_box(ui, "pcb_text_layer").selected_text(name(s.text_layer)).show_ui(ui, |ui| {
-                    for l in board.layers.iter().filter(|l| l.id != LayerId::OUTLINE) {
-                        ui.selectable_value(&mut s.text_layer, l.id, &l.name);
-                    }
-                });
+                graphic_layer_combo(ui, "pcb_text_layer", &mut s.text_layer, &doc.project().board);
                 ui.end_row();
                 label(ui, "Size");
                 if let (_, Some(v)) = units::drag(ui, s.text_size, mm(0.1), mm(100.0)) {
@@ -273,15 +278,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
         PcbTool::Draw(d) => {
             grid(ui, "pcb_tool", |ui| {
                 label(ui, "Layer");
-                let board = &doc.project().board;
-                let name = |id: LayerId| {
-                    board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone())
-                };
-                fields::combo_box(ui, "pcb_line_layer").selected_text(name(s.line_layer)).show_ui(ui, |ui| {
-                    for l in board.layers.iter().filter(|l| l.id != LayerId::OUTLINE) {
-                        ui.selectable_value(&mut s.line_layer, l.id, &l.name);
-                    }
-                });
+                graphic_layer_combo(ui, "pcb_line_layer", &mut s.line_layer, &doc.project().board);
                 ui.end_row();
                 crate::sch_ui::draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill);
             });
