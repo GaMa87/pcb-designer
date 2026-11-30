@@ -330,3 +330,28 @@ fn backends_that_cannot_block_are_polled() {
         assert!(if serial { most == 1 } else { most > 1 }, "serial {serial}: {most} at once");
     }
 }
+
+#[test]
+fn unticking_a_current_probe_keeps_the_result_fresh() {
+    let mut b = Bench::new();
+    b.source("VSource", Waveform::Dc { value: 5.0 }, 0.0, &["IN", "GND"]);
+    let (_, r1) = b.place("Resistor", "10k", &["IN", "OUT"]);
+    let (_, r2) = b.place("Resistor", "10k", &["OUT", "GND"]);
+    let mut tran = Analysis::new("TRAN", AnalysisKind::Tran { stop: 1e-3, step: None, start: 0.0, max_step: None });
+    tran.probes.push(Probe::voltage("OUT", None));
+    tran.probes.push(Probe::Current { symbol: r1, pin: b.pin(r1, "1") });
+    let mut s = Session::default();
+    assert!(s.start(b.project(), &b.conn(), &tran, Arc::new(Fake { gate: open(), ..Default::default() })));
+    assert_eq!(wait(&mut s), Outcome::Done);
+    let none = sim::tune::Overrides::default();
+    assert!(!s.is_stale(b.project(), &b.conn(), &tran, &none, 1));
+    // Unticked: the run measured it, the result still holds.
+    let current = tran.probes.pop().unwrap();
+    assert!(!s.is_stale(b.project(), &b.conn(), &tran, &none, 2));
+    // Ticked again.
+    tran.probes.push(current);
+    assert!(!s.is_stale(b.project(), &b.conn(), &tran, &none, 3));
+    // A current the run didn't measure: it needs a run.
+    tran.probes.push(Probe::Current { symbol: r2, pin: b.pin(r2, "1") });
+    assert!(s.is_stale(b.project(), &b.conn(), &tran, &none, 4));
+}

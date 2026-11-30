@@ -798,8 +798,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   are kept per analysis id with the summary rows (`report::rows`, computed once), and
   dropped by `retain` when the analysis is deleted. **Stale** = the netlist the analysis
   would get now differs in text from the one it ran (so edits that don't reach the
-  netlist, like moving a symbol, don't count), rebuilt once per document revision. The
-  last `Attempt` (started or refused) keeps the netlist problems plus ngspice's errors
+  netlist, like moving a symbol, don't count), rebuilt once per document revision, with
+  the probes the run measured (`Finished::probes`) added: a current probe puts a sense
+  source into the netlist, so unticking one would otherwise make the run stale (ticking
+  one it didn't measure does). The last `Attempt` (started or refused) keeps the netlist problems plus ngspice's errors
   and warnings (without objects) and the log; Messages' Simulation tab shows it.
 - **Simulations in the project tree** (`project_panel::simulation_node`): a
   `NodeId::Simulations` node below the PCB, a `NodeId::Analysis(id)` per analysis in
@@ -1031,7 +1033,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - **Agents** (`mcp::simulation`): `simulate` is prepared in `handle` (analysis by name
   or id, else the host's shown one; signals parsed against a fresh netlist: `R1.1`,
   `I(R1.1)`, `OUT`, `V(OUT)`) and run by the host through its `Session`
-  (`start_with` + extra current probes, which `Finished::extra` keeps so the result
+  (`start_with` + extra current probes, which `Finished::probes` keeps so the result
   isn't stale for them) and `values` (`parse_values`: `R1`, a DC source's `V1`,
   `V1.amplitude`, checked against `tune::tunable`) as `Overrides`. `check` after each poll answers: done, failed, stopped (by the
   user, another analysis started), or 120 s passed (the server waits 130 s for it,

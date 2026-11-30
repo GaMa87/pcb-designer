@@ -48,8 +48,10 @@ pub struct Finished {
     pub rows: Vec<report::Row>,
     /// Counts runs of the session: a new result has a new number (for caches).
     pub run: u64,
-    /// Current probes measured in this run only, beyond the analysis' (an agent's).
-    pub extra: Vec<Probe>,
+    /// The probes the run measured: the analysis' then, plus an agent's extra ones. The
+    /// stale check adds them to the analysis', so unticking a current probe (which takes
+    /// its sense source out of the netlist) doesn't make the result stale.
+    pub probes: Vec<Probe>,
     /// The tuned values it ran with.
     pub overrides: Overrides,
     /// Stopped before the end: the points up to there.
@@ -94,7 +96,7 @@ struct Run {
     netlists: Vec<Netlist>,
     step: Option<(TuneParam, Vec<f64>)>,
     base: String,
-    extra: Vec<Probe>,
+    probes: Vec<Probe>,
     overrides: Overrides,
     outputs: Outputs,
     steps: Steps,
@@ -278,7 +280,7 @@ impl Session {
             }
             None => Steps::Threads(threads(&texts, &outputs, &backend, &cancel, &live, single, cores)),
         };
-        let (extra, overrides) = (extra.to_vec(), overrides.clone());
+        let (probes, overrides) = (analysis.probes.clone(), overrides.clone());
         let started = Instant::now();
         let base = base.text;
         let range = x_range(analysis);
@@ -289,7 +291,7 @@ impl Session {
             netlists,
             step,
             base,
-            extra,
+            probes,
             overrides,
             outputs,
             steps,
@@ -365,7 +367,7 @@ impl Session {
             base: run.base.clone(),
             duration: run.started.elapsed(),
             run: self.runs,
-            extra: run.extra.clone(),
+            probes: run.probes.clone(),
             overrides: run.overrides.clone(),
             stopped: false,
             range: run.range,
@@ -468,7 +470,7 @@ impl Session {
             duration,
             rows,
             run: self.runs,
-            extra: run.extra,
+            probes: run.probes,
             overrides: run.overrides,
             stopped,
             range: if stopped { run.range } else { None },
@@ -507,7 +509,7 @@ impl Session {
         {
             return *stale;
         }
-        let a = with_probes(analysis, &done.extra);
+        let a = with_probes(analysis, &done.probes);
         let stale = netlist::build_with(project, conn, &a, overrides).text != done.base;
         self.stale.insert(analysis.id, (revision, overrides.clone(), stale));
         stale
