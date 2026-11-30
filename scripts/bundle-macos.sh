@@ -23,11 +23,13 @@ icons=$(mktemp -d)
 if xcrun actool crates/app/macos/AppIcon.icon --compile "$icons" --app-icon AppIcon \
     --enable-on-demand-resources NO --development-region en --target-device mac \
     --platform macosx --minimum-deployment-target 11.0 \
-    --output-partial-info-plist "$icons/partial.plist" >/dev/null 2>&1 &&
+    --output-partial-info-plist "$icons/partial.plist" >"$icons/actool.log" 2>&1 &&
     [ -f "$icons/Assets.car" ]; then
     cp "$icons/Assets.car" "$icons/AppIcon.icns" "$app/Contents/Resources/"
+    echo "app icon: Liquid Glass (Assets.car), $(xcodebuild -version 2>/dev/null | head -1)"
 else
-    echo "no actool for .icon (Xcode 26+): using the flat icon"
+    echo "app icon: flat, no actool for .icon (Xcode 26+); $(xcodebuild -version 2>&1 | head -1)"
+    cat "$icons/actool.log"
     iconset="$icons/AppIcon.iconset"
     mkdir -p "$iconset"
     for s in 16 32 128 256 512; do
