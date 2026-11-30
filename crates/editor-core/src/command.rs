@@ -960,6 +960,11 @@ fn paste(tx: &mut Transaction, clip: Clip, sheet: Option<Id>, at: Point) -> Resu
                         (t.id, t.sheet) = (Id::new(), on(t.sheet));
                         (Object::SchText(t), is_top)
                     }
+                    Object::SchGraphic(mut g) => {
+                        let is_top = top(g.sheet);
+                        (g.id, g.sheet) = (Id::new(), on(g.sheet));
+                        (Object::SchGraphic(g), is_top)
+                    }
                     other => {
                         return Err(CommandError::Invalid(format!(
                             "{:?} can't be pasted into a schematic",
@@ -1088,7 +1093,8 @@ fn move_to_sheet(tx: &mut Transaction, ids: &[ObjectId], target: Id) -> Result<(
             | ObjectId::NoConnect(_)
             | ObjectId::PowerFlag(_)
             | ObjectId::Label(_)
-            | ObjectId::SchText(_) => {}
+            | ObjectId::SchText(_)
+            | ObjectId::SchGraphic(_) => {}
             other => {
                 return Err(CommandError::Invalid(format!(
                     "{:?} isn't on a sheet; only schematic objects move between sheets",
@@ -1130,6 +1136,7 @@ fn move_to_sheet(tx: &mut Transaction, ids: &[ObjectId], target: Id) -> Result<(
                 Object::PowerFlag(x) => x.sheet = target,
                 Object::Label(x) => x.sheet = target,
                 Object::SchText(x) => x.sheet = target,
+                Object::SchGraphic(x) => x.sheet = target,
                 _ => {}
             }
             Ok(())
@@ -1653,6 +1660,7 @@ fn transform_objects(tx: &mut Transaction, ids: &[ObjectId], t: Transform, edit:
                     l.rotation = t.angle(l.rotation);
                 }
                 Object::SchText(st) => st.text = st.text.transformed(&t),
+                Object::SchGraphic(g) => g.shape = g.shape.transformed(&t),
                 Object::Footprint(f) => {
                     if f.locked {
                         return Err(CommandError::Forbidden(format!("footprint {:?} is locked", f.id)));
@@ -1861,7 +1869,8 @@ fn check_references(p: &Project, o: &Object) -> Result<(), CommandError> {
         | Object::NoConnect(NoConnect { sheet, .. })
         | Object::PowerFlag(PowerFlag { sheet, .. })
         | Object::Label(NetLabel { sheet, .. })
-        | Object::SchText(SchText { sheet, .. }) => {
+        | Object::SchText(SchText { sheet, .. })
+        | Object::SchGraphic(SchGraphic { sheet, .. }) => {
             if sheet_ok(*sheet) {
                 Ok(())
             } else {

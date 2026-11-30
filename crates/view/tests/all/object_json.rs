@@ -16,6 +16,8 @@ fn every_object_kind_round_trips() {
         Object::BusEntry(BusEntry { id: Id::new(), sheet, pos: Point::mm(0.0, 2.54), dir: EntryDir::DownLeft }),
         None,
     );
+    let shape = Shape::Line { a: Point::ZERO, b: Point::mm(5.0, 0.0), width: mm(0.2), dash: Some(Dash::default()) };
+    p.put(Object::SchGraphic(SchGraphic { id: Id::new(), sheet, shape }), None);
     let text = Text::new("REV A", Point::mm(3.0, 3.0), mm(1.0));
     p.put(Object::BoardText(BoardText { id: Id::new(), layer: LayerId::TOP_SILK, text }), None);
     let mut k = Keepout::new(vec![LayerId::TOP_COPPER], vec![Point::ZERO, Point::mm(1.0, 0.0), Point::mm(0.0, 1.0)]);

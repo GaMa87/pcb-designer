@@ -106,7 +106,7 @@ fn footprints_are_sound() {
             );
         }
         for g in f.graphics.iter().filter(|g| g.layer == FootprintLayer::Silkscreen) {
-            if let Shape::Line { a, b, width } = g.shape {
+            if let Shape::Line { a, b, width, .. } = g.shape {
                 let line = [
                     a.x.min(b.x) - width / 2,
                     a.y.min(b.y) - width / 2,

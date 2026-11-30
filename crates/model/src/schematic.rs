@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::checks::ErcSettings;
-use crate::geom::{Angle, Point, Rect, Size, Text, Transform};
+use crate::geom::{Angle, Point, Rect, Shape, Size, Text, Transform};
 use crate::id::Id;
 use crate::library::{has_id, natural_cmp};
 use crate::object::ObjectId;
@@ -591,6 +591,14 @@ pub struct SchText {
     pub text: Text,
 }
 
+/// A drawing on a sheet (a line), in the frame's colour: no electrical meaning.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SchGraphic {
+    pub id: Id,
+    pub sheet: Id,
+    pub shape: Shape,
+}
+
 /// A placed symbol's own copy of a reference or value text (exactly `${REF}` or
 /// `${VALUE}`) of its library symbol, so it can be moved, turned or hidden per symbol.
 /// Its text is in symbol coordinates: it moves with the symbol. Created and removed
@@ -632,6 +640,7 @@ has_id!(
     PowerFlag,
     NetLabel,
     SchText,
+    SchGraphic,
     SymbolField
 );
 
@@ -658,6 +667,9 @@ pub struct Schematic {
     pub labels: Store<NetLabel>,
     #[serde(default)]
     pub texts: Store<SchText>,
+    /// Drawings (lines).
+    #[serde(default, skip_serializing_if = "Store::is_empty")]
+    pub graphics: Store<SchGraphic>,
     /// Reference and value texts of placed symbols.
     #[serde(default)]
     pub fields: Store<SymbolField>,
@@ -815,6 +827,7 @@ impl Schematic {
             ObjectId::PowerFlag(o) => self.power_flags.get(o).map(|o| o.sheet),
             ObjectId::Label(o) => self.labels.get(o).map(|o| o.sheet),
             ObjectId::SchText(o) => self.texts.get(o).map(|o| o.sheet),
+            ObjectId::SchGraphic(o) => self.graphics.get(o).map(|o| o.sheet),
             ObjectId::SymbolField(o) => self.fields.get(o).and_then(|f| self.symbols.get(f.symbol)).map(|s| s.sheet),
             _ => None,
         }
@@ -834,6 +847,7 @@ impl Schematic {
             .chain(self.power_flags.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::PowerFlag(o.id)))
             .chain(self.labels.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::Label(o.id)))
             .chain(self.texts.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::SchText(o.id)))
+            .chain(self.graphics.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::SchGraphic(o.id)))
             .chain(
                 self.fields
                     .iter()

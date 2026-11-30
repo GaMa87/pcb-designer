@@ -66,6 +66,7 @@ impl ViewKind {
                     | ObjectKind::PowerFlag
                     | ObjectKind::Label
                     | ObjectKind::SchText
+                    | ObjectKind::SchGraphic
                     | ObjectKind::SymbolField
             ),
             ViewKind::Board => kind.is_board(),
@@ -430,6 +431,7 @@ impl View {
                     .chain(s.power_flags.ids().map(ObjectId::PowerFlag))
                     .chain(s.labels.ids().map(ObjectId::Label))
                     .chain(s.texts.ids().map(ObjectId::SchText))
+                    .chain(s.graphics.ids().map(ObjectId::SchGraphic))
                     .chain(s.fields.ids().map(ObjectId::SymbolField))
                     .collect()
             }
@@ -717,6 +719,7 @@ impl View {
                 }
                 SchGhost::Label(lab) => draw_label(lab, l, &mut p),
                 SchGhost::Text(t) => p.text(l.text, t, pal().sch_text.with_alpha(0x90), &|s| s.to_string(), false),
+                SchGhost::Line(shape) => p.shape(l.frame, shape, pal().sch_frame, None),
                 SchGhost::Sheet { rect, name } => {
                     let sheet = Sheet {
                         id: Id::from_u128(0),
@@ -831,6 +834,11 @@ impl View {
                     for i in 0..4 {
                         out.push((layer, Instance::line(mmf(c[i]), mmf(c[(i + 1) % 4]), 0.1, color)));
                     }
+                }
+                PcbGhost::Graphic { layer: l, ref shape } => {
+                    let mut p = Painter::default();
+                    p.shape(layer, shape, board_layer_color(l).with_alpha(0xc0), None);
+                    out.extend(p.out);
                 }
                 PcbGhost::Text { layer: l, ref text } => {
                     let mut p = Painter::default();
@@ -1155,6 +1163,7 @@ impl View {
                 // Unfilled drawings (the board outline among them) by their line only;
                 // filled ones are areas.
                 ObjectId::BoardGraphic(g) => project.board.graphics.get(g).and_then(|g| stroke_dist(&g.shape, p)),
+                ObjectId::SchGraphic(g) => project.schematic.graphics.get(g).and_then(|g| stroke_dist(&g.shape, p)),
                 _ => None,
             })
             .map(|d| (d <= tol as f64).then_some((0u8, d)))
@@ -1289,6 +1298,9 @@ impl View {
             }
             (Layers::Sch(l), ObjectId::Label(i)) => {
                 project.schematic.labels.get(i).map(|lab| draw_label(lab, l, p)).is_some()
+            }
+            (Layers::Sch(l), ObjectId::SchGraphic(i)) => {
+                project.schematic.graphics.get(i).map(|g| p.shape(l.frame, &g.shape, pal().sch_frame, None)).is_some()
             }
             (Layers::Sch(l), ObjectId::SchText(i)) => project
                 .schematic
@@ -1486,7 +1498,7 @@ fn outline_segments(project: &Project, id: ObjectId) -> Option<Vec<(Point, Point
     match id {
         ObjectId::Zone(z) => b.zones.get(z).map(|z| rings(&z.outline, &z.holes)),
         ObjectId::Keepout(k) => b.keepouts.get(k).map(|k| rings(&k.outline, &k.holes)),
-        ObjectId::BoardGraphic(g) => Some(match &b.graphics.get(g)?.shape {
+        ObjectId::BoardGraphic(_) | ObjectId::SchGraphic(_) => Some(match &graphic_shape(project, id)? {
             &Shape::Line { a, b, .. } => vec![(a, b)],
             &Shape::Rect { a, b, .. } => {
                 let r = Rect::from_points(a, b);
@@ -1496,6 +1508,15 @@ fn outline_segments(project: &Project, id: ObjectId) -> Option<Vec<(Point, Point
             &Shape::Circle { center, radius, .. } => arc(center, radius, 0.0, 360.0),
             &Shape::Arc { center, radius, start, sweep, .. } => arc(center, radius, start.degrees(), sweep),
         }),
+        _ => None,
+    }
+}
+
+/// The shape of a board or schematic drawing.
+fn graphic_shape(project: &Project, id: ObjectId) -> Option<Shape> {
+    match id {
+        ObjectId::BoardGraphic(g) => project.board.graphics.get(g).map(|g| g.shape.clone()),
+        ObjectId::SchGraphic(g) => project.schematic.graphics.get(g).map(|g| g.shape.clone()),
         _ => None,
     }
 }
@@ -1511,7 +1532,7 @@ fn seg_touches_rect(a: Point, b: Point, r: Rect) -> bool {
 pub(crate) fn stroke_dist(s: &Shape, p: Point) -> Option<f64> {
     let ring = |c: &[Point]| (0..c.len()).map(|i| seg_dist(p, c[i], c[(i + 1) % c.len()])).fold(f64::MAX, f64::min);
     let (d, width) = match s {
-        Shape::Line { a, b, width } => (seg_dist(p, *a, *b), *width),
+        Shape::Line { a, b, width, .. } => (seg_dist(p, *a, *b), *width),
         Shape::Rect { a, b, width, fill: false } => {
             let r = Rect::from_points(*a, *b);
             (ring(&[r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)]), *width)

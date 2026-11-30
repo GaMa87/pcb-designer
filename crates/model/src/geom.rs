@@ -279,15 +279,12 @@ pub enum Shape {
         a: Point,
         b: Point,
         width: Coord,
+        /// Dashed (else solid).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dash: Option<Dash>,
     },
     /// Arc from `start` sweeping `sweep` degrees (positive = counterclockwise).
-    Arc {
-        center: Point,
-        radius: Coord,
-        start: Angle,
-        sweep: f64,
-        width: Coord,
-    },
+    Arc { center: Point, radius: Coord, start: Angle, sweep: f64, width: Coord },
     Circle {
         center: Point,
         radius: Coord,
@@ -312,7 +309,16 @@ pub enum Shape {
 
 impl Shape {
     pub fn line(a: Point, b: Point, width: Coord) -> Shape {
-        Shape::Line { a, b, width }
+        Shape::Line { a, b, width, dash: None }
+    }
+
+    /// The pieces drawn of a line (several when dashed, see [`Dash::pieces`]), else
+    /// `None`: the shape is drawn whole.
+    pub fn dashes(&self) -> Option<Vec<(Point, Point)>> {
+        match self {
+            Shape::Line { a, b, width, dash: Some(d) } => Some(d.pieces(*a, *b, *width)),
+            _ => None,
+        }
     }
 
     pub fn rect(a: Point, b: Point, width: Coord) -> Shape {
@@ -321,7 +327,9 @@ impl Shape {
 
     pub fn transformed(&self, t: &Transform) -> Shape {
         match self {
-            Shape::Line { a, b, width } => Shape::Line { a: t.point(*a), b: t.point(*b), width: *width },
+            Shape::Line { a, b, width, dash } => {
+                Shape::Line { a: t.point(*a), b: t.point(*b), width: *width, dash: *dash }
+            }
             Shape::Arc { center, radius, start, sweep, width } => Shape::Arc {
                 center: t.point(*center),
                 radius: *radius,
@@ -349,7 +357,7 @@ impl Shape {
     /// Bounding box including stroke width.
     pub fn bounds(&self) -> Rect {
         match self {
-            Shape::Line { a, b, width } => grow(Rect::from_points(*a, *b), width / 2),
+            Shape::Line { a, b, width, .. } => grow(Rect::from_points(*a, *b), width / 2),
             Shape::Arc { center, radius, width, .. } => Rect::around(*center, radius + width / 2),
             Shape::Circle { center, radius, width, .. } => Rect::around(*center, radius + width / 2),
             Shape::Rect { a, b, width, .. } => grow(Rect::from_points(*a, *b), width / 2),
@@ -359,6 +367,50 @@ impl Shape {
                 width / 2,
             ),
         }
+    }
+}
+
+/// The dash pattern of a dashed line: dashes `dash` long with `gap` between them, both
+/// as seen (a dash's round ends included), starting with a dash at the line's start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Dash {
+    pub dash: Coord,
+    pub gap: Coord,
+}
+
+impl Default for Dash {
+    fn default() -> Self {
+        Dash { dash: 1_000_000, gap: 500_000 }
+    }
+}
+
+impl Dash {
+    /// The most pieces a line is cut into; a finer pattern draws the line solid.
+    pub const MAX_PIECES: usize = 10_000;
+
+    /// The centre lines of the dashes from `a` to `b` stroked `width` wide (round ends):
+    /// each `width` shorter than its dash (a dot when the dash is no longer than the
+    /// width), the last one cut at `b`. The whole line when the pattern doesn't fit
+    /// (no gap, or too many pieces).
+    pub fn pieces(&self, a: Point, b: Point, width: Coord) -> Vec<(Point, Point)> {
+        let len = (b - a).length();
+        let on = (self.dash - width).max(0) as f64;
+        let period = on + (self.gap + width).max(0) as f64;
+        if self.gap <= 0 || period <= 0.0 || len < 1.0 || len / period > Self::MAX_PIECES as f64 {
+            return vec![(a, b)];
+        }
+        let at = |t: f64| {
+            let f = t / len.max(1.0);
+            Point::new(a.x + ((b.x - a.x) as f64 * f).round() as Coord, a.y + ((b.y - a.y) as f64 * f).round() as Coord)
+        };
+        let mut out = Vec::new();
+        let mut t = 0.0;
+        // No dot for a dash that would start right at the end.
+        while t < len - 0.5 {
+            out.push((at(t), at((t + on).min(len))));
+            t += period;
+        }
+        out
     }
 }
 
@@ -462,6 +514,36 @@ pub fn is_field_text(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dashes_are_cut_as_seen() {
+        // 1 mm dashes, 0.5 mm gaps, 0.2 mm wide: centre lines 0.8 mm, 0.7 mm apart.
+        let d = Dash { dash: 1_000_000, gap: 500_000 };
+        let pieces = d.pieces(Point::ZERO, Point::mm(4.0, 0.0), 200_000);
+        let xs: Vec<(Coord, Coord)> = pieces.iter().map(|(a, b)| (a.x, b.x)).collect();
+        assert_eq!(
+            xs,
+            [(0, 800_000), (1_500_000, 2_300_000), (3_000_000, 3_800_000)],
+            "each piece plus its round ends is a dash"
+        );
+        // The last one is cut at the end.
+        let pieces = d.pieces(Point::ZERO, Point::mm(0.0, 3.4), 200_000);
+        assert_eq!(pieces.last(), Some(&(Point::mm(0.0, 3.0), Point::mm(0.0, 3.4))));
+        // No longer than the width: dots.
+        let dots = Dash { dash: 100_000, gap: 400_000 }.pieces(Point::ZERO, Point::mm(1.0, 0.0), 200_000);
+        assert!(dots.iter().all(|(a, b)| a == b) && dots.len() == 2, "{dots:?}");
+        // A pattern too fine for the line draws it whole.
+        let fine = Dash { dash: 1, gap: 1 }.pieces(Point::ZERO, Point::mm(100.0, 0.0), 0);
+        assert_eq!(fine, [(Point::ZERO, Point::mm(100.0, 0.0))]);
+        // Transforms keep the dash; solid lines don't write it.
+        let line = Shape::Line { a: Point::ZERO, b: Point::mm(1.0, 0.0), width: 1, dash: Some(d) };
+        let t = Transform::new(Point::mm(1.0, 1.0), Angle::DEG90, true);
+        assert!(matches!(line.transformed(&t), Shape::Line { dash: Some(x), .. } if x == d));
+        assert!(!serde_json::to_string(&Shape::line(Point::ZERO, Point::ZERO, 1)).unwrap().contains("dash"));
+        let json = serde_json::to_string(&line).unwrap();
+        assert!(json.contains(r#""dash":{"dash":1000000,"gap":500000}"#), "{json}");
+        assert_eq!(serde_json::from_str::<Shape>(&json).unwrap(), line);
+    }
 
     #[test]
     fn inverse_transform() {

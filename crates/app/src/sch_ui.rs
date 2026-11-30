@@ -52,6 +52,7 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
         b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
         b(SchTool::Label, Icon::Label, "Name a net: local, global or hierarchical labels.", Action::SchLabel),
         b(SchTool::Text, Icon::Text, "Write a free text: a note on the sheet.", Action::SchText),
+        b(SchTool::Line, Icon::Line, "Draw lines on the sheet: solid or dashed, no connection.", Action::SchLine),
         b(SchTool::Junction, Icon::Junction, "Connect crossing wires with a junction dot.", Action::SchJunction),
         b(
             SchTool::NoConnect,
@@ -168,6 +169,14 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &Document) {
             help = Some(
                 ("Click where the text goes and type. Shift+Enter starts a new line, Enter finishes. R rotates.")
                     .to_string(),
+            );
+        }
+        SchTool::Line => {
+            grid(ui, "sch_tool", |ui| line_rows(ui, &mut s.line_width, &mut s.line));
+            help = Some(
+                "Click the points of the line. Click the last point again or press Esc to finish. Lines are drawings \
+                 in the frame's colour: they connect nothing."
+                    .into(),
             );
         }
         SchTool::Label => {
@@ -323,4 +332,15 @@ pub fn entry_dir_picker(ui: &mut egui::Ui, current: EntryDir) -> Option<EntryDir
         }
     });
     picked
+}
+
+/// Width and style rows of the Line tools (schematic and board).
+pub fn line_rows(ui: &mut egui::Ui, width: &mut model::Coord, style: &mut view::tools::LineStyle) {
+    let length = |ui: &mut egui::Ui, v| crate::units::drag(ui, v, fields::MIN_DASH, model::mm(1000.0)).1;
+    label(ui, "Width");
+    if let (_, Some(v)) = crate::units::drag(ui, *width, 0, model::mm(100.0)) {
+        *width = v;
+    }
+    ui.end_row();
+    fields::line_style_rows(ui, &mut style.dashed, &mut style.dash, &mut |ui, v| length(ui, v));
 }

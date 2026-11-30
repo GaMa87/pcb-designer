@@ -68,8 +68,9 @@ Agents use `download_kicad_libraries`, `search_kicad`, `import_kicad`,
 it too) into a new folder you name, e.g. `amp-kicad`:
 
 - `NAME.kicad_pro` with the net classes, design rules and ERC/DRC severities;
-- `NAME.kicad_sch` and a file per sub-sheet, page sizes and title block included;
-- `NAME.kicad_pcb`: footprints, tracks, vias, zones, keepouts, outline, texts, stackup;
+- `NAME.kicad_sch` and a file per sub-sheet, page sizes, title block and lines included;
+- `NAME.kicad_pcb`: footprints, tracks, vias, zones, keepouts, outline, lines, texts,
+  stackup;
 - a project library, `NAME.kicad_sym` and `NAME.pretty`, with every part and footprint
   of the Project Library, and the `sym-lib-table` and `fp-lib-table` that name it.
 
@@ -87,6 +88,8 @@ that holds other things is refused. A report window lists what changed on the wa
 - The board is moved onto KiCad's page; KiCad's drill/place origin and grid origin mark
   where our origin was (importing back moves it back).
 - Texts keep their size and place, but KiCad draws its own font, so their widths differ.
+- Dashed lines stay dashed, but KiCad sets the dash and gap lengths from the line's
+  width.
 - Simulation models and setups aren't exported yet, nor ERC/DRC exclusions.
 
 A library's context menu in the Project panel has **Export as KiCad library…**: its parts

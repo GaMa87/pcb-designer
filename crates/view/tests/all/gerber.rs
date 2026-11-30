@@ -566,3 +566,24 @@ fn assembly_presets_lay_out_the_columns() {
     let (bom, _) = files(AssemblyPreset::Generic);
     assert!(bom.starts_with("Designator,Value,Footprint,Quantity,"), "{bom}");
 }
+
+/// A dashed silkscreen line is drawn as its dashes: covered on a dash, open in a gap.
+#[test]
+fn dashed_lines_are_cut_into_dashes() {
+    use gerber::reader::parse_gerber;
+    use model::*;
+
+    let mut p = Project::new("T");
+    let dash = Some(Dash { dash: mm(1.0), gap: mm(1.0) });
+    let shape = Shape::Line { a: Point::mm(0.0, 0.0), b: Point::mm(10.0, 0.0), width: mm(0.2), dash };
+    p.board.graphics.insert(BoardGraphic { id: Id::new(), layer: LayerId::TOP_SILK, shape });
+    let copper = editor_core::copper::BoardConnectivity::default();
+    let image = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::TOP_SILK)).unwrap();
+    assert_eq!(image.objects.len(), 5, "a draw per dash");
+    for x in [0.5, 2.5, 8.5] {
+        assert!(image.covers(Point::mm(x, 0.0)), "dash at {x}");
+    }
+    for x in [1.5, 3.5, 9.5] {
+        assert!(!image.covers(Point::mm(x, 0.0)), "gap at {x}");
+    }
+}

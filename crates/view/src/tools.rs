@@ -76,6 +76,26 @@ impl Tool {
     }
 }
 
+/// The style of new lines: solid or dashed. The dash lengths stay while it's solid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct LineStyle {
+    pub dashed: bool,
+    pub dash: Dash,
+}
+
+impl LineStyle {
+    /// The dash of a new line, `None`: solid.
+    pub fn dash(&self) -> Option<Dash> {
+        self.dashed.then_some(self.dash)
+    }
+
+    /// A new line from `a` to `b` in this style.
+    pub fn line(&self, a: Point, b: Point, width: Coord) -> Shape {
+        Shape::Line { a, b, width, dash: self.dash() }
+    }
+}
+
 /// Properties of newly placed elements (editable in the tool's side panel). The style
 /// choices are remembered across sessions ([`crate::tool_memory`]); skipped fields are not.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -97,6 +117,8 @@ pub struct Settings {
     pub symbol_width: Coord,
     pub footprint_width: Coord,
     pub fill: bool,
+    /// Solid or dashed lines (the Line tool).
+    pub line: LineStyle,
     #[serde(skip)]
     pub text: String,
     pub text_size: Coord,
@@ -116,6 +138,7 @@ impl Default for Settings {
             symbol_width: 254_000,
             footprint_width: 150_000,
             fill: false,
+            line: LineStyle::default(),
             text: "${REF}".into(),
             text_size: 1_000_000,
         }
@@ -258,7 +281,7 @@ impl Placer {
                         return Ok(None);
                     }
                     self.points = vec![p];
-                    Some(add(doc, item, Ghost::Shape(Shape::line(prev, p, width)), s.layer)?)
+                    Some(add(doc, item, Ghost::Shape(s.line.line(prev, p, width)), s.layer)?)
                 } else {
                     self.points.push(p);
                     None
@@ -331,7 +354,7 @@ impl Placer {
         let fill = self.settings.fill;
         match self.tool {
             Tool::Circle => Shape::Circle { center: a, radius: (b - a).length().round() as Coord, width, fill },
-            Tool::Line => Shape::line(a, b, width),
+            Tool::Line => self.settings.line.line(a, b, width),
             _ => Shape::Rect { a, b, width, fill },
         }
     }

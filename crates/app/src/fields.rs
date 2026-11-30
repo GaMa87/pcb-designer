@@ -632,6 +632,40 @@ pub fn halign_row(ui: &mut egui::Ui, align: &mut HAlign) {
     });
 }
 
+/// The shortest dash and gap of a dashed line.
+pub const MIN_DASH: Coord = 10_000;
+
+/// A line's style rows in a [`grid`]: Style (Solid or Dashed) and, when dashed, the
+/// Dash and Gap lengths in the display unit, each edited by `length` (the panel's own
+/// length field, for its undo grouping). The lengths stay in `dash` while the line is
+/// solid. Returns true when something changed.
+pub fn line_style_rows(
+    ui: &mut egui::Ui,
+    dashed: &mut bool,
+    dash: &mut Dash,
+    length: &mut dyn FnMut(&mut egui::Ui, Coord) -> Option<Coord>,
+) -> bool {
+    let mut changed = false;
+    label(ui, "Style");
+    choices(ui, |ui| {
+        changed |= ui.selectable_value(dashed, false, "Solid").changed();
+        changed |= ui.selectable_value(dashed, true, "Dashed").changed();
+    });
+    ui.end_row();
+    if *dashed {
+        // Both as seen: a dash's round ends count to the dash, not the gap.
+        for (name, value) in [("Dash", &mut dash.dash), ("Gap", &mut dash.gap)] {
+            label(ui, name);
+            if let Some(v) = length(ui, *value) {
+                *value = v.max(MIN_DASH);
+                changed = true;
+            }
+            ui.end_row();
+        }
+    }
+    changed
+}
+
 /// Quarter-turn picker. Returns the new angle if changed.
 pub fn rotation_combo(ui: &mut egui::Ui, salt: &str, current: Angle, names: [&str; 4]) -> Option<Angle> {
     let deg = current.degrees();

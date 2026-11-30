@@ -304,6 +304,9 @@ impl Ctx<'_> {
                     .push(uuid(t.id)),
             );
         }
+        for g in s.graphics.iter().filter(|g| g.sheet == id) {
+            items.push(self.graphic(id, g));
+        }
         for child in s.children(id) {
             items.push(self.sheet_symbol(child));
         }
@@ -314,6 +317,46 @@ impl Ctx<'_> {
             x = x.push(l("sheet_instances").push(l("path").str("/").push(l("page").str("1"))));
         }
         x.yes_no("embedded_fonts", false).to_text()
+    }
+
+    /// A drawing on a sheet.
+    fn graphic(&mut self, sheet: Id, g: &SchGraphic) -> X {
+        let fill = |f: bool| l("fill").push(l("type").sym(if f { "outline" } else { "none" }));
+        let stroke = |w: Coord, dash: Option<Dash>| super::lib::line_stroke(w, dash, "default");
+        let x = match &g.shape {
+            Shape::Line { a, b, width, dash } => l("polyline")
+                .push(l("pts").push(self.pt("xy", sheet, *a)).push(self.pt("xy", sheet, *b)))
+                .push(stroke(*width, *dash))
+                .push(fill(false)),
+            Shape::Arc { center, radius, start, sweep, width } => {
+                let [s, m, e] = super::lib::arc_points(*center, *radius, *start, *sweep);
+                l("arc")
+                    .push(self.pt("start", sheet, s))
+                    .push(self.pt("mid", sheet, m))
+                    .push(self.pt("end", sheet, e))
+                    .push(stroke(*width, None))
+                    .push(fill(false))
+            }
+            Shape::Circle { center, radius, width, fill: f } => {
+                let r = self.c(*radius);
+                l("circle")
+                    .push(self.pt("center", sheet, *center))
+                    .push(l("radius").sym(r))
+                    .push(stroke(*width, None))
+                    .push(fill(*f))
+            }
+            Shape::Rect { a, b, width, fill: f } => l("rectangle")
+                .push(self.pt("start", sheet, *a))
+                .push(self.pt("end", sheet, *b))
+                .push(stroke(*width, None))
+                .push(fill(*f)),
+            Shape::Polygon { points, width, fill: f } => {
+                let closed = points.iter().chain(points.first());
+                let pts: Vec<X> = closed.map(|p| self.pt("xy", sheet, *p)).collect();
+                l("polyline").push(l("pts").extend(pts)).push(stroke(*width, None)).push(fill(*f))
+            }
+        };
+        x.push(uuid(g.id))
     }
 
     /// A placed unit of a component.

@@ -14,6 +14,7 @@ pub use crate::bend::{Bend, Corners};
 use crate::document::Document;
 use crate::hint::Hint;
 use crate::measure::{BoardSnap, Clearance, Measure};
+use crate::tools::LineStyle;
 use editor_core::clearance::{self, Gap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -29,6 +30,8 @@ pub enum PcbTool {
     Measure,
     /// Free text on a board layer: a click starts typing it in place.
     Text,
+    /// Lines on a board layer (silkscreen by default).
+    Line,
     /// Place board parts (see [`PcbPlacer::placing`]); started from the project tree.
     Place,
 }
@@ -43,6 +46,7 @@ impl PcbTool {
         PcbTool::Keepout,
         PcbTool::Cutout,
         PcbTool::Text,
+        PcbTool::Line,
         PcbTool::Measure,
     ];
 
@@ -57,6 +61,7 @@ impl PcbTool {
             PcbTool::Cutout => "Cutout",
             PcbTool::Measure => "Measure",
             PcbTool::Text => "Text",
+            PcbTool::Line => "Line",
             PcbTool::Place => "Place",
         }
     }
@@ -80,6 +85,7 @@ impl PcbTool {
             PcbTool::Text => {
                 "Click to place, then type · Shift+Enter new line · Enter done · Esc cancel · R rotate · F other side"
             }
+            PcbTool::Line => "Click points · click the last point again or Esc to finish · F other side",
             PcbTool::Place => "Click to place · R rotate · F flip side · Esc done",
         }
     }
@@ -127,6 +133,10 @@ pub struct PcbSettings {
     pub text_size: Coord,
     pub text_bold: bool,
     pub text_align: HAlign,
+    /// Layer, width and style of new lines.
+    pub line_layer: LayerId,
+    pub line_width: Coord,
+    pub line: LineStyle,
     /// Rotation of board parts and texts being placed; the side of board parts.
     #[serde(skip)]
     pub rotation: Angle,
@@ -154,6 +164,9 @@ impl Default for PcbSettings {
             text_size: 1_000_000,
             text_bold: true,
             text_align: HAlign::Left,
+            line_layer: LayerId::TOP_SILK,
+            line_width: 150_000,
+            line: LineStyle::default(),
             rotation: Angle::ZERO,
             side: Side::Top,
         }
@@ -186,6 +199,11 @@ pub enum PcbGhost {
         text: Text,
     },
     Outline(Rect),
+    /// A line being drawn.
+    Graphic {
+        layer: LayerId,
+        shape: Shape,
+    },
     /// A zone being drawn (the last point is the cursor).
     Zone {
         layer: LayerId,
@@ -224,7 +242,7 @@ pub struct PcbPlacer {
     /// Corners of the zone being drawn.
     corners: Vec<Point>,
     cursor: Option<Point>,
-    /// The cursor is on copper of the active layer.
+    /// The cursor is on copper of the active layer (Route), on a snap point (Line).
     on_copper: bool,
     shown: Vec<PcbGhost>,
     pub measure: Measure,
@@ -425,6 +443,10 @@ impl PcbPlacer {
     pub fn flip(&mut self) {
         if self.tool == PcbTool::Text {
             self.settings.text_layer = self.settings.text_layer.other_side();
+            return;
+        }
+        if self.tool == PcbTool::Line {
+            self.settings.line_layer = self.settings.line_layer.other_side();
             return;
         }
         self.settings.side = match self.settings.side {
@@ -851,14 +873,17 @@ impl PcbPlacer {
                 self.clearance.hover(clearance::feature_at(project, copper, raw, self.settings.layer, tol));
                 self.gap = self.clearance.pair().and_then(|(a, b)| clearance::gap(project, copper, a, b));
             }
-            PcbTool::Measure => {
+            PcbTool::Measure | PcbTool::Line => {
                 if self.snap.as_ref().is_none_or(|s| s.revision != doc.revision) {
                     self.snap = Some(BoardSnap::build(doc.project(), doc.revision));
                 }
                 let snap = self.snap.as_ref().expect("built above");
                 let (q, on) = snap.snap(raw, snapped, tol, self.free);
                 self.cursor = Some(q);
-                self.measure.hover(Some(q), on);
+                self.on_copper = self.tool == PcbTool::Line && on;
+                if self.tool == PcbTool::Measure {
+                    self.measure.hover(Some(q), on);
+                }
             }
             _ => self.cursor = Some(snapped),
         }
@@ -986,6 +1011,22 @@ impl PcbPlacer {
                 doc.execute(Command::Insert { objects: vec![Object::Keepout(k)] }).map_err(|e| e.to_string())?;
                 Ok(true)
             }
+            PcbTool::Line => {
+                let Some(a) = self.start else {
+                    self.start = Some(p);
+                    return Ok(false);
+                };
+                if a == p {
+                    // Clicking the last point again ends the chain.
+                    self.start = None;
+                    return Ok(true);
+                }
+                let s = &self.settings;
+                let g = BoardGraphic { id: Id::new(), layer: s.line_layer, shape: s.line.line(a, p, s.line_width) };
+                self.start = Some(p);
+                doc.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] }).map_err(|e| e.to_string())?;
+                Ok(false)
+            }
             PcbTool::Outline => {
                 let Some(a) = self.start.take() else {
                     self.start = Some(p);
@@ -1110,6 +1151,14 @@ impl PcbPlacer {
                     g.push(PcbGhost::Outline(Rect::from_points(a, p)));
                 }
                 g.push(PcbGhost::Target(p));
+            }
+            PcbTool::Line => {
+                if let Some(a) = self.start {
+                    g.push(PcbGhost::Graphic { layer: s.line_layer, shape: s.line.line(a, p, s.line_width) });
+                }
+                if self.on_copper {
+                    g.push(PcbGhost::Target(p));
+                }
             }
             PcbTool::Zone | PcbTool::Keepout | PcbTool::Cutout => {
                 if !self.corners.is_empty() {

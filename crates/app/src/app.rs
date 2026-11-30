@@ -2692,6 +2692,7 @@ impl PcbApp {
             Action::SchBusEntry => SchTool::BusEntry,
             Action::SchLabel => SchTool::Label,
             Action::SchText => SchTool::Text,
+            Action::SchLine => SchTool::Line,
             Action::SchPower => SchTool::Power,
             Action::SchJunction => SchTool::Junction,
             Action::SchNoConnect => SchTool::NoConnect,
@@ -2747,6 +2748,7 @@ impl PcbApp {
             Action::PcbKeepout => PcbTool::Keepout,
             Action::PcbCutout => PcbTool::Cutout,
             Action::PcbText => PcbTool::Text,
+            Action::PcbLine => PcbTool::Line,
             Action::MeasureClearance => {
                 if self.pcb.tool() != PcbTool::Measure {
                     self.set_pcb_tool(PcbTool::Measure);
@@ -2788,7 +2790,7 @@ impl PcbApp {
                 self.pcb.rotate();
                 return true;
             }
-            Action::Flip if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text) => {
+            Action::Flip if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Line) => {
                 self.pcb.flip();
                 return true;
             }
@@ -3183,6 +3185,7 @@ impl PcbApp {
             | Action::SchBusEntry
             | Action::SchLabel
             | Action::SchText
+            | Action::SchLine
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -3198,6 +3201,7 @@ impl PcbApp {
             | Action::PcbCutout
             | Action::MeasureClearance
             | Action::PcbText
+            | Action::PcbLine
             | Action::PcbNextLayer
             | Action::NextRouteMode
             | Action::PanelProject
@@ -3331,6 +3335,7 @@ impl PcbApp {
             | Action::SchBusEntry
             | Action::SchLabel
             | Action::SchText
+            | Action::SchLine
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -3347,6 +3352,7 @@ impl PcbApp {
             | Action::PcbCutout
             | Action::MeasureClearance
             | Action::PcbText
+            | Action::PcbLine
             | Action::PcbNextLayer
             | Action::NextRouteMode => None,
             Action::PanelProject

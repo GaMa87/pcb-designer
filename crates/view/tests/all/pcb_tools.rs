@@ -766,3 +766,38 @@ fn routing_inside_a_zone_goes_on_after_each_leg() {
     assert!(!t.click(&mut doc).unwrap(), "and on");
     assert!(t.ghosts(&doc).iter().all(|g| !matches!(g, PcbGhost::Target(_))), "no target in the zone");
 }
+
+#[test]
+fn draw_silkscreen_lines_snapping_to_pads() {
+    let mut doc = Document::new(Project::new("T"));
+    doc.execute(Command::import_parts(&builtin::builtin_library(), &[PART_RESISTOR]).unwrap()).unwrap();
+    let (_, fp) = place(&mut doc, PART_RESISTOR, 0.0, Point::mm(10.0, 10.0));
+    let p1 = pad(&doc, fp, "1");
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Line);
+    t.settings.line.dashed = true;
+    // The first point snaps to the pad's centre.
+    assert!(!click_near(&mut t, &mut doc, p1));
+    let end = Point::mm(30.0, 30.0);
+    t.hover(&mut doc, Some((end, end)), mm(0.3));
+    let ghost = PcbGhost::Graphic { layer: LayerId::TOP_SILK, shape: t.settings.line.line(p1, end, mm(0.15)) };
+    assert!(t.ghosts(&doc).contains(&ghost), "{:?}", t.ghosts(&doc));
+    assert!(!t.click(&mut doc).unwrap());
+    // F: the next one goes on the bottom.
+    t.flip();
+    let corner = Point::mm(30.0, 40.0);
+    t.hover(&mut doc, Some((corner, corner)), mm(0.3));
+    t.click(&mut doc).unwrap();
+    // Clicking the last point again ends the chain.
+    assert!(t.click(&mut doc).unwrap() && !t.in_progress());
+    let g: Vec<&BoardGraphic> = doc.project().board.graphics.iter().collect();
+    assert_eq!(g.len(), 2);
+    assert_eq!(g[0].shape, ghost_shape(&ghost));
+    assert_eq!((g[0].layer, g[1].layer), (LayerId::TOP_SILK, LayerId::BOTTOM_SILK));
+    assert!(t.escape(), "Esc with no line going leaves the tool");
+}
+
+fn ghost_shape(g: &PcbGhost) -> Shape {
+    let PcbGhost::Graphic { shape, .. } = g else { panic!() };
+    shape.clone()
+}

@@ -10,7 +10,7 @@ use crate::id::Id;
 use crate::library::{Footprint, Part, Symbol};
 use crate::project::Project;
 use crate::schematic::{
-    BusEntry, BusWire, Component, Junction, NetLabel, NoConnect, PowerFlag, SchText, Sheet, SymbolField,
+    BusEntry, BusWire, Component, Junction, NetLabel, NoConnect, PowerFlag, SchGraphic, SchText, Sheet, SymbolField,
     SymbolInstance, Wire,
 };
 
@@ -130,6 +130,7 @@ objects! {
     PowerFlag(PowerFlag) => schematic.power_flags;
     Label(NetLabel) => schematic.labels;
     SchText(SchText) => schematic.texts;
+    SchGraphic(SchGraphic) => schematic.graphics;
     SymbolField(SymbolField) => schematic.fields;
     Footprint(FootprintInstance) => board.footprints;
     FootprintField(FootprintField) => board.fields;
@@ -160,6 +161,7 @@ impl ObjectKind {
                 | ObjectKind::PowerFlag
                 | ObjectKind::Label
                 | ObjectKind::SchText
+                | ObjectKind::SchGraphic
                 | ObjectKind::SymbolField
         )
     }

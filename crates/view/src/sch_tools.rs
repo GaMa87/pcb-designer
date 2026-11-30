@@ -8,7 +8,7 @@ use model::*;
 
 use crate::bend::{self, Bend, Corners, Posture};
 use crate::document::Document;
-use crate::tools::increment_name;
+use crate::tools::{LineStyle, increment_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SchTool {
@@ -25,6 +25,8 @@ pub enum SchTool {
     PowerFlag,
     /// Free text: a click starts typing it in place.
     Text,
+    /// Lines on the sheet (drawings without electrical meaning).
+    Line,
     /// Place parts (see [`SchPlacer::placing`]).
     Place,
     /// Place the symbol of a new sheet (see [`SchPlacer::place_sheet`]).
@@ -47,6 +49,7 @@ impl SchTool {
         SchTool::NoConnect,
         SchTool::PowerFlag,
         SchTool::Text,
+        SchTool::Line,
     ];
 
     pub fn label(self) -> &'static str {
@@ -61,6 +64,7 @@ impl SchTool {
             SchTool::NoConnect => "No connect",
             SchTool::PowerFlag => "Power flag",
             SchTool::Text => "Text",
+            SchTool::Line => "Line",
             SchTool::Place => "Place",
             SchTool::Sheet => "Sheet",
             SchTool::Probe => "Probe",
@@ -83,6 +87,7 @@ impl SchTool {
             SchTool::NoConnect => "Click a pin end to mark it unconnected on purpose · Esc done",
             SchTool::PowerFlag => "Click a wire or pin to mark its net as powered from elsewhere · R rotate · Esc done",
             SchTool::Text => "Click to place, then type · Shift+Enter new line · Enter done · Esc cancel · R rotate",
+            SchTool::Line => "Click points · click the last point again or Esc to finish",
             SchTool::Place => "Click to place · R rotate · X mirror · Esc done",
             SchTool::Sheet => "Click to place the sheet's top left corner · Esc cancels",
             SchTool::Probe => {
@@ -134,6 +139,9 @@ pub struct SchSettings {
     /// Cap height and alignment of new texts.
     pub text_size: Coord,
     pub text_align: HAlign,
+    /// Width and style of new lines.
+    pub line_width: Coord,
+    pub line: LineStyle,
 }
 
 impl Default for SchSettings {
@@ -151,6 +159,8 @@ impl Default for SchSettings {
             entry: EntryDir::UpRight,
             text_size: 1_270_000,
             text_align: HAlign::Left,
+            line_width: 200_000,
+            line: LineStyle::default(),
         }
     }
 }
@@ -184,6 +194,8 @@ pub enum SchGhost {
     },
     /// Where a new text goes.
     Text(Text),
+    /// A line being drawn.
+    Line(Shape),
 }
 
 /// A name the editor asks for after drawing (see [`SchPlacer::take_prompt`]). Answering
@@ -673,6 +685,21 @@ impl SchPlacer {
                 placed.finished = ends;
                 Command::AddBus { sheet: Some(sheet), points }
             }
+            SchTool::Line => {
+                let Some(start) = self.start else {
+                    self.start = Some(p);
+                    return Ok(placed);
+                };
+                if start == p {
+                    // Clicking the last point again ends the chain.
+                    self.end_chain();
+                    placed.finished = true;
+                    return Ok(placed);
+                }
+                self.start = Some(p);
+                let shape = s.line.line(start, p, s.line_width);
+                Command::Insert { objects: vec![Object::SchGraphic(SchGraphic { id: Id::new(), sheet, shape })] }
+            }
             SchTool::BusEntry => Command::AddBusEntry { sheet: Some(sheet), pos: p, dir: s.entry },
             SchTool::Label => Command::AddLabel {
                 sheet: Some(sheet),
@@ -863,6 +890,7 @@ impl SchPlacer {
                 })]
             }
             SchTool::Junction => vec![SchGhost::Junction(p)],
+            SchTool::Line => self.start.map(|a| SchGhost::Line(s.line.line(a, p, s.line_width))).into_iter().collect(),
             SchTool::Text => vec![SchGhost::Text(Text { text: "Text".into(), ..self.new_text(p) })],
             SchTool::NoConnect => vec![SchGhost::NoConnect(p)],
             SchTool::PowerFlag => vec![SchGhost::PowerFlag(p, self.settings.rotation)],

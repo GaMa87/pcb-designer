@@ -152,7 +152,7 @@ fn main() {
     let mut fp = doc.project().library.footprint_of(cap.id, cap.variants[0].id).unwrap().clone();
     let users = doc.project().schematic.components.iter().filter(|c| c.part == cap.id).count();
     let pad = fp.pads.ids().next().unwrap();
-    sym.graphics.push(Shape::Line { a: Point::ZERO, b: Point::mm(1.0, 0.0), width: mm(0.2) });
+    sym.graphics.push(Shape::line(Point::ZERO, Point::mm(1.0, 0.0), mm(0.2)));
     let step = |doc: &mut Document, o: Object| {
         let t = Instant::now();
         doc.execute_grouped(editor_core::Command::Update { objects: vec![o] }, Some(77)).unwrap();

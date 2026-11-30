@@ -267,6 +267,7 @@ fn rings_mut(o: &mut Object) -> Option<Vec<&mut Vec<Point>>> {
 pub fn handles(o: &Object) -> Vec<Handle> {
     match o {
         Object::BoardGraphic(g) => shape_handles(&g.shape),
+        Object::SchGraphic(g) => shape_handles(&g.shape),
         _ => rings(o).map(|r| ring_handles(&r)).unwrap_or_default(),
     }
 }
@@ -289,6 +290,7 @@ pub fn hit(handles: &[Handle], p: Point, tol: Coord) -> Option<Handle> {
 pub fn neighbours(o: &Object, grip: Grip) -> Vec<Point> {
     match o {
         Object::BoardGraphic(g) => shape_neighbours(&g.shape, grip),
+        Object::SchGraphic(g) => shape_neighbours(&g.shape, grip),
         _ => rings(o).map(|r| ring_neighbours(&r, grip)).unwrap_or_default(),
     }
 }
@@ -299,6 +301,7 @@ pub fn moved(o: &Object, grip: Grip, to: Point) -> Option<Object> {
     let mut o = o.clone();
     match &mut o {
         Object::BoardGraphic(g) => g.shape = shape_moved(&g.shape, grip, to)?,
+        Object::SchGraphic(g) => g.shape = shape_moved(&g.shape, grip, to)?,
         _ => ring_moved(rings_mut(&mut o)?, grip, to)?,
     }
     Some(o)
@@ -318,6 +321,7 @@ pub fn without_corner(o: &Object, grip: Grip) -> Result<Object, String> {
     let mut o = o.clone();
     match &mut o {
         Object::BoardGraphic(g) => g.shape = shape_without_corner(&g.shape, grip)?,
+        Object::SchGraphic(g) => g.shape = shape_without_corner(&g.shape, grip)?,
         _ => ring_without(rings_mut(&mut o).ok_or("no corners")?, grip)?,
     }
     Ok(o)

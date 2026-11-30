@@ -387,3 +387,30 @@ fn kicad_projects_survive_import_and_export() {
     }
     assert!(failures.is_empty(), "{} problems:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// Sheet drawings become KiCad graphic polylines (y down), dashed lines KiCad's dashes
+/// (which follow the width: our lengths don't go along).
+#[test]
+fn drawings_export_with_their_dashes() {
+    let mut p = view::demo::Example::Led.project();
+    let root = p.schematic.root_sheet().unwrap();
+    let dash = Some(Dash::default());
+    let line = |a, b| Shape::Line { a, b, width: mm(0.2), dash };
+    let sch = SchGraphic { id: Id::new(), sheet: root, shape: line(Point::mm(10.0, 10.0), Point::mm(30.0, 10.0)) };
+    p.schematic.graphics.insert(sch.clone());
+    let board = BoardGraphic { id: Id::new(), layer: LayerId::TOP_SILK, shape: line(Point::ZERO, Point::mm(5.0, 0.0)) };
+    p.board.graphics.insert(board.clone());
+    let e = kicad::export::render_project(&p, "led");
+    let file = |ext: &str| &e.files.iter().find(|(f, _)| f.to_string_lossy() == format!("led.{ext}")).unwrap().1;
+    let flat = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").replace(" )", ")");
+    let sch_text = flat(file("kicad_sch"));
+    let at = sch_text.find("(polyline (pts (xy 10 ").expect("the line's polyline");
+    let polyline = &sch_text[at..at + sch_text[at..].find("(uuid").unwrap() + 45];
+    assert!(polyline.contains("(xy 30 ") && polyline.contains("(stroke (width 0.2) (type dash))"), "{polyline}");
+    assert!(polyline.contains(&sch.id.to_string()), "{polyline}");
+    let pcb_text = flat(file("kicad_pcb"));
+    // Moved onto KiCad's page, but dashed on the silkscreen.
+    let at = pcb_text.find("(gr_line").expect("the board's line");
+    let gr_line = &pcb_text[at..at + pcb_text[at..].find("(uuid").unwrap()];
+    assert!(gr_line.ends_with(r#"(stroke (width 0.2) (type dash)) (layer "F.SilkS") "#), "{gr_line}");
+}

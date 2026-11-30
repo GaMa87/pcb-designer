@@ -146,3 +146,32 @@ fn sheets_are_re_parented_and_renamed_on_a_clash() {
     assert_eq!(sheet_named(&ed, "/a/b"), a_inner);
     assert!(ed.project().schematic.sheet_issues().is_empty());
 }
+
+#[test]
+fn sheet_drawings_copy_mirror_and_move_between_sheets() {
+    let mut ed = editor();
+    let root = ed.project().schematic.root_sheet().unwrap();
+    let dash = Some(Dash::default());
+    let shape = Shape::Line { a: Point::mm(10.0, 10.0), b: Point::mm(20.0, 10.0), width: mm(0.2), dash };
+    let g = SchGraphic { id: Id::new(), sheet: root, shape };
+    ed.execute(Command::Insert { objects: vec![Object::SchGraphic(g.clone())] }).unwrap();
+    let id = ObjectId::SchGraphic(g.id);
+
+    ed.execute(Command::Duplicate { ids: vec![id], delta: Point::mm(0.0, 5.0) }).unwrap();
+    let copy = ed.project().schematic.graphics.iter().find(|x| x.id != g.id).unwrap().clone();
+    let moved = Shape::Line { a: Point::mm(10.0, 15.0), b: Point::mm(20.0, 15.0), width: mm(0.2), dash };
+    assert_eq!((copy.sheet, &copy.shape), (root, &moved));
+
+    ed.execute(Command::Mirror { ids: vec![id], axis_x: mm(15.0), keep_connected: false }).unwrap();
+    let Shape::Line { a, b, .. } = ed.project().schematic.graphics.get(g.id).unwrap().shape else { panic!() };
+    assert_eq!((a, b), (Point::mm(20.0, 10.0), Point::mm(10.0, 10.0)));
+
+    let other = add_sheet(&mut ed, None, "other");
+    ed.execute(Command::MoveToSheet { ids: vec![id], sheet: other }).unwrap();
+    assert_eq!(ed.project().schematic.sheet_of(id), Some(other));
+    assert_eq!(ed.project().schematic.objects_on(other), vec![id]);
+    assert!(ed.project().validate().is_empty(), "{:?}", ed.project().validate());
+    // A drawing on a missing sheet is refused.
+    let lost = SchGraphic { id: Id::new(), sheet: Id::new(), ..g };
+    assert!(ed.execute(Command::Insert { objects: vec![Object::SchGraphic(lost)] }).is_err());
+}

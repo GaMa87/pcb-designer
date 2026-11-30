@@ -17,10 +17,18 @@ fits the schematic is flagged, never deleted.
 | Zone | Z |
 | Keepout | K |
 | Text | ⇧T |
+| Line | D |
 | Measure, clearance | M, E |
 
 R rotates, F flips a footprint to the other side; L switches the routing layer. All keys
 can be changed in **Settings → Keymap**.
+
+The Line tool draws lines on the Top Silkscreen, or on the layer chosen in the Properties
+panel: click the points, then click the last one again or press Esc to finish. F puts the
+next lines on the other side. Points snap to pad and via centres, track ends and the
+corners of other drawings (Alt: the grid only). Lines are **Solid** or **Dashed**, with
+the **Dash** and **Gap** lengths in the current unit; a dash's length includes its round
+ends, and the Gerber files have exactly these dashes. Lines on copper have no net.
 
 ## Board parts
 

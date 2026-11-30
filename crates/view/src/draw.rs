@@ -56,7 +56,14 @@ impl Painter {
 
     pub fn shape(&mut self, layer: LayerId, shape: &Shape, color: Color, fill_layer: Option<(LayerId, Color)>) {
         match shape {
-            Shape::Line { a, b, width } => self.push(layer, Instance::line(mmf(*a), mmf(*b), len(*width), color)),
+            Shape::Line { a, b, width, dash } => match dash {
+                Some(d) => {
+                    for (a, b) in d.pieces(*a, *b, *width) {
+                        self.push(layer, Instance::line(mmf(a), mmf(b), len(*width), color));
+                    }
+                }
+                None => self.push(layer, Instance::line(mmf(*a), mmf(*b), len(*width), color)),
+            },
             Shape::Arc { center, radius, start, sweep, width } => self.push(
                 layer,
                 Instance::arc(

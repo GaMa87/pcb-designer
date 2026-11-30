@@ -54,6 +54,12 @@ pub fn toolbar(
     let measure = [
         b(PcbTool::Text, Icon::Text, "Write a text on a silkscreen, copper or other layer.", Action::PcbText),
         b(
+            PcbTool::Line,
+            Icon::Line,
+            "Draw lines on the silkscreen or another layer: solid or dashed.",
+            Action::PcbLine,
+        ),
+        b(
             PcbTool::Measure,
             Icon::Measure,
             "Measure distances between two points, or clearances between copper, holes and the board edge (E).",
@@ -265,6 +271,28 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
         }
         PcbTool::Outline => {
             help = Some("Click two corners. The outline is a graphic on the Board Outline layer.".into())
+        }
+        PcbTool::Line => {
+            grid(ui, "pcb_tool", |ui| {
+                label(ui, "Layer");
+                let board = &doc.project().board;
+                let name = |id: LayerId| {
+                    board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone())
+                };
+                fields::combo_box(ui, "pcb_line_layer").selected_text(name(s.line_layer)).show_ui(ui, |ui| {
+                    for l in board.layers.iter().filter(|l| l.id != LayerId::OUTLINE) {
+                        ui.selectable_value(&mut s.line_layer, l.id, &l.name);
+                    }
+                });
+                ui.end_row();
+                crate::sch_ui::line_rows(ui, &mut s.line_width, &mut s.line);
+            });
+            help = Some(
+                ("Click the points of the line. Click the last point again or press Esc to finish. F moves \
+                 it to the other side. Lines snap to pads, vias, track ends and other drawings (Alt: free). \
+                 Lines on copper have no net.")
+                    .to_string(),
+            );
         }
         PcbTool::Place => {
             let Some(part) = pcb.placing.and_then(|p| doc.project().library.parts.get(p)) else { return };

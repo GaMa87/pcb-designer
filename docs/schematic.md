@@ -16,10 +16,20 @@ sync runs one way, schematic → board (see [PCB](pcb.md)).
 | Junction | J |
 | No-connect flag | Q |
 | Text | T |
+| Line | D |
 | Probe ([Simulation](simulation.md)) | O |
 
 R rotates and X mirrors what's selected or being placed; Esc cancels. All keys can be
 changed in **Settings → Keymap**.
+
+### Lines
+
+The Line tool draws lines on the sheet in the frame's colour, to group parts of a circuit
+or point something out. They connect nothing. Click the points one after the other; click
+the last one again or press Esc to finish. In the Properties panel, set the line's width
+and style: **Solid** or **Dashed**, with the length of each **Dash** and the **Gap**
+between dashes in the current unit (mm, mil or in). A dash's length includes its round
+ends. A selected line shows the same settings in Properties, and its ends can be dragged.
 
 ## Sheets
 

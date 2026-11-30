@@ -239,6 +239,7 @@ fn is_schematic_copyable(kind: ObjectKind) -> bool {
             | ObjectKind::PowerFlag
             | ObjectKind::Label
             | ObjectKind::SchText
+            | ObjectKind::SchGraphic
             | ObjectKind::Sheet
     )
 }

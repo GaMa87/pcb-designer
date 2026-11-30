@@ -1256,6 +1256,10 @@ impl ItemEditor<'_> {
                     *w = v;
                 }
                 ui.end_row();
+                if tool == Tool::Line {
+                    let l = &mut s.line;
+                    fields::line_style_rows(ui, &mut l.dashed, &mut l.dash, &mut |ui, v| f.length(ui, v, 0.0));
+                }
                 if !matches!(tool, Tool::Line | Tool::Arc) {
                     label(ui, "Filled");
                     ui.checkbox(&mut s.fill, "");
@@ -1583,6 +1587,14 @@ fn shape_fields(ui: &mut egui::Ui, f: &mut Fields, s: &mut Shape) -> Option<bool
             changed = Some(false);
         }
         ui.end_row();
+    }
+    // Lines have no fill: this comes right after their width.
+    if let Shape::Line { dash, .. } = s {
+        let (mut dashed, mut d) = (dash.is_some(), dash.unwrap_or_default());
+        if fields::line_style_rows(ui, &mut dashed, &mut d, &mut |ui, v| f.length(ui, v, 0.0)) {
+            *dash = dashed.then_some(d);
+            changed = Some(true);
+        }
     }
     changed
 }

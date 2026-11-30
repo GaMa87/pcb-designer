@@ -49,6 +49,7 @@ pub enum Action {
     SchBusEntry,
     SchLabel,
     SchText,
+    SchLine,
     SchPower,
     SchJunction,
     SchNoConnect,
@@ -69,6 +70,7 @@ pub enum Action {
     CreateArray,
     MeasureClearance,
     PcbText,
+    PcbLine,
     PcbNextLayer,
     /// Cycle the Route tool's mode (highlight collisions, shove, walk around).
     NextRouteMode,
@@ -137,6 +139,7 @@ impl Action {
         Action::SchBusEntry,
         Action::SchLabel,
         Action::SchText,
+        Action::SchLine,
         Action::SchPower,
         Action::SchJunction,
         Action::SchNoConnect,
@@ -157,6 +160,7 @@ impl Action {
         Action::CreateArray,
         Action::MeasureClearance,
         Action::PcbText,
+        Action::PcbLine,
         Action::PcbNextLayer,
         Action::NextRouteMode,
         Action::PcbFindPart,
@@ -216,6 +220,7 @@ impl Action {
             Action::SchBusEntry => "Bus entry tool (schematic)",
             Action::SchLabel => "Label tool (schematic)",
             Action::SchText => "Text tool (schematic)",
+            Action::SchLine => "Line tool (schematic)",
             Action::SchPower => "Power port tool (schematic)",
             Action::SchJunction => "Junction tool (schematic)",
             Action::SchNoConnect => "No-connect flag tool (schematic)",
@@ -236,6 +241,7 @@ impl Action {
             Action::CreateArray => "Create array…",
             Action::MeasureClearance => "Measure clearances or points (PCB)",
             Action::PcbText => "Text tool (PCB)",
+            Action::PcbLine => "Line tool (PCB)",
             Action::PcbNextLayer => {
                 "Next copper layer; adds a via while routing, Shift even where it breaks a rule (PCB)"
             }
@@ -277,6 +283,7 @@ impl Action {
             | Action::SchBusEntry
             | Action::SchLabel
             | Action::SchText
+            | Action::SchLine
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -292,6 +299,7 @@ impl Action {
             | Action::PcbCutout
             | Action::MeasureClearance
             | Action::PcbText
+            | Action::PcbLine
             | Action::PcbNextLayer
             | Action::NextRouteMode
             | Action::PcbFindPart
@@ -493,6 +501,7 @@ impl Default for Keymap {
             (Action::SchBusEntry, vec![S::key(Key::E)]),
             (Action::SchLabel, vec![S::key(Key::L)]),
             (Action::SchText, vec![S::key(Key::T)]),
+            (Action::SchLine, vec![S::key(Key::D)]),
             (Action::SchPower, vec![S::cmd(Key::P)]),
             (Action::SchFindPart, vec![S::key(Key::P)]),
             (Action::SchJunction, vec![S::key(Key::J)]),
@@ -508,6 +517,7 @@ impl Default for Keymap {
             (Action::PcbKeepout, vec![S::key(Key::K)]),
             (Action::MeasureClearance, vec![S::key(Key::E)]),
             (Action::PcbText, vec![S::shift(Key::T)]),
+            (Action::PcbLine, vec![S::key(Key::D)]),
             (Action::PcbNextLayer, vec![S::key(Key::L), S::shift(Key::L)]),
             (Action::NextRouteMode, vec![S::shift(Key::R)]),
             (Action::PcbFindPart, vec![S::key(Key::P)]),

@@ -379,3 +379,44 @@ fn connecting_tools_snap_to_off_grid_pins_and_wires() {
     t.set_tool(SchTool::Text);
     assert_eq!(t.snap(&doc, near2, grid(near2), tol), grid(near2));
 }
+
+#[test]
+fn draw_dashed_lines_on_the_frame_layer() {
+    let mut doc = Document::new(Project::new("T"));
+    let sheet = doc.project().schematic.root_sheet().unwrap();
+    let mut t = SchPlacer::default();
+    t.set_tool(SchTool::Line);
+    t.settings.line.dashed = true;
+    let (a, b, c) = (Point::mm(10.0, 10.0), Point::mm(30.0, 10.0), Point::mm(30.0, 20.0));
+    t.click(&mut doc, a).unwrap();
+    t.hover(&mut doc, Some(b));
+    assert!(matches!(&t.ghosts()[..], [SchGhost::Line(Shape::Line { dash: Some(_), .. })]));
+    t.click(&mut doc, b).unwrap();
+    t.click(&mut doc, c).unwrap();
+    // Clicking the last point again ends the chain.
+    assert!(t.click(&mut doc, c).unwrap().finished && !t.in_progress());
+    let lines: Vec<&SchGraphic> = doc.project().schematic.graphics.iter().collect();
+    assert_eq!(lines.len(), 2);
+    let dash = Some(t.settings.line.dash);
+    assert_eq!(lines[0].shape, Shape::Line { a, b, width: t.settings.line_width, dash });
+    assert_eq!(lines[1].sheet, sheet);
+    // They connect nothing: no net appears.
+    assert!(doc.current_connectivity().netlist().next().is_none());
+    // Solid again.
+    t.settings.line.dashed = false;
+    t.click(&mut doc, a).unwrap();
+    t.click(&mut doc, c).unwrap();
+    assert!(!t.escape(), "Esc ends the line, the tool stays");
+    assert!(!t.in_progress() && t.tool() == SchTool::Line);
+    let last = doc.project().schematic.graphics.iter().last().unwrap();
+    assert!(matches!(last.shape, Shape::Line { dash: None, .. }));
+    // Selectable on the sheet's view, by their line.
+    let id = ObjectId::SchGraphic(lines_id(&doc, 0));
+    let view = doc.view(view::ViewId::Sheet(sheet));
+    assert_eq!(view.hit(doc.project(), Point::mm(20.0, 10.05), mm(0.2)), Some(id));
+    assert!(view.hit(doc.project(), Point::mm(20.0, 12.0), mm(0.2)).is_none());
+}
+
+fn lines_id(doc: &Document, i: usize) -> Id {
+    doc.project().schematic.graphics.iter().nth(i).unwrap().id
+}

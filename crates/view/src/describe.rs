@@ -30,6 +30,9 @@ pub fn name(doc: &Document, id: ObjectId) -> String {
         ObjectId::SchText(t) => {
             vec!["Text".into(), p.schematic.texts.get(t).map_or(String::new(), |t| excerpt(&t.text.text))]
         }
+        ObjectId::SchGraphic(g) => {
+            vec![p.schematic.graphics.get(g).map_or("Graphic", |g| shape_name(&g.shape)).into()]
+        }
         ObjectId::SymbolField(f) => match p.schematic.fields.get(f) {
             Some(f) => {
                 let c = p.schematic.symbols.get(f.symbol).map(|s| s.component);

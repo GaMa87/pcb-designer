@@ -152,6 +152,12 @@ fn stroke(width: Coord) -> X {
     l("stroke").push(l("width").mm(width)).push(l("type").sym("default"))
 }
 
+/// The stroke of a line, dashed or not. KiCad has no dash lengths of its own: its dashes
+/// follow the width.
+pub fn line_stroke(width: Coord, dash: Option<Dash>, solid: &str) -> X {
+    l("stroke").push(l("width").mm(width)).push(l("type").sym(if dash.is_some() { "dash" } else { solid }))
+}
+
 /// Start, mid and end of an arc.
 pub fn arc_points(center: Point, radius: Coord, start: Angle, sweep: f64) -> [Point; 3] {
     let at = |deg: f64| {
@@ -178,9 +184,10 @@ fn at_up(head: &str, p: Point) -> X {
 fn symbol_graphic(s: &Shape) -> X {
     let fill = |f: bool| l("fill").push(l("type").sym(if f { "background" } else { "none" }));
     match s {
-        Shape::Line { a, b, width } => {
-            l("polyline").push(l("pts").push(xy_up(*a)).push(xy_up(*b))).push(stroke(*width)).push(fill(false))
-        }
+        Shape::Line { a, b, width, dash } => l("polyline")
+            .push(l("pts").push(xy_up(*a)).push(xy_up(*b)))
+            .push(line_stroke(*width, *dash, "default"))
+            .push(fill(false)),
         Shape::Arc { center, radius, start, sweep, width } => {
             let [s, m, e] = arc_points(*center, *radius, *start, *sweep);
             l("arc")
@@ -420,7 +427,9 @@ fn fp_stroke(width: Coord) -> X {
 pub fn graphic(prefix: &str, s: &Shape, xy: &dyn Fn(&str, Point) -> X) -> X {
     let h = |n: &str| format!("{prefix}_{n}");
     match s {
-        Shape::Line { a, b, width } => l(&h("line")).push(xy("start", *a)).push(xy("end", *b)).push(fp_stroke(*width)),
+        Shape::Line { a, b, width, dash } => {
+            l(&h("line")).push(xy("start", *a)).push(xy("end", *b)).push(line_stroke(*width, *dash, "solid"))
+        }
         Shape::Arc { center, radius, start, sweep, width } => {
             let [s, m, e] = arc_points(*center, *radius, *start, *sweep);
             l(&h("arc")).push(xy("start", s)).push(xy("mid", m)).push(xy("end", e)).push(fp_stroke(*width))

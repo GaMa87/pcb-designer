@@ -68,6 +68,14 @@ things to do **later**.
   the root sheet so that `update` and undo cover it; `Schematic::title_block()` reads
   it, `SetTitleBlock` writes it. `page_order` numbers pages: root first, then depth
   first with sub-sheets in `natural_cmp` name order (the Project panel's order).
+- Drawings: `Shape` (line, arc, circle, rect, polygon) in symbols, footprints, on the
+  board (`BoardGraphic`, a layer) and on sheets (`SchGraphic`, a sheet; drawn on the
+  Frame layer in the frame's colour, never connected). `Shape::Line` has an optional
+  `dash: Dash {dash, gap}`; both lengths are as seen, a dash's round ends included, so
+  `Dash::pieces` cuts centre lines `width` shorter than the dash (dots when the dash is
+  no longer than the width) and `width` longer gaps, the last cut at the end, solid when
+  the pattern is too fine (`MAX_PIECES`). The renderer, Gerber and anything else that
+  draws a line uses `pieces`; hit testing and handles use the whole line.
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
   component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
   technical layers from 100.
@@ -538,6 +546,8 @@ things to do **later**.
   it) and `export.json` (`Manifest`: files and assembly files with kinds and labels,
   and `design_hash` of board + schematic + library, for "outdated"). `Document::export_gerber`
   refills, runs DRC (violations are warnings) and needs a saved project and an outline.
+  Dashed lines are written as their dashes (`Dash::pieces`, a draw each; a dot is a
+  zero-length draw).
   Used by the menu (⇧⌘E), MCP `export_gerber` and `pcb-designer export-gerber DIR`.
 - Pads are flashes; rectangles and ovals at quarter turns use R/O with swapped sides,
   everything else the `RoundRect` macro with the corner centres pre-rotated (readers
@@ -1188,7 +1198,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   auto-increment; arc: centre, start, then the end follows the pointer with `sweep`
   accumulated from angle deltas so it can pass 180°, `/` (`flip_arc`) takes the other way
   round; polygon: closes on a click on its first or last corner, ≥ 3 corners; the drawing
-  tools snap to `Content::snap_points`, Alt grid only), `sch_tools` (wire, bus, bus entry, label, power, junction, no connect, place;
+  tools snap to `Content::snap_points`, Alt grid only; the Line tool's `LineStyle` is
+  shared with the schematic and board Line tools), `sch_tools` (wire, bus, bus entry, label, power, junction, no connect, line, place;
+  Line clicks a chain of `SchGraphic` lines with `Command::Insert`, snapping to the grid;
   `bend` for corners; `SchPlacer::sheet` is the sheet they work on, `set_sheet` ends a
   wire begun elsewhere; the Sheet tool places a new sheet's symbol with one
   `AddSheet`; the connecting tools snap like routing does, `SchPlacer::snap` →
@@ -1197,7 +1209,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   the pointer, else the grid; the bus tools take buses instead of wires; candidates
   from the sheet view's R-tree; Alt grid only, decided by the app), `pcb_tools` (route with copper snapping and the checks above: a clash
   turns the ghost to the flagged colour with a marker and refuses the click unless
-  `allow_violations`; L changes layer + via (through, or the two layers with
+  `allow_violations`; Line clicks a chain of `BoardGraphic` lines on `line_layer` (top
+  silk; F other side), snapping like Measure (`BoardSnap`); L changes layer + via (through, or the two layers with
   `via_pair`); via (span `via_span`), outline, zone, text (layer, F → `LayerId::
   other_side`), measure). The Text tools hide their ghost while an edit is open. Bus naming prompts: `SchPlacer::take_prompt`
   returns a `SchPrompt` for unnamed buses and entry signals.
@@ -1482,6 +1495,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `NAME.pretty` are removed first). `sx.rs` is the writer (exact mm from nm). Entry
   points: File → Export KiCad project… (a save dialog names the folder), a library's
   "Export as KiCad library…", `pcb-designer export-kicad`, MCP `export_kicad_project`.
+  - Dashed lines (board, footprints, symbols, sheet drawings) are `(type dash)`: KiCad
+    has no dash lengths of its own (it derives them from the width), so ours are lost;
+    Gerbers from KiCad differ there. Sheet drawings are graphic polylines, rectangles,
+    circles and arcs.
   - Ids are written as KiCad UUIDs; objects KiCad has and we don't (pins of placed
     symbols, pads, field texts, sub-sheet files) get `kid` ids derived from ours, so
     exports are byte-for-byte repeatable. A sub-sheet file's uuid must differ from its
@@ -2190,6 +2207,10 @@ defers.
 - After sheets: hierarchical bus pins (bus-named hierarchical labels are drawn as pins
   but don't connect), ERC of pin directions across sheet pins.
 - KiCad's "unfold bus".
+- Sheet drawings: other shapes than lines (rectangles, circles, arcs; the model and
+  export take them already), colours, and a dashed style for them; dotted and
+  dash-dot lines. Importing KiCad's dashed lines and sheet graphics (their dash lengths
+  follow the width).
 - ERC/DRC review: importing KiCad's exclusions (their keys are KiCad's own; reported as
   skipped); the flagged-copper line in Messages ignores DRC severities (only shorts
   follow them).

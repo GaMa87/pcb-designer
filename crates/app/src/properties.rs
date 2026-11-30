@@ -123,6 +123,32 @@ impl Properties {
         v
     }
 
+    /// A drawing's Width row and, for a line, its style. True when it changed.
+    fn stroke(&mut self, ui: &mut egui::Ui, shape: &mut Shape) -> bool {
+        let mut changed = false;
+        let width = match shape {
+            Shape::Line { width, .. }
+            | Shape::Arc { width, .. }
+            | Shape::Circle { width, .. }
+            | Shape::Rect { width, .. }
+            | Shape::Polygon { width, .. } => width,
+        };
+        label(ui, "Width");
+        if let Some(v) = self.length(ui, *width, 0.0) {
+            *width = v;
+            changed = true;
+        }
+        ui.end_row();
+        if let Shape::Line { dash, .. } = shape {
+            let (mut dashed, mut d) = (dash.is_some(), dash.unwrap_or_default());
+            if crate::fields::line_style_rows(ui, &mut dashed, &mut d, &mut |ui, v| self.length(ui, v, 0.0)) {
+                *dash = dashed.then_some(d);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     fn point(&mut self, ui: &mut egui::Ui, p: Point) -> Option<Point> {
         crate::fields::pair(ui, |ui, w| {
             let x = crate::fields::sized(ui, w, |ui| self.length(ui, p.x, f64::MIN));
@@ -650,11 +676,21 @@ impl Properties {
                     }
                 });
             }
-            Object::BoardGraphic(g) => {
-                heading(ui, "Graphic", "");
+            Object::BoardGraphic(mut g) => {
+                heading(ui, view::describe::shape_name(&g.shape), "");
                 grid(ui, |ui| {
                     row(ui, "Layer", layer_name(cx.doc.project(), g.layer));
-                    row(ui, "Shape", view::describe::shape_name(&g.shape).into());
+                    if self.stroke(ui, &mut g.shape) {
+                        self.update(cx, Object::BoardGraphic(g.clone()), true);
+                    }
+                });
+            }
+            Object::SchGraphic(mut g) => {
+                heading(ui, view::describe::shape_name(&g.shape), "");
+                grid(ui, |ui| {
+                    if self.stroke(ui, &mut g.shape) {
+                        self.update(cx, Object::SchGraphic(g.clone()), true);
+                    }
                 });
             }
             Object::FootprintField(mut f) => {

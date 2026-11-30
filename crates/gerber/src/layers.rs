@@ -307,9 +307,13 @@ fn closed(w: &mut GerberWriter, points: &[Point]) {
 
 fn write_shape(w: &mut GerberWriter, shape: &Shape, function: Option<&str>) {
     match shape {
-        Shape::Line { a, b, width } => {
-            w.aperture(Aperture::Circle(stroke_width(*width)), function);
-            w.line(*a, *b);
+        Shape::Line { a, b, width, dash } => {
+            let width = stroke_width(*width);
+            w.aperture(Aperture::Circle(width), function);
+            match dash {
+                Some(d) => d.pieces(*a, *b, width).into_iter().for_each(|(a, b)| w.line(a, b)),
+                None => w.line(*a, *b),
+            }
         }
         Shape::Arc { center, radius, start, sweep, width } => {
             w.aperture(Aperture::Circle(stroke_width(*width)), function);
