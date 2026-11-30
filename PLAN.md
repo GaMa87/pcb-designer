@@ -1678,7 +1678,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   their fill, like the side bars' buttons: a dock button is 32 pt (`DOCK_BUTTON`, bar
   40 pt), a tool bar button 34 pt (`toolbar::BUTTON`, its fill 1 pt inside so
   neighbours' fills don't touch); the header and view buttons follow `BUTTON`.
-  A `ToolButton` with a `flyout` (the drawing tools, `toolbar::draw_tools`) shows the
+  A `ToolButton` with a `flyout` (`toolbar::group`: the drawing tools, `draw_tools`, and
+  the schematic's label / no connect / power flag) shows the
   active tool of its list, else the one picked last (`ui.data`, `id.with("picked")`),
   with a corner arrow and no tooltip (it would cover the column). Hovering opens the list
   as a column in a Foreground `Area` to its right; it stays open while the pointer is on

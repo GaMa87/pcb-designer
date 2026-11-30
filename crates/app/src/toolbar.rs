@@ -43,7 +43,7 @@ pub struct ToolButton<T> {
     pub about: &'static str,
     /// Shortcut shown in the tooltip.
     pub action: Option<Action>,
-    /// A button for several tools (the drawing tools): it shows the one picked last (the
+    /// A button for several tools (the drawing tools, labels and flags): it shows the one picked last (the
     /// first at first) and selects it on a click; hovering it opens these tools in a
     /// column beside it. Its own fields stand for the group and aren't shown.
     pub flyout: Vec<ToolButton<T>>,
@@ -59,7 +59,7 @@ impl<T> ToolButton<T> {
 /// The drawing tools as one flyout button: `tool` makes each editor's tool, `actions`
 /// are the shortcuts of line, rectangle, circle, arc and polygon, `line` says what lines
 /// are for in this editor.
-pub fn draw_tools<T>(tool: impl Fn(Draw) -> T, actions: [Action; 5], line: &'static str) -> ToolButton<T> {
+pub fn draw_tools<T: Copy>(tool: impl Fn(Draw) -> T, actions: [Action; 5], line: &'static str) -> ToolButton<T> {
     let about = |d: Draw| match d {
         Draw::Line => line,
         Draw::Rect => "Draw rectangles: click two corners.",
@@ -76,7 +76,13 @@ pub fn draw_tools<T>(tool: impl Fn(Draw) -> T, actions: [Action; 5], line: &'sta
     };
     let flyout =
         Draw::ALL.iter().zip(actions).map(|(&d, a)| ToolButton::new(tool(d), icon(d), d.label(), about(d), Some(a)));
-    ToolButton { flyout: flyout.collect(), ..ToolButton::new(tool(Draw::Line), Icon::Line, "Draw", "", None) }
+    group("Draw", flyout.collect())
+}
+
+/// One flyout button for `tools`, showing the first until another is picked.
+pub fn group<T: Copy>(name: &'static str, tools: Vec<ToolButton<T>>) -> ToolButton<T> {
+    let (tool, icon) = (tools[0].tool, tools[0].icon);
+    ToolButton { flyout: tools, ..ToolButton::new(tool, icon, name, "", None) }
 }
 
 /// The vertical tool strip at the top left of `canvas`. Returns the clicked tool and

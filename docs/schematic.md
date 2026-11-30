@@ -11,10 +11,9 @@ sync runs one way, schematic → board (see [PCB](pcb.md)).
 | Find and place a part ([Parts panel](libraries.md#the-parts-panel)) | P |
 | Wire | W |
 | Bus, bus entry | B, E |
-| Power port, power flag | ⌘P, ⇧P |
-| Label | L |
+| Power port | ⌘P |
+| Labels and flags: label, no-connect flag, power flag | L, Q, ⇧P |
 | Junction | J |
-| No-connect flag | Q |
 | Text | T |
 | Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, A, G |
 | Probe ([Simulation](simulation.md)) | O |

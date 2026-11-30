@@ -47,9 +47,9 @@ impl SchTool {
         SchTool::BusEntry,
         SchTool::Power,
         SchTool::Label,
-        SchTool::Junction,
         SchTool::NoConnect,
         SchTool::PowerFlag,
+        SchTool::Junction,
         SchTool::Text,
         SchTool::Draw(Draw::Line),
     ];

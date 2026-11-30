@@ -46,25 +46,30 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
             Action::SchBusEntry,
         ),
         b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
-        b(SchTool::Label, Icon::Label, "Name a net: local, global or hierarchical labels.", Action::SchLabel),
+        toolbar::group(
+            "Labels and flags",
+            vec![
+                b(SchTool::Label, Icon::Label, "Name a net: local, global or hierarchical labels.", Action::SchLabel),
+                b(
+                    SchTool::NoConnect,
+                    Icon::NoConnect,
+                    "Mark a pin as unconnected on purpose with a no-connect flag.",
+                    Action::SchNoConnect,
+                ),
+                b(
+                    SchTool::PowerFlag,
+                    Icon::PowerFlag,
+                    "Mark a net as powered from elsewhere (a connector, a supply) with a power flag.",
+                    Action::SchPowerFlag,
+                ),
+            ],
+        ),
+        b(SchTool::Junction, Icon::Junction, "Connect crossing wires with a junction dot.", Action::SchJunction),
         b(SchTool::Text, Icon::Text, "Write a free text: a note on the sheet.", Action::SchText),
         toolbar::draw_tools(
             |d| Pick::Tool(SchTool::Draw(d)),
             [Action::SchLine, Action::SchRect, Action::SchCircle, Action::SchArc, Action::SchPolygon],
             "Draw lines on the sheet, solid or dashed. Drawings connect nothing.",
-        ),
-        b(SchTool::Junction, Icon::Junction, "Connect crossing wires with a junction dot.", Action::SchJunction),
-        b(
-            SchTool::NoConnect,
-            Icon::NoConnect,
-            "Mark a pin as unconnected on purpose with a no-connect flag.",
-            Action::SchNoConnect,
-        ),
-        b(
-            SchTool::PowerFlag,
-            Icon::PowerFlag,
-            "Mark a net as powered from elsewhere (a connector, a supply) with a power flag.",
-            Action::SchPowerFlag,
         ),
     ];
     let simulation = [

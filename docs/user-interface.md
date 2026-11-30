@@ -13,7 +13,8 @@ asks for a new folder (or an existing project's).
 Each editor has its tools in a bar at the top left of the canvas; hovering a button shows
 the tool's name, key and what it does. A button with a small arrow in its corner holds
 several tools: the drawing tools of the schematic and board (line, rectangle, circle,
-arc, polygon). It shows the one you used last (Line at first), and a click selects it.
+arc, polygon), and the schematic's labels and flags (label, no-connect flag, power flag).
+It shows the one you used last (the first at first), and a click selects it.
 Hovering it opens all of them in a column beside it: pick one there (their names and keys
 show as you hover them).
 
