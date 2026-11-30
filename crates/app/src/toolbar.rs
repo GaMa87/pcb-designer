@@ -439,9 +439,17 @@ pub fn round_grid(grid: &mut Coord, background: &mut Background, kind: GridKind)
     background.grid = Unit::Mm.value(*grid) as f32;
 }
 
-/// The pointer's position (`cursor` in mm; `None`: the pointer is elsewhere) and the grid
-/// at the bottom right of `canvas`, in the active unit. Not interactive.
-pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coord, snap: bool) {
+/// The pointer's position (`cursor` in mm; `None`: the pointer is elsewhere), or while
+/// dragging the dragged object's or handle's (`dragged`), and the grid at the bottom
+/// right of `canvas`, in the active unit. Not interactive.
+pub fn canvas_readout(
+    ui: &Ui,
+    canvas: Rect,
+    cursor: Option<[f64; 2]>,
+    dragged: Option<model::Point>,
+    grid: Coord,
+    snap: bool,
+) {
     let galley = |text: String, color: Color32| {
         egui::WidgetText::from(RichText::new(text).color(color)).into_galley(
             ui,
@@ -451,7 +459,14 @@ pub fn canvas_readout(ui: &Ui, canvas: Rect, cursor: Option<[f64; 2]>, grid: Coo
         )
     };
     let dim = theme::text_dim();
-    let position = cursor.map(|c| galley(units::unit().fmt_cursor(c), dim));
+    // While dragging: where the dragged object or handle is (snapped), brighter.
+    let position = match dragged {
+        Some(p) => {
+            let mm = [p.x as f64 / 1e6, p.y as f64 / 1e6];
+            Some(galley(units::unit().fmt_cursor(mm), ui.visuals().strong_text_color()))
+        }
+        None => cursor.map(|c| galley(units::unit().fmt_cursor(c), dim)),
+    };
     let mut grid_text = vec![galley(format!("Grid {}", units::fmt(grid)), dim)];
     if !snap {
         grid_text.push(galley("no snap".into(), theme::warn()));

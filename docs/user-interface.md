@@ -33,7 +33,9 @@ pick mm, mil or in. Each editor's grid is rounded to a size that's round in the 
 ## Grid and pointer position
 
 The bottom right corner of each editor shows its grid size ("no snap" when snapping is
-off), and the pointer's position while it's over the editor. The grid menu (the grid
+off), and the pointer's position while it's over the editor. While you drag something it
+shows, brighter, where that thing lands instead: a part's origin, or the corner or edge
+handle of a drawing, as snapped. The grid menu (the grid
 button at the bottom left) sets the grid size, snapping and whether the grid is drawn.
 
 ## Example projects

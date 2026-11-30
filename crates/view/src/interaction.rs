@@ -235,6 +235,15 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         matches!(self.state, State::Idle)
     }
 
+    /// Where the dragged objects are: the grabbed one's reference point (a footprint's or
+    /// symbol's origin, snapped to the grid), while a drag or a carried paste goes on.
+    pub fn drag_position(&self) -> Option<Point> {
+        match &self.state {
+            State::Dragging(d) => Some(d.anchor + d.moved),
+            _ => None,
+        }
+    }
+
     /// The primary button is down where it was pressed (no drag yet).
     pub fn is_pressed(&self) -> bool {
         matches!(self.state, State::Pressed { .. })

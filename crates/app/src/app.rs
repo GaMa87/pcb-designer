@@ -197,6 +197,8 @@ pub(crate) struct GripDrag {
     snap: view::measure::BoardSnap,
     moved: bool,
     start: egui::Pos2,
+    /// Where the handle is (snapped), once it moved: for the position readout.
+    at: Option<Point>,
 }
 
 impl Pane {
@@ -5517,7 +5519,8 @@ impl TreeBehavior<'_> {
         if fit {
             pane.canvas.request_fit();
         }
-        toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, pane.it.grid, pane.it.snap);
+        let dragged = pane.grip_drag.as_ref().and_then(|d| d.at).or_else(|| pane.it.drag_position());
+        toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.grid, pane.it.snap);
         if (pane.it.grid, pane.it.snap) != (grid, snap) {
             self.panes.share_grid(view);
         }
@@ -6802,6 +6805,7 @@ fn corner_handles(
         if shift {
             p = handles::constrain(p, &handles::neighbours(&d.original, d.grip));
         }
+        d.at = Some(p);
         let Some(o) = handles::moved(&d.original, d.grip, p) else { return (true, None) };
         let err = doc.execute_grouped(Command::Update { objects: vec![o] }, Some(d.group)).err().map(|e| e.to_string());
         return (true, err);
@@ -6834,8 +6838,16 @@ fn corner_handles(
     if pressed && let (Some(p), Some(start)) = (at, pos) {
         let snap = view::measure::BoardSnap::build(doc.project(), doc.revision);
         let group = view::interaction::new_group();
-        pane.grip_drag =
-            Some(GripDrag { original: obj, grip: h.grip, offset: h.pos - p, group, snap, moved: false, start });
+        pane.grip_drag = Some(GripDrag {
+            original: obj,
+            grip: h.grip,
+            offset: h.pos - p,
+            group,
+            snap,
+            moved: false,
+            start,
+            at: None,
+        });
         return (true, None);
     }
     (false, None)

@@ -127,6 +127,8 @@ struct ShapeDrag {
     points: Vec<Point>,
     moved: bool,
     start: egui::Pos2,
+    /// Where the handle is (snapped), once it moved: for the position readout.
+    at: Option<Point>,
 }
 
 /// An array's slots (or why it can't be made), the names in use, the copies to preview and
@@ -634,7 +636,8 @@ impl ItemEditor<'_> {
         if fit {
             self.tab.canvas.request_fit();
         }
-        toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, self.tab.it.grid, self.tab.it.snap);
+        let dragged = self.tab.grip_drag.as_ref().and_then(|d| d.at).or_else(|| self.tab.it.drag_position());
+        toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, dragged, self.tab.it.grid, self.tab.it.snap);
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, item: Item, keymap: &Keymap) {
@@ -936,6 +939,7 @@ impl ItemEditor<'_> {
             if shift {
                 p = handles::constrain(p, &handles::shape_neighbours(&d.original, d.grip));
             }
+            d.at = Some(p);
             let Some(shape) = handles::shape_moved(&d.original, d.grip, p) else { return (true, None) };
             let index = d.index;
             let r = view::item::update_item(&mut self.lib.doc, item, Some(d.group), |c| set_graphic(c, index, shape));
@@ -978,6 +982,7 @@ impl ItemEditor<'_> {
                 points,
                 moved: false,
                 start,
+                at: None,
             });
             return (true, None);
         }

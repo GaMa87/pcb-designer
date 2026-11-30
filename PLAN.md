@@ -1694,7 +1694,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   The status bar has no editor title (the tabs say it) and no grid; at its right is the
   unit picker (`unit_picker`; the unit is global). Pointer position and grid are
   `toolbar::canvas_readout` at each editor canvas's bottom right (not the previews'), in
-  the proportional body font, `Unit::cursor_decimals` (mm 2, mil 1, in 3). A unit change
+  the proportional body font; while dragging it shows, in the strong text colour, the
+  dragged position instead (`Interaction::drag_position`: the grabbed object's anchor
+  plus the snapped offset; a handle drag's snapped point, `GripDrag::at` /
+  `ShapeDrag::at`), `Unit::cursor_decimals` (mm 2, mil 1, in 3). A unit change
   (status bar or settings: `units::set_unit` only) is caught after the frame, which
   saves the settings and rounds every editor's grid (`PcbApp::round_grids`).
 - **Icons** (`icons.rs`) are SVG files: generic ones copied from Tabler

@@ -40,7 +40,10 @@ fn click_selects_and_drag_is_one_undo_step() {
         drag(&mut it, &mut doc.target(v), r1.pos + Point::mm(x, 0.0));
     }
     assert!(it.is_dragging());
+    // The readout shows where the symbol is (snapped), not the pointer.
+    assert_eq!(it.drag_position(), Some(r1.pos + Point::mm(5.08, 0.0)));
     release(&mut it, &mut doc.target(v), r1.pos + Point::mm(5.3, 0.0));
+    assert_eq!(it.drag_position(), None);
     let moved = symbol(&doc, "R1");
     assert_eq!(moved.pos, r1.pos + Point::mm(5.08, 0.0));
 
