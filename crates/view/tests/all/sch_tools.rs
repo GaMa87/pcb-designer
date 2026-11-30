@@ -5,6 +5,7 @@ use editor_core::query::pin_positions;
 use model::builtin::{self, PART_74HC00, PART_OPAMP, PART_RESISTOR};
 use model::*;
 use view::Document;
+use view::drawing::Draw;
 use view::sch_tools::{SchGhost, SchPlacer, SchPrompt, SchTool};
 
 fn doc_with(parts: Vec<Id>, library: Library) -> Document {
@@ -385,12 +386,12 @@ fn draw_dashed_lines_on_the_frame_layer() {
     let mut doc = Document::new(Project::new("T"));
     let sheet = doc.project().schematic.root_sheet().unwrap();
     let mut t = SchPlacer::default();
-    t.set_tool(SchTool::Line);
+    t.set_tool(SchTool::Draw(Draw::Line));
     t.settings.line.dashed = true;
     let (a, b, c) = (Point::mm(10.0, 10.0), Point::mm(30.0, 10.0), Point::mm(30.0, 20.0));
     t.click(&mut doc, a).unwrap();
     t.hover(&mut doc, Some(b));
-    assert!(matches!(&t.ghosts()[..], [SchGhost::Line(Shape::Line { dash: Some(_), .. })]));
+    assert!(matches!(&t.ghosts()[..], [SchGhost::Shape(Shape::Line { dash: Some(_), .. })]));
     t.click(&mut doc, b).unwrap();
     t.click(&mut doc, c).unwrap();
     // Clicking the last point again ends the chain.
@@ -407,7 +408,7 @@ fn draw_dashed_lines_on_the_frame_layer() {
     t.click(&mut doc, a).unwrap();
     t.click(&mut doc, c).unwrap();
     assert!(!t.escape(), "Esc ends the line, the tool stays");
-    assert!(!t.in_progress() && t.tool() == SchTool::Line);
+    assert!(!t.in_progress() && t.tool() == SchTool::Draw(Draw::Line));
     let last = doc.project().schematic.graphics.iter().last().unwrap();
     assert!(matches!(last.shape, Shape::Line { dash: None, .. }));
     // Selectable on the sheet's view, by their line.
@@ -419,4 +420,52 @@ fn draw_dashed_lines_on_the_frame_layer() {
 
 fn lines_id(doc: &Document, i: usize) -> Id {
     doc.project().schematic.graphics.iter().nth(i).unwrap().id
+}
+
+#[test]
+fn draw_rectangles_circles_arcs_and_polygons() {
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = SchPlacer::default();
+    let p = Point::mm;
+    let shapes = |doc: &Document| doc.project().schematic.graphics.iter().map(|g| g.shape.clone()).collect::<Vec<_>>();
+
+    t.set_tool(SchTool::Draw(Draw::Rect));
+    t.settings.fill = true;
+    t.click(&mut doc, p(10.0, 10.0)).unwrap();
+    t.hover(&mut doc, Some(p(20.0, 15.0)));
+    assert!(matches!(&t.ghosts()[..], [SchGhost::Shape(Shape::Rect { fill: true, .. })]));
+    t.click(&mut doc, p(20.0, 15.0)).unwrap();
+    assert!(!t.in_progress());
+
+    t.set_tool(SchTool::Draw(Draw::Circle));
+    t.settings.fill = false;
+    t.click(&mut doc, p(40.0, 10.0)).unwrap();
+    t.click(&mut doc, p(45.0, 10.0)).unwrap();
+
+    // An arc follows the pointer around its centre; / takes the other way round.
+    t.set_tool(SchTool::Draw(Draw::Arc));
+    t.click(&mut doc, p(60.0, 10.0)).unwrap();
+    t.click(&mut doc, p(65.0, 10.0)).unwrap();
+    t.hover(&mut doc, Some(p(60.0, 15.0)));
+    t.flip_arc();
+    t.click(&mut doc, p(60.0, 15.0)).unwrap();
+
+    // Esc drops a polygon half drawn; three corners and a click on the first close one.
+    t.set_tool(SchTool::Draw(Draw::Polygon));
+    t.click(&mut doc, p(0.0, 0.0)).unwrap();
+    assert!(!t.escape() && !t.in_progress());
+    for q in [p(0.0, 0.0), p(5.0, 0.0), p(0.0, 5.0)] {
+        t.click(&mut doc, q).unwrap();
+    }
+    assert!(t.in_progress());
+    t.click(&mut doc, p(0.0, 0.0)).unwrap();
+    assert!(!t.in_progress());
+
+    let s = shapes(&doc);
+    assert_eq!(s.len(), 4);
+    assert_eq!(s[0], Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true });
+    assert_eq!(s[1], Shape::Circle { center: p(40.0, 10.0), radius: mm(5.0), width: mm(0.2), fill: false });
+    let Shape::Arc { sweep, .. } = s[2] else { panic!("{:?}", s[2]) };
+    assert!((sweep + 270.0).abs() < 1e-6, "the long way round: {sweep}");
+    assert!(matches!(&s[3], Shape::Polygon { points, .. } if points.len() == 3));
 }

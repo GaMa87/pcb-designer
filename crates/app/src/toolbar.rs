@@ -15,6 +15,7 @@ use model::Coord;
 use render::Scene;
 use render::gpu::Background;
 use view::LayerEntry;
+use view::drawing::Draw;
 
 use crate::icons::{self, Icon};
 use crate::keymap::{Action, Keymap};
@@ -42,6 +43,40 @@ pub struct ToolButton<T> {
     pub about: &'static str,
     /// Shortcut shown in the tooltip.
     pub action: Option<Action>,
+    /// A button for several tools (the drawing tools): it shows the one picked last (the
+    /// first at first) and selects it on a click; hovering it opens these tools in a
+    /// column beside it. Its own fields stand for the group and aren't shown.
+    pub flyout: Vec<ToolButton<T>>,
+}
+
+impl<T> ToolButton<T> {
+    /// A button for one tool.
+    pub fn new(tool: T, icon: Icon, name: &'static str, about: &'static str, action: Option<Action>) -> Self {
+        ToolButton { tool, icon, name, about, action, flyout: Vec::new() }
+    }
+}
+
+/// The drawing tools as one flyout button: `tool` makes each editor's tool, `actions`
+/// are the shortcuts of line, rectangle, circle, arc and polygon, `line` says what lines
+/// are for in this editor.
+pub fn draw_tools<T>(tool: impl Fn(Draw) -> T, actions: [Action; 5], line: &'static str) -> ToolButton<T> {
+    let about = |d: Draw| match d {
+        Draw::Line => line,
+        Draw::Rect => "Draw rectangles: click two corners.",
+        Draw::Circle => "Draw circles: click the centre, then a point on the circle.",
+        Draw::Arc => "Draw arcs: centre, start, end (/ the other way round).",
+        Draw::Polygon => "Draw polygons: click the corners, close on the first or last.",
+    };
+    let icon = |d: Draw| match d {
+        Draw::Line => Icon::Line,
+        Draw::Rect => Icon::Rect,
+        Draw::Circle => Icon::Circle,
+        Draw::Arc => Icon::Arc,
+        Draw::Polygon => Icon::Polygon,
+    };
+    let flyout =
+        Draw::ALL.iter().zip(actions).map(|(&d, a)| ToolButton::new(tool(d), icon(d), d.label(), about(d), Some(a)));
+    ToolButton { flyout: flyout.collect(), ..ToolButton::new(tool(Draw::Line), Icon::Line, "Draw", "", None) }
 }
 
 /// The vertical tool strip at the top left of `canvas`. Returns the clicked tool and
@@ -69,6 +104,12 @@ pub fn strip<T: Copy + PartialEq>(
         paint_block(&painter, rect);
         for (i, b) in group.iter().enumerate() {
             let r = Rect::from_min_size(rect.min + vec2(PAD, PAD + i as f32 * BUTTON), vec2(BUTTON, BUTTON));
+            if !b.flyout.is_empty() {
+                if let Some(t) = flyout(ui, &painter, r, id.with((g, i)), &b.flyout, current, keymap) {
+                    chosen = Some(t);
+                }
+                continue;
+            }
             let response = icon_button(ui, &painter, r, id.with((g, i)), b.icon, b.tool == current);
             // Tooltip to the right, like Blender's (not over the buttons below).
             let mut tip = egui::Tooltip::for_enabled(&response);
@@ -81,6 +122,89 @@ pub fn strip<T: Copy + PartialEq>(
         top = rect.bottom() + GAP;
     }
     (chosen, left + BUTTON + 2.0 * PAD)
+}
+
+/// A button standing for the tools of `tools` at `r` (see [`ToolButton::flyout`]), and
+/// their column beside it while it's hovered. Returns the tool clicked.
+fn flyout<T: Copy + PartialEq>(
+    ui: &Ui,
+    painter: &egui::Painter,
+    r: Rect,
+    id: Id,
+    tools: &[ToolButton<T>],
+    current: T,
+    keymap: &Keymap,
+) -> Option<T> {
+    let mut chosen = None;
+    // The tool it shows: the active one if it's here, else the one picked last.
+    let picked = id.with("picked");
+    let mut pick: usize = ui.data(|d| d.get_temp(picked)).unwrap_or(0).min(tools.len() - 1);
+    if let Some(k) = tools.iter().position(|t| t.tool == current) {
+        pick = k;
+    }
+    let shown = &tools[pick];
+    let active = shown.tool == current;
+    let response = icon_button(ui, painter, r, id, shown.icon, active);
+    // The arrow in the corner: more tools behind it.
+    let color = if active { Color32::WHITE } else { ui.visuals().text_color() };
+    let (x, y) = (r.right() - 4.0, r.bottom() - 4.0);
+    painter.add(egui::Shape::convex_polygon(
+        vec![Pos2::new(x, y - 5.0), Pos2::new(x, y), Pos2::new(x - 5.0, y)],
+        color,
+        Stroke::NONE,
+    ));
+    if response.clicked() {
+        chosen = Some(shown.tool);
+    }
+
+    // The column stays open while the pointer is on the button, the column or the gap
+    // between them (not on the buttons below in the strip).
+    let column_key = id.with("column");
+    let last: Option<Rect> = ui.data(|d| d.get_temp(column_key));
+    let pointer = ui.ctx().pointer_hover_pos();
+    let over_column = last.is_some_and(|column| {
+        let gap = Rect::from_min_max(r.right_top(), Pos2::new(column.left(), r.bottom()));
+        pointer.is_some_and(|p| column.contains(p) || gap.contains(p))
+    });
+    if !(response.hovered() || over_column) {
+        ui.data_mut(|d| {
+            d.remove::<Rect>(column_key);
+            d.insert_temp(picked, pick);
+        });
+        return chosen;
+    }
+    let pos = Pos2::new(r.right() + PAD + GAP, r.top() - PAD);
+    let size = vec2(BUTTON + 2.0 * PAD, tools.len() as f32 * BUTTON + 2.0 * PAD);
+    let mut column = Some(Rect::from_min_size(pos, size));
+    egui::Area::new(id.with("area")).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
+        let (rect, _) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let painter = ui.painter().clone();
+        paint_block(&painter, rect);
+        for (k, t) in tools.iter().enumerate() {
+            let b = Rect::from_min_size(rect.min + vec2(PAD, PAD + k as f32 * BUTTON), vec2(BUTTON, BUTTON));
+            let response = icon_button(ui, &painter, b, id.with(("tool", k)), t.icon, t.tool == current);
+            // To the right, like the strip's.
+            let mut tip = egui::Tooltip::for_enabled(&response);
+            tip.popup = tip.popup.align(RectAlign::RIGHT_START).gap(GAP + PAD);
+            tip.show(|ui| tooltip(ui, t.name, t.about, t.action, keymap));
+            if response.clicked() {
+                chosen = Some(t.tool);
+                pick = k;
+                // Closed until the pointer comes back to the button.
+                column = None;
+            }
+        }
+    });
+    ui.data_mut(|d| {
+        d.insert_temp(picked, pick);
+        match column {
+            Some(column) => {
+                d.insert_temp(column_key, column);
+            }
+            None => d.remove::<Rect>(column_key),
+        }
+    });
+    chosen
 }
 
 /// A square icon button: accent fill when `active`, highlighted on hover.

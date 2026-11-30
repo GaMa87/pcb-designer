@@ -719,7 +719,7 @@ impl View {
                 }
                 SchGhost::Label(lab) => draw_label(lab, l, &mut p),
                 SchGhost::Text(t) => p.text(l.text, t, pal().sch_text.with_alpha(0x90), &|s| s.to_string(), false),
-                SchGhost::Line(shape) => p.shape(l.frame, shape, pal().sch_frame, None),
+                SchGhost::Shape(shape) => p.shape(l.frame, shape, pal().sch_frame, None),
                 SchGhost::Sheet { rect, name } => {
                     let sheet = Sheet {
                         id: Id::from_u128(0),

@@ -16,20 +16,30 @@ sync runs one way, schematic → board (see [PCB](pcb.md)).
 | Junction | J |
 | No-connect flag | Q |
 | Text | T |
-| Line | D |
+| Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, A, G |
 | Probe ([Simulation](simulation.md)) | O |
 
 R rotates and X mirrors what's selected or being placed; Esc cancels. All keys can be
 changed in **Settings → Keymap**.
 
-### Lines
+### Drawings
 
-The Line tool draws lines on the sheet in the frame's colour, to group parts of a circuit
-or point something out. They connect nothing. Click the points one after the other; click
-the last one again or press Esc to finish. In the Properties panel, set the line's width
-and style: **Solid** or **Dashed**, with the length of each **Dash** and the **Gap**
-between dashes in the current unit (mm, mil or in). A dash's length includes its round
-ends. A selected line shows the same settings in Properties, and its ends can be dragged.
+The drawing tools (the Draw button in the tool bar, see [Tool bars](user-interface.md#tool-bars))
+draw lines, rectangles, circles, arcs and polygons on the sheet in the frame's colour, to
+group parts of a circuit or point something out. They connect nothing.
+
+- **Line:** click the points one after the other; click the last one again or press Esc
+  to finish.
+- **Rectangle:** click two opposite corners. **Circle:** the centre, then a point on it.
+- **Arc:** the centre, the start, then the end follows the pointer; **/** goes round the
+  other way.
+- **Polygon:** click the corners; click the first or last again to close it.
+
+In the Properties panel, set the width, whether rectangles, circles and polygons are
+**Filled**, and a line's style: **Solid** or **Dashed**, with the length of each **Dash**
+and the **Gap** between dashes in the current unit (mm, mil or in). A dash's length
+includes its round ends. A selected drawing shows the same settings in Properties, and
+its corners can be dragged.
 
 ## Sheets
 

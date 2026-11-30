@@ -8,6 +8,7 @@ use model::*;
 
 use crate::bend::{self, Bend, Corners, Posture};
 use crate::document::Document;
+use crate::drawing::{Draw, Drawing, Style};
 use crate::tools::{LineStyle, increment_name};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,8 +26,9 @@ pub enum SchTool {
     PowerFlag,
     /// Free text: a click starts typing it in place.
     Text,
-    /// Lines on the sheet (drawings without electrical meaning).
-    Line,
+    /// Drawings on the sheet: lines, rectangles, circles, arcs, polygons (no electrical
+    /// meaning).
+    Draw(Draw),
     /// Place parts (see [`SchPlacer::placing`]).
     Place,
     /// Place the symbol of a new sheet (see [`SchPlacer::place_sheet`]).
@@ -49,7 +51,7 @@ impl SchTool {
         SchTool::NoConnect,
         SchTool::PowerFlag,
         SchTool::Text,
-        SchTool::Line,
+        SchTool::Draw(Draw::Line),
     ];
 
     pub fn label(self) -> &'static str {
@@ -64,7 +66,7 @@ impl SchTool {
             SchTool::NoConnect => "No connect",
             SchTool::PowerFlag => "Power flag",
             SchTool::Text => "Text",
-            SchTool::Line => "Line",
+            SchTool::Draw(d) => d.label(),
             SchTool::Place => "Place",
             SchTool::Sheet => "Sheet",
             SchTool::Probe => "Probe",
@@ -87,7 +89,7 @@ impl SchTool {
             SchTool::NoConnect => "Click a pin end to mark it unconnected on purpose · Esc done",
             SchTool::PowerFlag => "Click a wire or pin to mark its net as powered from elsewhere · R rotate · Esc done",
             SchTool::Text => "Click to place, then type · Shift+Enter new line · Enter done · Esc cancel · R rotate",
-            SchTool::Line => "Click points · click the last point again or Esc to finish",
+            SchTool::Draw(d) => d.hint(),
             SchTool::Place => "Click to place · R rotate · X mirror · Esc done",
             SchTool::Sheet => "Click to place the sheet's top left corner · Esc cancels",
             SchTool::Probe => {
@@ -139,9 +141,10 @@ pub struct SchSettings {
     /// Cap height and alignment of new texts.
     pub text_size: Coord,
     pub text_align: HAlign,
-    /// Width and style of new lines.
+    /// Width and style of new drawings: lines solid or dashed, other shapes filled or not.
     pub line_width: Coord,
     pub line: LineStyle,
+    pub fill: bool,
 }
 
 impl Default for SchSettings {
@@ -161,6 +164,7 @@ impl Default for SchSettings {
             text_align: HAlign::Left,
             line_width: 200_000,
             line: LineStyle::default(),
+            fill: false,
         }
     }
 }
@@ -194,8 +198,8 @@ pub enum SchGhost {
     },
     /// Where a new text goes.
     Text(Text),
-    /// A line being drawn.
-    Line(Shape),
+    /// A drawing being drawn.
+    Shape(Shape),
 }
 
 /// A name the editor asks for after drawing (see [`SchPlacer::take_prompt`]). Answering
@@ -372,6 +376,8 @@ pub struct SchPlacer {
     shown: Vec<SchGhost>,
     /// Automatic posture of the wire leg being drawn.
     posture: Posture,
+    /// The shape being drawn (drawing tools).
+    drawing: Drawing,
 }
 
 impl Default for SchPlacer {
@@ -389,6 +395,7 @@ impl Default for SchPlacer {
             on_target: false,
             shown: Vec::new(),
             posture: Posture::default(),
+            drawing: Drawing::default(),
         }
     }
 }
@@ -484,13 +491,14 @@ impl SchPlacer {
         self.tool != SchTool::Select
     }
 
-    /// A wire is half-done.
+    /// A wire or drawing is half-done.
     pub fn in_progress(&self) -> bool {
-        self.start.is_some()
+        self.start.is_some() || self.drawing.in_progress()
     }
 
     pub fn set_tool(&mut self, tool: SchTool) {
         self.end_chain();
+        self.drawing.clear();
         self.tool = tool;
         self.on_target = false;
         if tool != SchTool::Place {
@@ -535,6 +543,7 @@ impl SchPlacer {
             return None;
         }
         self.end_chain();
+        self.drawing.clear();
         self.cursor = None;
         self.on_target = false;
         self.shown.clear();
@@ -572,6 +581,19 @@ impl SchPlacer {
         t
     }
 
+    /// How new drawings look.
+    fn style(&self) -> Style {
+        let s = &self.settings;
+        Style { width: s.line_width, line: s.line, fill: s.fill }
+    }
+
+    /// `/`: the arc being drawn goes the other way round.
+    pub fn flip_arc(&mut self) {
+        if let SchTool::Draw(d) = self.tool {
+            self.drawing.flip_arc(d);
+        }
+    }
+
     /// `/`: flip which leg comes first.
     pub fn toggle_posture(&mut self) {
         bend::flip(&mut self.settings.bend, &mut self.posture);
@@ -592,8 +614,13 @@ impl SchPlacer {
         bend::path(start, p, s.corners, self.posture.second(s.bend))
     }
 
-    /// Escape: end the wire being drawn, or leave the tool. Returns true if the tool was left.
+    /// Escape: end the wire or drawing being drawn, or leave the tool. Returns true if the
+    /// tool was left.
     pub fn escape(&mut self) -> bool {
+        if self.drawing.in_progress() {
+            self.drawing.clear();
+            return false;
+        }
         if self.start.is_some() {
             self.end_chain();
             return false;
@@ -612,6 +639,9 @@ impl SchPlacer {
     pub fn hover(&mut self, doc: &mut Document, p: Option<Point>) {
         // No "Text" ghost over the text being typed.
         let p = p.filter(|_| self.tool != SchTool::Text || doc.text_edit().is_none());
+        if let SchTool::Draw(d) = self.tool {
+            self.drawing.hover(d, p);
+        }
         if p != self.cursor {
             self.cursor = p;
             let sheet = self.sheet_in(doc.project());
@@ -685,19 +715,12 @@ impl SchPlacer {
                 placed.finished = ends;
                 Command::AddBus { sheet: Some(sheet), points }
             }
-            SchTool::Line => {
-                let Some(start) = self.start else {
-                    self.start = Some(p);
+            SchTool::Draw(d) => {
+                let (style, was) = (self.style(), self.drawing.in_progress());
+                let Some(shape) = self.drawing.click(d, p, &style)? else {
+                    placed.finished = was && !self.drawing.in_progress();
                     return Ok(placed);
                 };
-                if start == p {
-                    // Clicking the last point again ends the chain.
-                    self.end_chain();
-                    placed.finished = true;
-                    return Ok(placed);
-                }
-                self.start = Some(p);
-                let shape = s.line.line(start, p, s.line_width);
                 Command::Insert { objects: vec![Object::SchGraphic(SchGraphic { id: Id::new(), sheet, shape })] }
             }
             SchTool::BusEntry => Command::AddBusEntry { sheet: Some(sheet), pos: p, dir: s.entry },
@@ -890,7 +913,7 @@ impl SchPlacer {
                 })]
             }
             SchTool::Junction => vec![SchGhost::Junction(p)],
-            SchTool::Line => self.start.map(|a| SchGhost::Line(s.line.line(a, p, s.line_width))).into_iter().collect(),
+            SchTool::Draw(d) => self.drawing.ghost(d, p, &self.style()).map(SchGhost::Shape).into_iter().collect(),
             SchTool::Text => vec![SchGhost::Text(Text { text: "Text".into(), ..self.new_text(p) })],
             SchTool::NoConnect => vec![SchGhost::NoConnect(p)],
             SchTool::PowerFlag => vec![SchGhost::PowerFlag(p, self.settings.rotation)],

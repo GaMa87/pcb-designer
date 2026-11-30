@@ -17,18 +17,20 @@ fits the schematic is flagged, never deleted.
 | Zone | Z |
 | Keepout | K |
 | Text | ⇧T |
-| Line | D |
+| Draw: line, rectangle, circle, arc, polygon | D, B, C, A, G |
 | Measure, clearance | M, E |
 
 R rotates, F flips a footprint to the other side; L switches the routing layer. All keys
 can be changed in **Settings → Keymap**.
 
-The Line tool draws lines on the Top Silkscreen, or on the layer chosen in the Properties
-panel: click the points, then click the last one again or press Esc to finish. F puts the
-next lines on the other side. Points snap to pad and via centres, track ends and the
-corners of other drawings (Alt: the grid only). Lines are **Solid** or **Dashed**, with
-the **Dash** and **Gap** lengths in the current unit; a dash's length includes its round
-ends, and the Gerber files have exactly these dashes. Lines on copper have no net.
+The drawing tools (the Draw button in the tool bar) draw lines, rectangles, circles, arcs
+and polygons on the Top Silkscreen, or on the layer chosen in the Properties panel. They
+are clicked like in the schematic ([Drawings](schematic.md#drawings)); F puts the next
+ones on the other side. Points snap to pad and via centres, track ends and the corners of
+other drawings (Alt: the grid only). Rectangles, circles and polygons can be **Filled**;
+lines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the current
+unit (a dash's length includes its round ends, and the Gerber files have exactly these
+dashes). Drawings on copper have no net.
 
 ## Board parts
 

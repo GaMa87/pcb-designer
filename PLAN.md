@@ -1198,9 +1198,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   auto-increment; arc: centre, start, then the end follows the pointer with `sweep`
   accumulated from angle deltas so it can pass 180°, `/` (`flip_arc`) takes the other way
   round; polygon: closes on a click on its first or last corner, ≥ 3 corners; the drawing
-  tools snap to `Content::snap_points`, Alt grid only; the Line tool's `LineStyle` is
-  shared with the schematic and board Line tools), `sch_tools` (wire, bus, bus entry, label, power, junction, no connect, line, place;
-  Line clicks a chain of `SchGraphic` lines with `Command::Insert`, snapping to the grid;
+  tools snap to `Content::snap_points`, Alt grid only). The clicking of line chains,
+  rectangles, circles, arcs and polygons is `drawing::Drawing` (state) with a `Draw` kind
+  and a `Style` (width, `LineStyle`, fill), shared by the library `Placer`
+  (`Tool::draw`), `SchTool::Draw(Draw)` and `PcbTool::Draw(Draw)`; `/` flips the arc
+  being drawn (the app calls `flip_arc` and `toggle_posture`, each a no-op for the
+  other tool). `sch_tools` (wire, bus, bus entry, label, power, junction, no connect, drawings, place;
+  drawings are `SchGraphic`s added with `Command::Insert`, snapping to the grid;
   `bend` for corners; `SchPlacer::sheet` is the sheet they work on, `set_sheet` ends a
   wire begun elsewhere; the Sheet tool places a new sheet's symbol with one
   `AddSheet`; the connecting tools snap like routing does, `SchPlacer::snap` →
@@ -1209,8 +1213,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   the pointer, else the grid; the bus tools take buses instead of wires; candidates
   from the sheet view's R-tree; Alt grid only, decided by the app), `pcb_tools` (route with copper snapping and the checks above: a clash
   turns the ghost to the flagged colour with a marker and refuses the click unless
-  `allow_violations`; Line clicks a chain of `BoardGraphic` lines on `line_layer` (top
-  silk; F other side), snapping like Measure (`BoardSnap`); L changes layer + via (through, or the two layers with
+  `allow_violations`; drawings are `BoardGraphic`s on `line_layer` (top silk; F other
+  side), snapping like Measure (`BoardSnap`); L changes layer + via (through, or the two layers with
   `via_pair`); via (span `via_span`), outline, zone, text (layer, F → `LayerId::
   other_side`), measure). The Text tools hide their ghost while an edit is open. Bus naming prompts: `SchPlacer::take_prompt`
   returns a `SchPrompt` for unnamed buses and entry signals.
@@ -1670,6 +1674,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   their fill, like the side bars' buttons: a dock button is 32 pt (`DOCK_BUTTON`, bar
   40 pt), a tool bar button 34 pt (`toolbar::BUTTON`, its fill 1 pt inside so
   neighbours' fills don't touch); the header and view buttons follow `BUTTON`.
+  A `ToolButton` with a `flyout` (the drawing tools, `toolbar::draw_tools`) shows the
+  active tool of its list, else the one picked last (`ui.data`, `id.with("picked")`),
+  with a corner arrow and no tooltip (it would cover the column). Hovering opens the list
+  as a column in a Foreground `Area` to its right; it stays open while the pointer is on
+  the button, the column (its rect from last frame, `id.with("column")`) or the gap
+  between them. Tooltips of the column's buttons open to the right (`RectAlign::RIGHT_START`).
 - **Usage hints** are in the status bar (right side, truncated), not over the canvas:
   `PcbPlacer::status_hint` (with the route clash / stops-short warnings), `Tool::hint` /
   `SchTool::hint`, `ItemTab::status_hint`, `GerberPane::status_hint`, as
@@ -2207,8 +2217,7 @@ defers.
 - After sheets: hierarchical bus pins (bus-named hierarchical labels are drawn as pins
   but don't connect), ERC of pin directions across sheet pins.
 - KiCad's "unfold bus".
-- Sheet drawings: other shapes than lines (rectangles, circles, arcs; the model and
-  export take them already), colours, and a dashed style for them; dotted and
+- Sheet drawings: colours, a dashed style for other shapes than lines; dotted and
   dash-dot lines. Importing KiCad's dashed lines and sheet graphics (their dash lengths
   follow the width).
 - ERC/DRC review: importing KiCad's exclusions (their keys are KiCad's own; reported as

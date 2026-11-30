@@ -50,6 +50,10 @@ pub enum Action {
     SchLabel,
     SchText,
     SchLine,
+    SchRect,
+    SchCircle,
+    SchArc,
+    SchPolygon,
     SchPower,
     SchJunction,
     SchNoConnect,
@@ -71,6 +75,10 @@ pub enum Action {
     MeasureClearance,
     PcbText,
     PcbLine,
+    PcbRect,
+    PcbCircle,
+    PcbArc,
+    PcbPolygon,
     PcbNextLayer,
     /// Cycle the Route tool's mode (highlight collisions, shove, walk around).
     NextRouteMode,
@@ -140,6 +148,10 @@ impl Action {
         Action::SchLabel,
         Action::SchText,
         Action::SchLine,
+        Action::SchRect,
+        Action::SchCircle,
+        Action::SchArc,
+        Action::SchPolygon,
         Action::SchPower,
         Action::SchJunction,
         Action::SchNoConnect,
@@ -161,6 +173,10 @@ impl Action {
         Action::MeasureClearance,
         Action::PcbText,
         Action::PcbLine,
+        Action::PcbRect,
+        Action::PcbCircle,
+        Action::PcbArc,
+        Action::PcbPolygon,
         Action::PcbNextLayer,
         Action::NextRouteMode,
         Action::PcbFindPart,
@@ -221,6 +237,10 @@ impl Action {
             Action::SchLabel => "Label tool (schematic)",
             Action::SchText => "Text tool (schematic)",
             Action::SchLine => "Line tool (schematic)",
+            Action::SchRect => "Rectangle tool (schematic)",
+            Action::SchCircle => "Circle tool (schematic)",
+            Action::SchArc => "Arc tool (schematic)",
+            Action::SchPolygon => "Polygon tool (schematic)",
             Action::SchPower => "Power port tool (schematic)",
             Action::SchJunction => "Junction tool (schematic)",
             Action::SchNoConnect => "No-connect flag tool (schematic)",
@@ -242,6 +262,10 @@ impl Action {
             Action::MeasureClearance => "Measure clearances or points (PCB)",
             Action::PcbText => "Text tool (PCB)",
             Action::PcbLine => "Line tool (PCB)",
+            Action::PcbRect => "Rectangle tool (PCB)",
+            Action::PcbCircle => "Circle tool (PCB)",
+            Action::PcbArc => "Arc tool (PCB)",
+            Action::PcbPolygon => "Polygon tool (PCB)",
             Action::PcbNextLayer => {
                 "Next copper layer; adds a via while routing, Shift even where it breaks a rule (PCB)"
             }
@@ -284,6 +308,10 @@ impl Action {
             | Action::SchLabel
             | Action::SchText
             | Action::SchLine
+            | Action::SchRect
+            | Action::SchCircle
+            | Action::SchArc
+            | Action::SchPolygon
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -300,6 +328,10 @@ impl Action {
             | Action::MeasureClearance
             | Action::PcbText
             | Action::PcbLine
+            | Action::PcbRect
+            | Action::PcbCircle
+            | Action::PcbArc
+            | Action::PcbPolygon
             | Action::PcbNextLayer
             | Action::NextRouteMode
             | Action::PcbFindPart
@@ -502,6 +534,10 @@ impl Default for Keymap {
             (Action::SchLabel, vec![S::key(Key::L)]),
             (Action::SchText, vec![S::key(Key::T)]),
             (Action::SchLine, vec![S::key(Key::D)]),
+            (Action::SchRect, vec![S::shift(Key::B)]),
+            (Action::SchCircle, vec![S::key(Key::C)]),
+            (Action::SchArc, vec![S::key(Key::A)]),
+            (Action::SchPolygon, vec![S::key(Key::G)]),
             (Action::SchPower, vec![S::cmd(Key::P)]),
             (Action::SchFindPart, vec![S::key(Key::P)]),
             (Action::SchJunction, vec![S::key(Key::J)]),
@@ -518,6 +554,10 @@ impl Default for Keymap {
             (Action::MeasureClearance, vec![S::key(Key::E)]),
             (Action::PcbText, vec![S::shift(Key::T)]),
             (Action::PcbLine, vec![S::key(Key::D)]),
+            (Action::PcbRect, vec![S::key(Key::B)]),
+            (Action::PcbCircle, vec![S::key(Key::C)]),
+            (Action::PcbArc, vec![S::key(Key::A)]),
+            (Action::PcbPolygon, vec![S::key(Key::G)]),
             (Action::PcbNextLayer, vec![S::key(Key::L), S::shift(Key::L)]),
             (Action::NextRouteMode, vec![S::shift(Key::R)]),
             (Action::PcbFindPart, vec![S::key(Key::P)]),

@@ -13,6 +13,7 @@ pub mod demo;
 pub mod describe;
 pub mod document;
 mod draw;
+pub mod drawing;
 pub mod findings;
 pub mod frame;
 pub mod gerber_view;

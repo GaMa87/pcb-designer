@@ -8,6 +8,15 @@ any name holding a `project.pcbproj` and the design's JSON files (`library.json`
 `schematic.json`, `board.json`). **File → Open** (⌘O) opens one, ⌘S saves it; Save As
 asks for a new folder (or an existing project's).
 
+## Tool bars
+
+Each editor has its tools in a bar at the top left of the canvas; hovering a button shows
+the tool's name, key and what it does. A button with a small arrow in its corner holds
+several tools: the drawing tools of the schematic and board (line, rectangle, circle,
+arc, polygon). It shows the one you used last (Line at first), and a click selects it.
+Hovering it opens all of them in a column beside it: pick one there (their names and keys
+show as you hover them).
+
 ## Status bar
 
 The bar at the bottom of the window shows how many objects are selected in the editor

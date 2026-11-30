@@ -5,6 +5,7 @@ use editor_core::query::{pad_positions, pin_positions};
 use model::builtin::{self, PART_HEADER_1X4, PART_RESISTOR};
 use model::*;
 use view::Document;
+use view::drawing::Draw;
 use view::pcb_tools::{MAX_STEPPED_WIDTH, PcbGhost, PcbPlacer, PcbTool, width_at_position, width_position, width_step};
 
 fn place(doc: &mut Document, part: Id, x: f64, at: Point) -> (Id, Id) {
@@ -774,7 +775,7 @@ fn draw_silkscreen_lines_snapping_to_pads() {
     let (_, fp) = place(&mut doc, PART_RESISTOR, 0.0, Point::mm(10.0, 10.0));
     let p1 = pad(&doc, fp, "1");
     let mut t = PcbPlacer::default();
-    t.set_tool(PcbTool::Line);
+    t.set_tool(PcbTool::Draw(Draw::Line));
     t.settings.line.dashed = true;
     // The first point snaps to the pad's centre.
     assert!(!click_near(&mut t, &mut doc, p1));
@@ -800,4 +801,34 @@ fn draw_silkscreen_lines_snapping_to_pads() {
 fn ghost_shape(g: &PcbGhost) -> Shape {
     let PcbGhost::Graphic { shape, .. } = g else { panic!() };
     shape.clone()
+}
+
+#[test]
+fn draw_a_filled_polygon_on_the_silkscreen() {
+    let mut doc = Document::new(Project::new("T"));
+    let mut t = PcbPlacer::default();
+    t.set_tool(PcbTool::Draw(Draw::Polygon));
+    t.settings.fill = true;
+    let corners = [Point::mm(0.0, 0.0), Point::mm(10.0, 0.0), Point::mm(5.0, 8.0)];
+    for q in corners {
+        t.hover(&mut doc, Some((q, q)), mm(0.3));
+        assert!(!t.click(&mut doc).unwrap());
+    }
+    t.hover(&mut doc, Some((corners[0], corners[0])), mm(0.3));
+    assert!(t.click(&mut doc).unwrap(), "closing it finishes it");
+    let g = doc.project().board.graphics.iter().next().unwrap();
+    assert_eq!(g.layer, LayerId::TOP_SILK);
+    assert_eq!(g.shape, Shape::Polygon { points: corners.to_vec(), width: mm(0.15), fill: true });
+    // `/` turns an arc being drawn, not a track's corner.
+    t.set_tool(PcbTool::Draw(Draw::Arc));
+    for q in [Point::mm(20.0, 0.0), Point::mm(25.0, 0.0), Point::mm(20.0, 5.0)] {
+        t.hover(&mut doc, Some((q, q)), mm(0.3));
+        if q != Point::mm(20.0, 5.0) {
+            t.click(&mut doc).unwrap();
+        }
+    }
+    t.flip_arc();
+    assert!(t.click(&mut doc).unwrap());
+    let arc = doc.project().board.graphics.iter().last().unwrap();
+    assert!(matches!(arc.shape, Shape::Arc { sweep, .. } if (sweep + 270.0).abs() < 1e-6), "{:?}", arc.shape);
 }

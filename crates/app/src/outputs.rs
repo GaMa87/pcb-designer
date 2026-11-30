@@ -329,13 +329,8 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         if fit {
             pane.canvas.request_fit();
         }
-        let b = |measuring: bool, icon, name, about, action| ToolButton {
-            tool: measuring,
-            icon,
-            name,
-            about,
-            action: Some(action),
-        };
+        let b =
+            |measuring: bool, icon, name, about, action| ToolButton::new(measuring, icon, name, about, Some(action));
         let select = [b(false, Icon::Select, "Select", "Point at objects to see what they are.", Action::ToolSelect)];
         let measure = [b(true, Icon::Measure, "Measure", "Measure distances between two points.", Action::ToolMeasure)];
         let id = egui::Id::unique("gerber_toolbar");

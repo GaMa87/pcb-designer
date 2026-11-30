@@ -3,6 +3,7 @@
 use model::{EntryDir, LabelKind, LabelShape};
 use view::Document;
 use view::bend::Corners;
+use view::drawing::Draw;
 use view::sch_tools::{POWER_NAMES, SchPlacer, SchTool};
 
 use crate::fields::{self, grid, label, row};
@@ -22,13 +23,8 @@ pub enum Pick {
 /// Floating tool bar over the schematic canvas. With `sim` (the Simulation
 /// panel or tab is open) a group with the Probe tool and Run. Returns what was clicked.
 pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &Keymap, sim: bool) -> Option<Pick> {
-    let b = |tool, icon, about, action| ToolButton {
-        tool: Pick::Tool(tool),
-        icon,
-        name: SchTool::label(tool),
-        about,
-        action: Some(action),
-    };
+    let b =
+        |tool, icon, about, action| ToolButton::new(Pick::Tool(tool), icon, SchTool::label(tool), about, Some(action));
     let select = [b(
         SchTool::Select,
         Icon::Select,
@@ -52,7 +48,11 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
         b(SchTool::Power, Icon::Power, "Place a power port (GND, +3V3, ...): connects to its net.", Action::SchPower),
         b(SchTool::Label, Icon::Label, "Name a net: local, global or hierarchical labels.", Action::SchLabel),
         b(SchTool::Text, Icon::Text, "Write a free text: a note on the sheet.", Action::SchText),
-        b(SchTool::Line, Icon::Line, "Draw lines on the sheet: solid or dashed, no connection.", Action::SchLine),
+        toolbar::draw_tools(
+            |d| Pick::Tool(SchTool::Draw(d)),
+            [Action::SchLine, Action::SchRect, Action::SchCircle, Action::SchArc, Action::SchPolygon],
+            "Draw lines on the sheet, solid or dashed. Drawings connect nothing.",
+        ),
         b(SchTool::Junction, Icon::Junction, "Connect crossing wires with a junction dot.", Action::SchJunction),
         b(
             SchTool::NoConnect,
@@ -74,21 +74,21 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
             "Click wires and pins to plot their voltages and currents in the simulation.",
             Action::SchProbe,
         ),
-        ToolButton {
-            tool: Pick::Run,
-            icon: Icon::Play,
-            name: "Run simulation",
-            about: "Run the analysis the Simulation panel shows.",
-            action: Some(Action::RunSimulation),
-        },
+        ToolButton::new(
+            Pick::Run,
+            Icon::Play,
+            "Run simulation",
+            "Run the analysis the Simulation panel shows.",
+            Some(Action::RunSimulation),
+        ),
     ];
-    let place = [ToolButton {
-        tool: Pick::Tool(SchTool::Place),
-        icon: Icon::Place,
-        name: "Place",
-        about: "Placing a part from the library. Esc stops.",
-        action: None,
-    }];
+    let place = [ToolButton::new(
+        Pick::Tool(SchTool::Place),
+        Icon::Place,
+        "Place",
+        "Placing a part from the library. Esc stops.",
+        None,
+    )];
     let placing: &[ToolButton<Pick>] = if sch.tool() == SchTool::Place { &place } else { &[] };
     let sim: &[ToolButton<Pick>] = if sim || sch.tool() == SchTool::Probe { &simulation } else { &[] };
     let id = egui::Id::unique("sch_toolbar");
@@ -171,13 +171,9 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &Document) {
                     .to_string(),
             );
         }
-        SchTool::Line => {
-            grid(ui, "sch_tool", |ui| line_rows(ui, &mut s.line_width, &mut s.line));
-            help = Some(
-                "Click the points of the line. Click the last point again or press Esc to finish. Lines are drawings \
-                 in the frame's colour: they connect nothing."
-                    .into(),
-            );
+        SchTool::Draw(d) => {
+            grid(ui, "sch_tool", |ui| draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill));
+            help = Some(format!("{} Drawings are in the frame's colour and connect nothing.", draw_help(d)));
         }
         SchTool::Label => {
             grid(ui, "sch_tool", |ui| {
@@ -334,13 +330,41 @@ pub fn entry_dir_picker(ui: &mut egui::Ui, current: EntryDir) -> Option<EntryDir
     picked
 }
 
-/// Width and style rows of the Line tools (schematic and board).
-pub fn line_rows(ui: &mut egui::Ui, width: &mut model::Coord, style: &mut view::tools::LineStyle) {
+/// Rows of the drawing tools (schematic and board): the width, a line's style, whether
+/// other shapes are filled.
+pub fn draw_rows(
+    ui: &mut egui::Ui,
+    draw: Draw,
+    width: &mut model::Coord,
+    style: &mut view::tools::LineStyle,
+    fill: &mut bool,
+) {
     let length = |ui: &mut egui::Ui, v| crate::units::drag(ui, v, fields::MIN_DASH, model::mm(1000.0)).1;
     label(ui, "Width");
     if let (_, Some(v)) = crate::units::drag(ui, *width, 0, model::mm(100.0)) {
         *width = v;
     }
     ui.end_row();
-    fields::line_style_rows(ui, &mut style.dashed, &mut style.dash, &mut |ui, v| length(ui, v));
+    if draw == Draw::Line {
+        fields::line_style_rows(ui, &mut style.dashed, &mut style.dash, &mut |ui, v| length(ui, v));
+    }
+    if draw.can_fill() {
+        label(ui, "Filled");
+        ui.checkbox(fill, "");
+        ui.end_row();
+    }
+}
+
+/// How to draw with a drawing tool (the tool settings' help).
+pub fn draw_help(draw: Draw) -> &'static str {
+    match draw {
+        Draw::Line => "Click the points of the line. Click the last point again or press Esc to finish.",
+        Draw::Rect => "Click two opposite corners.",
+        Draw::Circle => "Click the centre, then a point on the circle.",
+        Draw::Arc => {
+            "Click the centre and the start; the end follows the pointer around the centre, / goes the \
+             other way round. Click to finish."
+        }
+        Draw::Polygon => "Click the corners. Click the first or last corner again to close it.",
+    }
 }

@@ -582,8 +582,7 @@ impl ItemEditor<'_> {
 
     /// Floating tool strip, view buttons and pointer position over the item canvas.
     fn item_toolbar(&mut self, ui: &mut egui::Ui, rect: egui::Rect, item: Item, keymap: &Keymap) {
-        let b =
-            |tool, icon, about, action| ToolButton { tool, icon, name: Tool::label(tool), about, action: Some(action) };
+        let b = |tool, icon, about, action| ToolButton::new(tool, icon, Tool::label(tool), about, Some(action));
         let select = [b(
             Tool::Select,
             Icon::Select,

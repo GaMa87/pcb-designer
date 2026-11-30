@@ -12,6 +12,7 @@ use model::*;
 use crate::bend::{self, Posture};
 pub use crate::bend::{Bend, Corners};
 use crate::document::Document;
+use crate::drawing::{Draw, Drawing, Style};
 use crate::hint::Hint;
 use crate::measure::{BoardSnap, Clearance, Measure};
 use crate::tools::LineStyle;
@@ -30,8 +31,9 @@ pub enum PcbTool {
     Measure,
     /// Free text on a board layer: a click starts typing it in place.
     Text,
-    /// Lines on a board layer (silkscreen by default).
-    Line,
+    /// Drawings on a board layer (silkscreen by default): lines, rectangles, circles,
+    /// arcs, polygons.
+    Draw(Draw),
     /// Place board parts (see [`PcbPlacer::placing`]); started from the project tree.
     Place,
 }
@@ -46,7 +48,7 @@ impl PcbTool {
         PcbTool::Keepout,
         PcbTool::Cutout,
         PcbTool::Text,
-        PcbTool::Line,
+        PcbTool::Draw(Draw::Line),
         PcbTool::Measure,
     ];
 
@@ -61,7 +63,7 @@ impl PcbTool {
             PcbTool::Cutout => "Cutout",
             PcbTool::Measure => "Measure",
             PcbTool::Text => "Text",
-            PcbTool::Line => "Line",
+            PcbTool::Draw(d) => d.label(),
             PcbTool::Place => "Place",
         }
     }
@@ -85,7 +87,7 @@ impl PcbTool {
             PcbTool::Text => {
                 "Click to place, then type · Shift+Enter new line · Enter done · Esc cancel · R rotate · F other side"
             }
-            PcbTool::Line => "Click points · click the last point again or Esc to finish · F other side",
+            PcbTool::Draw(d) => d.hint(),
             PcbTool::Place => "Click to place · R rotate · F flip side · Esc done",
         }
     }
@@ -133,10 +135,12 @@ pub struct PcbSettings {
     pub text_size: Coord,
     pub text_bold: bool,
     pub text_align: HAlign,
-    /// Layer, width and style of new lines.
+    /// Layer, width and style of new drawings: lines solid or dashed, other shapes filled
+    /// or not.
     pub line_layer: LayerId,
     pub line_width: Coord,
     pub line: LineStyle,
+    pub fill: bool,
     /// Rotation of board parts and texts being placed; the side of board parts.
     #[serde(skip)]
     pub rotation: Angle,
@@ -167,6 +171,7 @@ impl Default for PcbSettings {
             line_layer: LayerId::TOP_SILK,
             line_width: 150_000,
             line: LineStyle::default(),
+            fill: false,
             rotation: Angle::ZERO,
             side: Side::Top,
         }
@@ -274,6 +279,8 @@ pub struct PcbPlacer {
     /// The layer the via at the end of the leg being drawn goes to (L with
     /// [`PcbSettings::via_at_cursor`]): it follows the pointer and the click places it.
     via_to: Option<LayerId>,
+    /// The shape being drawn (drawing tools).
+    drawing: Drawing,
 }
 
 /// The inputs of a clash check: document revision, tool, net, layer, width, the leg's
@@ -316,6 +323,7 @@ impl Default for PcbPlacer {
             routed: None,
             via_added: None,
             via_to: None,
+            drawing: Drawing::default(),
         }
     }
 }
@@ -387,7 +395,7 @@ impl PcbPlacer {
     }
 
     pub fn in_progress(&self) -> bool {
-        self.start.is_some() || !self.corners.is_empty()
+        self.start.is_some() || !self.corners.is_empty() || self.drawing.in_progress()
     }
 
     /// Net of the track being routed.
@@ -407,6 +415,7 @@ impl PcbPlacer {
         }
         self.tool = tool;
         self.start = None;
+        self.drawing.clear();
         self.via_to = None;
         self.net = None;
         self.corners.clear();
@@ -445,7 +454,7 @@ impl PcbPlacer {
             self.settings.text_layer = self.settings.text_layer.other_side();
             return;
         }
-        if self.tool == PcbTool::Line {
+        if let PcbTool::Draw(_) = self.tool {
             self.settings.line_layer = self.settings.line_layer.other_side();
             return;
         }
@@ -453,6 +462,19 @@ impl PcbPlacer {
             Side::Top => Side::Bottom,
             Side::Bottom => Side::Top,
         };
+    }
+
+    /// How new drawings look.
+    fn style(&self) -> Style {
+        let s = &self.settings;
+        Style { width: s.line_width, line: s.line, fill: s.fill }
+    }
+
+    /// `/`: the arc being drawn goes the other way round.
+    pub fn flip_arc(&mut self) {
+        if let PcbTool::Draw(d) = self.tool {
+            self.drawing.flip_arc(d);
+        }
     }
 
     /// `/`: flip which leg comes first.
@@ -497,6 +519,10 @@ impl PcbPlacer {
         if self.via_to.take().is_some() {
             self.checked = None;
             return false; // the via goes, the track goes on
+        }
+        if self.drawing.in_progress() {
+            self.drawing.clear();
+            return false;
         }
         if self.start.take().is_some() | !std::mem::take(&mut self.corners).is_empty() {
             self.cut_into = None;
@@ -873,14 +899,17 @@ impl PcbPlacer {
                 self.clearance.hover(clearance::feature_at(project, copper, raw, self.settings.layer, tol));
                 self.gap = self.clearance.pair().and_then(|(a, b)| clearance::gap(project, copper, a, b));
             }
-            PcbTool::Measure | PcbTool::Line => {
+            PcbTool::Measure | PcbTool::Draw(_) => {
                 if self.snap.as_ref().is_none_or(|s| s.revision != doc.revision) {
                     self.snap = Some(BoardSnap::build(doc.project(), doc.revision));
                 }
                 let snap = self.snap.as_ref().expect("built above");
                 let (q, on) = snap.snap(raw, snapped, tol, self.free);
                 self.cursor = Some(q);
-                self.on_copper = self.tool == PcbTool::Line && on;
+                self.on_copper = self.tool != PcbTool::Measure && on;
+                if let PcbTool::Draw(d) = self.tool {
+                    self.drawing.hover(d, Some(q));
+                }
                 if self.tool == PcbTool::Measure {
                     self.measure.hover(Some(q), on);
                 }
@@ -1011,21 +1040,16 @@ impl PcbPlacer {
                 doc.execute(Command::Insert { objects: vec![Object::Keepout(k)] }).map_err(|e| e.to_string())?;
                 Ok(true)
             }
-            PcbTool::Line => {
-                let Some(a) = self.start else {
-                    self.start = Some(p);
-                    return Ok(false);
-                };
-                if a == p {
-                    // Clicking the last point again ends the chain.
-                    self.start = None;
-                    return Ok(true);
+            PcbTool::Draw(d) => {
+                let (style, was) = (self.style(), self.drawing.in_progress());
+                let shape = self.drawing.click(d, p, &style)?;
+                let done = !self.drawing.in_progress() && (shape.is_some() || was);
+                if let Some(shape) = shape {
+                    let g = BoardGraphic { id: Id::new(), layer: self.settings.line_layer, shape };
+                    doc.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] })
+                        .map_err(|e| e.to_string())?;
                 }
-                let s = &self.settings;
-                let g = BoardGraphic { id: Id::new(), layer: s.line_layer, shape: s.line.line(a, p, s.line_width) };
-                self.start = Some(p);
-                doc.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] }).map_err(|e| e.to_string())?;
-                Ok(false)
+                Ok(done)
             }
             PcbTool::Outline => {
                 let Some(a) = self.start.take() else {
@@ -1152,9 +1176,9 @@ impl PcbPlacer {
                 }
                 g.push(PcbGhost::Target(p));
             }
-            PcbTool::Line => {
-                if let Some(a) = self.start {
-                    g.push(PcbGhost::Graphic { layer: s.line_layer, shape: s.line.line(a, p, s.line_width) });
+            PcbTool::Draw(d) => {
+                if let Some(shape) = self.drawing.ghost(d, p, &self.style()) {
+                    g.push(PcbGhost::Graphic { layer: s.line_layer, shape });
                 }
                 if self.on_copper {
                     g.push(PcbGhost::Target(p));

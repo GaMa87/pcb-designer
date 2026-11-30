@@ -23,8 +23,7 @@ pub fn toolbar(
     doc: &Document,
     keymap: &Keymap,
 ) -> Option<PcbTool> {
-    let b =
-        |tool, icon, about, action| ToolButton { tool, icon, name: PcbTool::label(tool), about, action: Some(action) };
+    let b = |tool, icon, about, action| ToolButton::new(tool, icon, PcbTool::label(tool), about, Some(action));
     let select = [b(
         PcbTool::Select,
         Icon::Select,
@@ -53,11 +52,10 @@ pub fn toolbar(
     ];
     let measure = [
         b(PcbTool::Text, Icon::Text, "Write a text on a silkscreen, copper or other layer.", Action::PcbText),
-        b(
-            PcbTool::Line,
-            Icon::Line,
-            "Draw lines on the silkscreen or another layer: solid or dashed.",
-            Action::PcbLine,
+        toolbar::draw_tools(
+            PcbTool::Draw,
+            [Action::PcbLine, Action::PcbRect, Action::PcbCircle, Action::PcbArc, Action::PcbPolygon],
+            "Draw lines on the silkscreen or another layer, solid or dashed.",
         ),
         b(
             PcbTool::Measure,
@@ -66,13 +64,13 @@ pub fn toolbar(
             Action::ToolMeasure,
         ),
     ];
-    let place = [ToolButton {
-        tool: PcbTool::Place,
-        icon: Icon::Place,
-        name: "Place",
-        about: "Placing a board part from the library. Esc stops.",
-        action: None,
-    }];
+    let place = [ToolButton::new(
+        PcbTool::Place,
+        Icon::Place,
+        "Place",
+        "Placing a board part from the library. Esc stops.",
+        None,
+    )];
     let placing: &[ToolButton<PcbTool>] = if pcb.tool() == PcbTool::Place { &place } else { &[] };
     let id = egui::Id::unique("pcb_toolbar");
     let groups: [&[ToolButton<PcbTool>]; 5] = [&select, &copper, &board, &measure, placing];
@@ -272,7 +270,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
         PcbTool::Outline => {
             help = Some("Click two corners. The outline is a graphic on the Board Outline layer.".into())
         }
-        PcbTool::Line => {
+        PcbTool::Draw(d) => {
             grid(ui, "pcb_tool", |ui| {
                 label(ui, "Layer");
                 let board = &doc.project().board;
@@ -285,14 +283,13 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                     }
                 });
                 ui.end_row();
-                crate::sch_ui::line_rows(ui, &mut s.line_width, &mut s.line);
+                crate::sch_ui::draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill);
             });
-            help = Some(
-                ("Click the points of the line. Click the last point again or press Esc to finish. F moves \
-                 it to the other side. Lines snap to pads, vias, track ends and other drawings (Alt: free). \
-                 Lines on copper have no net.")
-                    .to_string(),
-            );
+            help = Some(format!(
+                "{} F moves it to the other side. Points snap to pads, vias, track ends and other drawings \
+                 (Alt: the grid only). Drawings on copper have no net.",
+                crate::sch_ui::draw_help(d)
+            ));
         }
         PcbTool::Place => {
             let Some(part) = pcb.placing.and_then(|p| doc.project().library.parts.get(p)) else { return };

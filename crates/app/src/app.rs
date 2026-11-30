@@ -22,6 +22,7 @@ use view::sch_tools::{SchPlacer, SchSettings, SchTool};
 
 use crate::name_prompt::NamePrompt;
 use crate::sheet_picker::SheetPicker;
+use view::drawing::Draw;
 use view::project_libs::{self, MissingLibrary};
 use view::tools::Tool;
 use view::{Document, Interaction, KeyAction, LibraryDoc, ViewId, ViewKind};
@@ -2692,7 +2693,11 @@ impl PcbApp {
             Action::SchBusEntry => SchTool::BusEntry,
             Action::SchLabel => SchTool::Label,
             Action::SchText => SchTool::Text,
-            Action::SchLine => SchTool::Line,
+            Action::SchLine => SchTool::Draw(Draw::Line),
+            Action::SchRect => SchTool::Draw(Draw::Rect),
+            Action::SchCircle => SchTool::Draw(Draw::Circle),
+            Action::SchArc => SchTool::Draw(Draw::Arc),
+            Action::SchPolygon => SchTool::Draw(Draw::Polygon),
             Action::SchPower => SchTool::Power,
             Action::SchJunction => SchTool::Junction,
             Action::SchNoConnect => SchTool::NoConnect,
@@ -2700,6 +2705,8 @@ impl PcbApp {
             Action::SchProbe => SchTool::Probe,
             Action::ToolSelect => SchTool::Select,
             Action::Posture => {
+                // Turns the arc being drawn; else flips the wire's or track's corner.
+                self.sch.flip_arc();
                 self.sch.toggle_posture();
                 return true;
             }
@@ -2748,7 +2755,11 @@ impl PcbApp {
             Action::PcbKeepout => PcbTool::Keepout,
             Action::PcbCutout => PcbTool::Cutout,
             Action::PcbText => PcbTool::Text,
-            Action::PcbLine => PcbTool::Line,
+            Action::PcbLine => PcbTool::Draw(Draw::Line),
+            Action::PcbRect => PcbTool::Draw(Draw::Rect),
+            Action::PcbCircle => PcbTool::Draw(Draw::Circle),
+            Action::PcbArc => PcbTool::Draw(Draw::Arc),
+            Action::PcbPolygon => PcbTool::Draw(Draw::Polygon),
             Action::MeasureClearance => {
                 if self.pcb.tool() != PcbTool::Measure {
                     self.set_pcb_tool(PcbTool::Measure);
@@ -2760,6 +2771,8 @@ impl PcbApp {
             Action::ToolMeasure => PcbTool::Measure,
             Action::ToolSelect => PcbTool::Select,
             Action::Posture => {
+                // Turns the arc being drawn; else flips the wire's or track's corner.
+                self.pcb.flip_arc();
                 self.pcb.toggle_posture();
                 return true;
             }
@@ -2790,7 +2803,7 @@ impl PcbApp {
                 self.pcb.rotate();
                 return true;
             }
-            Action::Flip if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Line) => {
+            Action::Flip if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Draw(_)) => {
                 self.pcb.flip();
                 return true;
             }
@@ -3186,6 +3199,10 @@ impl PcbApp {
             | Action::SchLabel
             | Action::SchText
             | Action::SchLine
+            | Action::SchRect
+            | Action::SchCircle
+            | Action::SchArc
+            | Action::SchPolygon
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -3202,6 +3219,10 @@ impl PcbApp {
             | Action::MeasureClearance
             | Action::PcbText
             | Action::PcbLine
+            | Action::PcbRect
+            | Action::PcbCircle
+            | Action::PcbArc
+            | Action::PcbPolygon
             | Action::PcbNextLayer
             | Action::NextRouteMode
             | Action::PanelProject
@@ -3336,6 +3357,10 @@ impl PcbApp {
             | Action::SchLabel
             | Action::SchText
             | Action::SchLine
+            | Action::SchRect
+            | Action::SchCircle
+            | Action::SchArc
+            | Action::SchPolygon
             | Action::SchPower
             | Action::SchJunction
             | Action::SchNoConnect
@@ -3353,6 +3378,10 @@ impl PcbApp {
             | Action::MeasureClearance
             | Action::PcbText
             | Action::PcbLine
+            | Action::PcbRect
+            | Action::PcbCircle
+            | Action::PcbArc
+            | Action::PcbPolygon
             | Action::PcbNextLayer
             | Action::NextRouteMode => None,
             Action::PanelProject
