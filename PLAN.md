@@ -1817,8 +1817,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   two offset triangle fans so their hairline gaps cover each other. Used as the window
   icon everywhere. The `.app` (`scripts/bundle-macos.sh`) has the Liquid Glass icon
   instead: `crates/app/macos/AppIcon.icon`, an Icon Composer document (`icon.json`: a
-  solder-mask green gradient fill, one opaque copper layer `Assets/copper.svg` on the full
-  1024 canvas, the artwork scaled by 1024/824, drills as holes). Xcode 26's `actool`
+  solder-mask green gradient fill and one glass group: the opaque copper layer
+  `Assets/copper.svg` on the full 1024 canvas, the artwork scaled by 1024/824, with holes
+  for the drills, over `drills.svg`, dark circles a little larger than the holes, so the
+  copper keeps its glass edge around them). Xcode 26's `actool`
   compiles it into `Assets.car` (`CFBundleIconName`) and an `AppIcon.icns` for older
   macOS; without it (Command Line Tools only) the script falls back to the flat PNG.
   Edit it in Icon Composer (in Xcode's `Contents/Applications`) or by hand. Gotcha: the

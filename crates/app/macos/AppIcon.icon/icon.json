@@ -8,6 +8,10 @@
         {
           "image-name": "copper.svg",
           "name": "copper"
+        },
+        {
+          "image-name": "drills.svg",
+          "name": "drills"
         }
       ],
       "shadow": {

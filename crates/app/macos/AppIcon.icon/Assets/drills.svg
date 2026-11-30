@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The drills under copper.svg's holes, a little larger so no green shows at the
+       holes' edges. Same coordinates and scaling as copper.svg. -->
+  <g transform="translate(512 512) scale(1.2427) translate(-512 -512)" fill="#102a1d">
+    <circle cx="300" cy="334" r="36"/>
+    <circle cx="300" cy="574" r="36"/>
+    <circle cx="550" cy="704" r="30"/>
+  </g>
+</svg>
