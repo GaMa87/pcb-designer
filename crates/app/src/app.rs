@@ -5519,7 +5519,13 @@ impl TreeBehavior<'_> {
         if fit {
             pane.canvas.request_fit();
         }
-        let dragged = pane.grip_drag.as_ref().and_then(|d| d.at).or_else(|| pane.it.drag_position());
+        // A tool's position only on the canvas under the pointer (sheets share the tool).
+        let placing = match kind {
+            ViewKind::Schematic => self.sch.position(),
+            ViewKind::Board => self.pcb.position(),
+        }
+        .filter(|_| pane.canvas.cursor_world.is_some());
+        let dragged = pane.grip_drag.as_ref().and_then(|d| d.at).or_else(|| pane.it.drag_position()).or(placing);
         toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.grid, pane.it.snap);
         if (pane.it.grid, pane.it.snap) != (grid, snap) {
             self.panes.share_grid(view);

@@ -636,7 +636,9 @@ impl ItemEditor<'_> {
         if fit {
             self.tab.canvas.request_fit();
         }
-        let dragged = self.tab.grip_drag.as_ref().and_then(|d| d.at).or_else(|| self.tab.it.drag_position());
+        let placing = self.tab.placer.position().filter(|_| self.tab.canvas.cursor_world.is_some());
+        let dragged =
+            self.tab.grip_drag.as_ref().and_then(|d| d.at).or_else(|| self.tab.it.drag_position()).or(placing);
         toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, dragged, self.tab.it.grid, self.tab.it.snap);
     }
 

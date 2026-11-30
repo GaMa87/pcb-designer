@@ -868,6 +868,12 @@ impl SchPlacer {
         })
     }
 
+    /// Where the part being placed or the next point of a drawing goes (snapped), for the
+    /// position readout; `None` for other tools.
+    pub fn position(&self) -> Option<Point> {
+        matches!(self.tool, SchTool::Place | SchTool::Draw(_)).then_some(self.cursor).flatten()
+    }
+
     /// What to preview at the cursor.
     pub fn ghosts(&self) -> Vec<SchGhost> {
         let Some(p) = self.cursor else { return Vec::new() };

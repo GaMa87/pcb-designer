@@ -875,6 +875,12 @@ impl PcbPlacer {
 
     /// Track the cursor: `raw` position and grid-snapped position. Routing snaps to
     /// copper within `tol` (a few pixels).
+    /// Where the footprint being placed (its origin) or the next point of a drawing goes
+    /// (snapped), for the position readout; `None` for other tools.
+    pub fn position(&self) -> Option<Point> {
+        matches!(self.tool, PcbTool::Place | PcbTool::Draw(_)).then_some(self.cursor).flatten()
+    }
+
     pub fn hover(&mut self, doc: &mut Document, p: Option<(Point, Point)>, tol: Coord) {
         let p = p.filter(|_| self.tool != PcbTool::Text || doc.text_edit().is_none());
         let Some((raw, snapped)) = p else {

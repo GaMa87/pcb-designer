@@ -231,6 +231,12 @@ impl Placer {
         }
     }
 
+    /// Where the pin or pad being placed or the next point of a drawing goes (snapped),
+    /// for the position readout; `None` for other tools.
+    pub fn position(&self) -> Option<Point> {
+        (matches!(self.tool, Tool::Pin | Tool::Pad) || self.tool.draw().is_some()).then_some(self.cursor).flatten()
+    }
+
     /// Track the (snapped) cursor.
     pub fn hover(&mut self, p: Option<Point>) {
         if let Some(d) = self.tool.draw() {
