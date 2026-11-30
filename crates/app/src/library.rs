@@ -376,7 +376,6 @@ impl ItemEditor<'_> {
         self.tab.it.reset();
         self.tab.placer.set_tool(Tool::Select, None);
         self.tab.view.set_preview(&[]);
-        self.tab.fields.forget();
         self.tab.revision = self.lib.doc.revision;
         if let Some(item) = item {
             let g = match item {

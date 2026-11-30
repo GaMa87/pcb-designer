@@ -234,11 +234,6 @@ pub struct SettingsWindow {
     pub recording: Option<Action>,
     /// The port being typed (applied when valid).
     port_text: Option<String>,
-    /// The KiCad folder being typed.
-    kicad_text: Option<String>,
-    /// The ngspice path being typed.
-    /// The ngspice library path being typed.
-    ngspice_lib_text: Option<String>,
     /// What was found for the simulation settings (the settings it was for, the text).
     ngspice_found: Option<(sim::EngineSettings, Result<String, String>)>,
     /// A Choose… file dialog, for this path.
@@ -277,12 +272,10 @@ impl SettingsWindow {
             match field {
                 PathField::Kicad => {
                     settings.kicad_dir = Some(path);
-                    self.kicad_text = None;
                     changes.kicad_dir = true;
                 }
                 PathField::NgspiceLibrary => {
                     settings.ngspice_library = Some(path);
-                    self.ngspice_lib_text = None;
                     changes.ngspice = true;
                 }
             }
@@ -652,15 +645,11 @@ impl SettingsWindow {
         });
         let shown = settings.kicad_dir().map(|p| p.display().to_string()).unwrap_or_default();
         rows.row(ui, "KiCad library folder", Some("Where File → Download KiCad libraries puts them."), |ui| {
-            let text = self.kicad_text.get_or_insert_with(|| shown.clone());
-            let r = ui.add(egui::TextEdit::singleline(text).desired_width(320.0));
-            if r.lost_focus() && *text != shown {
+            let id = ui.make_persistent_id("kicad_dir");
+            if let (_, Some(text)) = crate::fields::committed(ui, id, &shown, false, |e| e.desired_width(320.0)) {
                 settings.kicad_dir = (!text.trim().is_empty()).then(|| text.trim().into());
                 changes.kicad_dir = true;
                 changes.save = true;
-            }
-            if !r.has_focus() {
-                self.kicad_text = None;
             }
             if ui.button("Choose…").clicked() {
                 let dialog = crate::file_dialog::FileDialog::new().set_title("KiCad library folder");
@@ -669,7 +658,6 @@ impl SettingsWindow {
         });
         reset(ui, rows, || {
             settings.kicad_dir = None;
-            self.kicad_text = None;
             settings.library_tabs = None;
             changes.kicad_dir = true;
             changes.library_tabs = true;
@@ -695,9 +683,9 @@ impl SettingsWindow {
         });
         let help = "Empty: the ngspice that comes with the app (or NGSPICE_LIBRARY when set). Or a \
                     libngspice of your own (ngspice.dll on Windows).";
-        let (label, text) = ("ngspice library", &mut self.ngspice_lib_text);
+        let label = "ngspice library";
         let choose = (&mut self.dialog, PathField::NgspiceLibrary);
-        if let Some(path) = path_row(ui, rows, label, help, &settings.ngspice_library, text, choose) {
+        if let Some(path) = path_row(ui, rows, label, help, &settings.ngspice_library, choose) {
             settings.ngspice_library = path;
             changes.ngspice = true;
             changes.save = true;
@@ -727,14 +715,13 @@ impl SettingsWindow {
         reset(ui, rows, || {
             settings.ngspice_library = None;
             settings.simulation_process_only = false;
-            self.ngspice_lib_text = None;
             changes.ngspice = true;
             changes.save = true;
         });
     }
 }
 
-/// A file path row: typed (applied when the field loses focus) or chosen in `choose`'s
+/// A file path row: typed (applied on Enter or when the field loses focus) or chosen in `choose`'s
 /// file dialog (applied when it is answered). Returns the typed path when it changed
 /// (`None` inside: empty, found automatically).
 fn path_row(
@@ -743,19 +730,16 @@ fn path_row(
     label: &str,
     help: &str,
     path: &Option<std::path::PathBuf>,
-    typing: &mut Option<String>,
     (dialog, field): (&mut Dialog<PathField>, PathField),
 ) -> Option<Option<std::path::PathBuf>> {
     let shown = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
     let mut out = None;
     rows.row(ui, label, Some(help), |ui| {
-        let text = typing.get_or_insert_with(|| shown.clone());
-        let r = ui.add(egui::TextEdit::singleline(text).hint_text("automatic").desired_width(320.0));
-        if r.lost_focus() && *text != shown {
+        let id = ui.make_persistent_id(("path", label));
+        if let (_, Some(text)) =
+            crate::fields::committed(ui, id, &shown, false, |e| e.hint_text("automatic").desired_width(320.0))
+        {
             out = Some((!text.trim().is_empty()).then(|| text.trim().into()));
-        }
-        if !r.has_focus() {
-            *typing = None;
         }
         if ui.button("Choose…").clicked() {
             dialog.open(ui.ctx(), crate::file_dialog::FileDialog::new().set_title(label), Kind::PickFile, field);

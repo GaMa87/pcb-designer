@@ -699,13 +699,5 @@ fn net_classes(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<Strin
 /// A text field that hands back its text when editing ends (Enter or focus lost) with a
 /// change; while it has focus it keeps its own text.
 fn committed_text(ui: &mut egui::Ui, id: egui::Id, current: &str, width: f32) -> Option<String> {
-    let mut text = ui.data_mut(|d| d.get_temp::<String>(id)).unwrap_or_else(|| current.to_string());
-    let r = ui.add(egui::TextEdit::singleline(&mut text).id(id).desired_width(width));
-    if r.has_focus() {
-        ui.data_mut(|d| d.insert_temp(id, text.clone()));
-        None
-    } else {
-        ui.data_mut(|d| d.remove_temp::<String>(id));
-        (r.lost_focus() && text != current).then_some(text)
-    }
+    fields::committed(ui, id, current, false, |e| e.desired_width(width)).1
 }

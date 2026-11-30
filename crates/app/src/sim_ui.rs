@@ -52,8 +52,6 @@ pub struct SimPanel {
     /// The stale simulations as last checked, and when (and at which revision) that was.
     stale: HashSet<Id>,
     stale_checked: Option<(Instant, u64)>,
-    /// Text being typed into value fields, and those that didn't parse.
-    texts: FxHashMap<egui::Id, String>,
     pub si: crate::fields::SiFields,
     filter: String,
     show_all: bool,
@@ -194,7 +192,6 @@ impl SimPanel {
         self.failed.clear();
         self.stale.clear();
         self.stale_checked = None;
-        self.texts.clear();
         self.si.clear();
         self.netlist = None;
         self.plots.clear();
@@ -896,16 +893,12 @@ impl SimPanel {
                     label(ui, "List");
                     let key = egui::Id::unique(("sim_step_list", id));
                     let shown = values.iter().map(|v| si::format(*v, unit)).collect::<Vec<_>>().join(", ");
-                    let focused = ui.memory(|m| m.has_focus(key));
-                    let buf = self.texts.entry(key).or_insert_with(|| shown.clone());
-                    if !focused {
-                        buf.clone_from(&shown);
-                    }
-                    let r = ui
-                        .add(egui::TextEdit::singleline(buf).id(key).desired_width(160.0).hint_text("1k, 2.2k, 4.7k"));
-                    if r.lost_focus() {
+                    let (_, text) = crate::fields::committed(ui, key, &shown, false, |e| {
+                        e.desired_width(160.0).hint_text("1k, 2.2k, 4.7k")
+                    });
+                    if let Some(text) = text {
                         let parsed: Option<Vec<f64>> =
-                            buf.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(si::parse).collect();
+                            text.split([',', ';']).map(str::trim).filter(|t| !t.is_empty()).map(si::parse).collect();
                         if let Some(v) = parsed {
                             *values = v;
                         }
@@ -1351,21 +1344,16 @@ impl SimPanel {
                         setup.supplies.push(s);
                     }
                 }
-                self.texts.clear();
                 self.si.clear();
             }
             ui.add_space(4.0);
             label(ui, "Extra SPICE lines (.param, .options, models)");
             let id = egui::Id::unique("sim_extra");
-            let focused = ui.memory(|m| m.has_focus(id));
-            let buf = self.texts.entry(id).or_insert_with(|| setup.extra.clone());
-            if !focused {
-                buf.clone_from(&setup.extra);
-            }
-            let r = ui
-                .add(egui::TextEdit::multiline(buf).id(id).code_editor().desired_rows(3).desired_width(f32::INFINITY));
-            if r.lost_focus() && *buf != setup.extra {
-                setup.extra = buf.clone();
+            let (_, text) = crate::fields::committed(ui, id, &setup.extra, true, |e| {
+                e.code_editor().desired_rows(3).desired_width(f32::INFINITY)
+            });
+            if let Some(text) = text {
+                setup.extra = text;
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {

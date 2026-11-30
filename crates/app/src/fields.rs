@@ -13,7 +13,6 @@ pub struct Fields {
     group: Option<u64>,
     /// A grouped widget was dragged or edited this frame.
     active: bool,
-    texts: FxHashMap<egui::Id, String>,
 }
 
 impl Fields {
@@ -29,10 +28,6 @@ impl Fields {
     /// Undo group for continuous edits.
     pub fn group(&mut self) -> u64 {
         *self.group.get_or_insert_with(new_group)
-    }
-
-    pub fn forget(&mut self) {
-        self.texts.clear();
     }
 
     /// Text field committed on Enter / focus loss. Returns the new text if it changed.
@@ -66,15 +61,8 @@ impl Fields {
         hint: &str,
     ) -> Option<String> {
         let id = ui.make_persistent_id(salt);
-        let focused = ui.memory(|m| m.has_focus(id));
-        let buf = self.texts.entry(id).or_insert_with(|| current.to_string());
-        if !focused {
-            buf.clear();
-            buf.push_str(current);
-        }
         let width = value_width(ui).unwrap_or(width.min(ui.available_width()));
-        let r = ui.add(egui::TextEdit::singleline(buf).id(id).desired_width(width).hint_text(hint));
-        (r.lost_focus() && buf != current).then(|| buf.clone())
+        committed(ui, id, current, false, |e| e.desired_width(width).hint_text(hint)).1
     }
 
     /// Monospace multi-line text, committed on focus loss or ⌘Enter. Returns the new
@@ -87,19 +75,7 @@ impl Fields {
         rows: usize,
     ) -> Option<String> {
         let id = ui.make_persistent_id(salt);
-        let focused = ui.memory(|m| m.has_focus(id));
-        let buf = self.texts.entry(id).or_insert_with(|| current.to_string());
-        if !focused {
-            buf.clear();
-            buf.push_str(current);
-        }
-        let r =
-            ui.add(egui::TextEdit::multiline(buf).id(id).code_editor().desired_rows(rows).desired_width(f32::INFINITY));
-        let submit = r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.command);
-        if submit {
-            ui.memory_mut(|m| m.surrender_focus(id));
-        }
-        ((r.lost_focus() || submit) && buf != current).then(|| buf.clone())
+        committed(ui, id, current, true, |e| e.code_editor().desired_rows(rows).desired_width(f32::INFINITY)).1
     }
 
     /// A category: a text field with a menu of `suggestions` (from [`categories`]).
@@ -704,13 +680,12 @@ pub fn power_style_combo(
 /// Text that isn't a value shows red and isn't committed.
 #[derive(Default)]
 pub struct SiFields {
-    texts: FxHashMap<egui::Id, String>,
-    invalid: std::collections::HashSet<egui::Id>,
+    /// Fields whose text isn't a value: the text, shown red until it's fixed.
+    invalid: FxHashMap<egui::Id, String>,
 }
 
 impl SiFields {
     pub fn clear(&mut self) {
-        self.texts.clear();
         self.invalid.clear();
     }
 
@@ -739,37 +714,68 @@ impl SiFields {
     ) -> Option<Option<f64>> {
         let id = egui::Id::unique(salt);
         let shown = value.map_or(String::new(), |v| si::format(v, unit));
-        let focused = ui.memory(|m| m.has_focus(id));
-        let bad = self.invalid.contains(&id);
-        let buf = self.texts.entry(id).or_insert_with(|| shown.clone());
-        if !focused && !bad {
-            buf.clone_from(&shown);
-        }
+        let bad = self.invalid.get(&id).cloned();
         let width = value_width(ui).unwrap_or(width);
-        let mut edit = egui::TextEdit::singleline(buf).id(id).desired_width(width).hint_text(empty);
-        if bad {
-            edit = edit.text_color(theme::error());
+        let current = bad.as_deref().unwrap_or(&shown);
+        let (r, text) = committed(ui, id, current, false, |mut e| {
+            e = e.desired_width(width).hint_text(empty);
+            if bad.is_some() {
+                e = e.text_color(theme::error());
+            }
+            e
+        });
+        if bad.is_some() {
+            r.on_hover_text(format!("Not a value: type a number with an optional prefix, like 10m or 1.5k{unit}"));
         }
-        let r = ui.add(edit);
-        if bad {
-            r.clone()
-                .on_hover_text(format!("Not a value: type a number with an optional prefix, like 10m or 1.5k{unit}"));
-        }
-        if !r.lost_focus() {
-            return None;
-        }
-        let text = buf.trim().to_string();
+        let text = text?.trim().to_string();
         let new = if text.is_empty() && !empty.is_empty() {
             None
         } else if let Some(v) = si::parse(&text) {
             Some(v)
         } else {
-            self.invalid.insert(id);
+            self.invalid.insert(id, text);
             return None;
         };
         self.invalid.remove(&id);
         (new != value).then_some(new)
     }
+}
+
+/// A text field that commits its text on Enter (single line), ⌘Enter (multi-line, where
+/// Enter is a new line) and on focus loss, however the focus goes (a click elsewhere
+/// drops it before the field is drawn); Esc drops the edit. While edited it keeps its
+/// own text (egui temp data under `id`), else it shows `current`. `style` sets the
+/// field up. Returns its response and the text to commit when it differs from `current`.
+pub fn committed(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    current: &str,
+    multiline: bool,
+    style: impl FnOnce(egui::TextEdit<'_>) -> egui::TextEdit<'_>,
+) -> (egui::Response, Option<String>) {
+    let key = id.with("committed");
+    let editing = ui.data(|d| d.get_temp::<String>(key));
+    let mut text = editing.clone().unwrap_or_else(|| current.to_string());
+    let edit = if multiline { egui::TextEdit::multiline(&mut text) } else { egui::TextEdit::singleline(&mut text) };
+    let r = ui.add(style(edit.id(id)));
+    let submit = multiline && r.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.command);
+    if submit {
+        ui.memory_mut(|m| m.surrender_focus(id));
+    } else if r.has_focus() {
+        ui.data_mut(|d| d.insert_temp(key, text));
+        return (r, None);
+    }
+    if editing.is_none() {
+        return (r, None);
+    }
+    ui.data_mut(|d| d.remove::<String>(key));
+    let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    (r, (!escape && text != current).then_some(text))
+}
+
+/// Enter was pressed in the single-line field of `r` (it gave up the focus for it).
+pub fn entered(ui: &egui::Ui, r: &egui::Response) -> bool {
+    r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
 /// Generic combo over `options`; returns the newly chosen value.

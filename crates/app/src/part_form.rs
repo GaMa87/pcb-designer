@@ -321,14 +321,12 @@ impl PartForm {
             part.properties.remove(&k);
         }
         ui.horizontal(|ui| {
-            ui.add(
+            let r = ui.add(
                 egui::TextEdit::singleline(&mut self.new_property).hint_text("New property name").desired_width(200.0),
             );
             let key = self.new_property.trim().to_string();
-            if ui
-                .add_enabled(!key.is_empty() && !part.properties.contains_key(&key), egui::Button::new("Add"))
-                .clicked()
-            {
+            let ok = !key.is_empty() && !part.properties.contains_key(&key);
+            if ui.add_enabled(ok, egui::Button::new("Add")).clicked() || (ok && fields::entered(ui, &r)) {
                 part.properties.insert(key, String::new());
                 self.new_property.clear();
             }

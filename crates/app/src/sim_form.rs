@@ -325,9 +325,11 @@ fn params_ui(ui: &mut egui::Ui, f: &mut Fields, new_param: &mut String, id: Id, 
         m.params.remove(&k);
     }
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(new_param).hint_text("Parameter name (BV, RS, …)").desired_width(200.0));
+        let r =
+            ui.add(egui::TextEdit::singleline(new_param).hint_text("Parameter name (BV, RS, …)").desired_width(200.0));
         let key = new_param.trim().to_string();
-        if ui.add_enabled(!key.is_empty() && !m.params.contains_key(&key), egui::Button::new("Add")).clicked() {
+        let ok = !key.is_empty() && !m.params.contains_key(&key);
+        if ui.add_enabled(ok, egui::Button::new("Add")).clicked() || (ok && fields::entered(ui, &r)) {
             m.params.insert(key, String::new());
             new_param.clear();
         }
@@ -465,15 +467,17 @@ impl ComponentForm {
         ui.allocate_ui_with_layout(row, egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let key = self.new_param.trim().to_string();
             let taken = names.iter().any(|(n, _)| n.eq_ignore_ascii_case(&key));
-            if ui.add_enabled(!key.is_empty() && !taken, egui::Button::new("Add")).clicked() {
-                params.insert(key, "0".into());
-                self.new_param.clear();
-            }
-            ui.add(
+            let ok = !key.is_empty() && !taken;
+            let add = ui.add_enabled(ok, egui::Button::new("Add")).clicked();
+            let r = ui.add(
                 egui::TextEdit::singleline(&mut self.new_param)
                     .hint_text("Override another parameter")
                     .desired_width(ui.available_width()),
             );
+            if add || (ok && fields::entered(ui, &r)) {
+                params.insert(key, "0".into());
+                self.new_param.clear();
+            }
         });
     }
 

@@ -857,8 +857,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   box's width measured the last frame), the signal column the rest of
   `fields::form_width`, names truncated; an egui grid gave its cells more than asked and
   ran past the panel. Every edit is one
-  `SetSimulation`; value fields keep their own text buffer while focused and keep text
-  that doesn't parse (red, not committed). ngspice is
+  `SetSimulation`; value fields (`SiFields`) keep text that doesn't parse (red, not
+  committed). ngspice is
   looked for once (when the panel shows or on Run; `SimPanel::engine`) and again when
   a setting changes; the Settings page caches its own lookup per `EngineSettings` and
   shows what's in use (and the executable sweeps use).
@@ -1808,6 +1808,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   a part plus its text would share nothing). Via sizes keep a 0.05 mm ring per via;
   rotation is disabled when a selected footprint is locked. The panel shows differing
   values as "mixed" (`units::drag_mixed`, combos with `None`, indeterminate checkboxes).
+- **Text fields** commit through `fields::committed`: Enter (multi-line: ⌘Enter) or
+  focus loss, Esc drops the edit. It keeps the edit in egui temp data while focused and
+  commits whenever it finds an edit without focus: a click elsewhere drops the focus
+  before the field is drawn, so a "reset the buffer while unfocused" check ahead of the
+  field (as most fields had) lost the edit. DragValues commit on their own. Fields that
+  add something (a parameter, a property) add on Enter too (`fields::entered`).
 - **Properties** (`properties.rs`): a symbol and a footprint both have the component's
   Footprint variant combo (`variant_combo`); on the board it leaves out "no footprint"
   variants, which would delete the selected footprint. Text fields keep their typed

@@ -8,7 +8,6 @@ use editor_core::copper::{CopperItem, Flag};
 use editor_core::query::pin_pad_names;
 use egui::RichText;
 use model::*;
-use rustc_hash::FxHashMap;
 use view::Document;
 use view::interaction::new_group;
 
@@ -20,10 +19,6 @@ pub struct Properties {
     group: Option<u64>,
     /// A grouped widget is being dragged or edited this frame.
     active: bool,
-    texts: FxHashMap<(ObjectId, &'static str), String>,
-    /// Text fields being edited: their buffers aren't reset to the model's value. Usually
-    /// one; two in the frame where focus moves from one to another.
-    editing: Vec<(ObjectId, &'static str)>,
     sim: crate::sim_form::ComponentForm,
 }
 
@@ -54,9 +49,6 @@ impl Properties {
         if !self.active && self.group.take().is_some() {
             cx.doc.close_group();
         }
-        let live: Vec<ObjectId> = selection.to_vec();
-        self.texts.retain(|(id, _), _| live.contains(id));
-        self.editing.retain(|(id, _)| live.contains(id));
     }
 
     fn run(&mut self, cx: &mut Ctx, cmd: Command, grouped: bool) {
@@ -80,10 +72,7 @@ impl Properties {
         self.edit(ui, target, label, current, true)
     }
 
-    /// A text field showing `current` until it is edited. The buffer follows the model
-    /// except while this field is being edited: focus can move to a field drawn earlier
-    /// in the same frame, so "not focused" alone would reset the buffer before the field
-    /// reports losing focus, and the edit would be lost.
+    /// A text field showing `current` until it is edited ([`crate::fields::committed`]).
     fn edit(
         &mut self,
         ui: &mut egui::Ui,
@@ -92,24 +81,12 @@ impl Properties {
         current: &str,
         multiline: bool,
     ) -> Option<String> {
-        let key = (target, label);
-        let id = ui.make_persistent_id(key);
-        let editing = self.editing.contains(&key);
-        let buf = self.texts.entry(key).or_insert_with(|| current.to_string());
-        if !editing {
-            buf.clear();
-            buf.push_str(current);
-        }
-        let edit =
-            if multiline { egui::TextEdit::multiline(buf).desired_rows(3) } else { egui::TextEdit::singleline(buf) };
-        let r = ui.add(edit.id(id).desired_width(f32::INFINITY));
-        let buf = &self.texts[&key];
-        if r.has_focus() && !editing {
-            self.editing.push(key);
-        } else if !r.has_focus() && editing {
-            self.editing.retain(|k| *k != key);
-        }
-        (r.lost_focus() && buf != current).then(|| buf.clone())
+        let id = ui.make_persistent_id((target, label));
+        crate::fields::committed(ui, id, current, multiline, |e| {
+            let e = if multiline { e.desired_rows(3) } else { e };
+            e.desired_width(f32::INFINITY)
+        })
+        .1
     }
 
     /// Length in the display unit, edited by dragging or typing; at least `min` mm.
