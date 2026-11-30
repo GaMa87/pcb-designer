@@ -1815,7 +1815,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - **App icon:** `cargo run -p render --example app_icon -- crates/app/assets/icon.png`
   (committed; deterministic). Drawn on black and white to recover alpha; the squircle is
   two offset triangle fans so their hairline gaps cover each other. Used as the window
-  icon everywhere; `scripts/bundle-macos.sh` builds the `.app` with `AppIcon.icns`.
+  icon everywhere. The `.app` (`scripts/bundle-macos.sh`) has the Liquid Glass icon
+  instead: `crates/app/macos/AppIcon.icon`, an Icon Composer document (`icon.json`: a
+  solder-mask green gradient fill, one opaque copper layer `Assets/copper.svg` on the full
+  1024 canvas, the artwork scaled by 1024/824, drills as holes). Xcode 26's `actool`
+  compiles it into `Assets.car` (`CFBundleIconName`) and an `AppIcon.icns` for older
+  macOS; without it (Command Line Tools only) the script falls back to the flat PNG.
+  Edit it in Icon Composer (in Xcode's `Contents/Applications`) or by hand. Gotcha: the
+  glass closes an open stroked SVG path with a visible hairline chord, so each trace
+  segment is its own `<line>`. `swift scripts/icon-preview.swift APP OUT` draws the
+  bundle's icon as macOS shows it, without installing.
   Unbundled (`cargo run`) macOS shows the app as `pcb-designer`; `setProcessName` and an
   embedded `__info_plist` don't change that.
 - **Clipboard:** egui-winit turns ⌘/Ctrl+X/C/V into `Event::Cut/Copy/Paste(text)`, not
@@ -2360,8 +2369,8 @@ defers.
 - The long-press pick list in library item tabs (cycling by clicking works there).
 - Item tabs: a "Keep preview open" action and a "Close tab" key; a way to discard a
   listed library's unsaved changes short of removing it from the project.
-- macOS: a Liquid Glass app icon made with Icon Composer (needs Xcode's `actool`); more
-  content in the title strip; "Fill" on title double-click (no public API, zooms today).
+- macOS: more content in the title strip; "Fill" on title double-click (no public API,
+  zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
 - Tabs in several windows (a second monitor): egui viewports, an `egui_tiles` tree per
   window, "Move to new window" in the tab menu (no cross-window drag in egui), closing a

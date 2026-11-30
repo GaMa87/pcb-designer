@@ -37,6 +37,11 @@ software one).
 copies it to /Applications). Run from the bundle, the app is named "PCB Designer" in the
 menu bar and Dock; run with `cargo run`, macOS uses the binary's name, `pcb-designer`.
 
+The bundle's Liquid Glass icon is compiled from `crates/app/macos/AppIcon.icon` (edit it
+in Xcode's Icon Composer) and needs Xcode 26 or later; with only the Command Line Tools
+installed, the bundle gets the flat icon. `swift scripts/icon-preview.swift APP OUT` draws
+a bundle's icon as macOS shows it.
+
 ## Browser build (experimental)
 
 The app also runs in the browser (WebGPU: a recent Chrome, Edge, Safari or Firefox);

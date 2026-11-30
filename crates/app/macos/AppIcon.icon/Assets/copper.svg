@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The traces, pads and via of crates/render/examples/app_icon.rs, scaled from the
+       824 pt body of the flat icon to the full 1024 canvas. Drills are holes. -->
+  <g transform="translate(512 512) scale(1.2427) translate(-512 -512)" fill="#e8b45c">
+    <!-- Each segment on its own: the glass closes an open path with a hairline. -->
+    <g stroke="#e8b45c" stroke-width="64" stroke-linecap="round">
+      <line x1="370" y1="334" x2="560" y2="334"/>
+      <line x1="560" y1="334" x2="730" y2="504"/>
+      <line x1="730" y1="504" x2="730" y2="674"/>
+      <line x1="370" y1="574" x2="420" y2="574"/>
+      <line x1="420" y1="574" x2="518" y2="672"/>
+    </g>
+    <path fill-rule="evenodd" d="M222 334a78 78 0 1 0 156 0a78 78 0 1 0 -156 0ZM270 334a30 30 0 1 0 60 0a30 30 0 1 0 -60 0ZM222 574a78 78 0 1 0 156 0a78 78 0 1 0 -156 0ZM270 574a30 30 0 1 0 60 0a30 30 0 1 0 -60 0ZM494 704a56 56 0 1 0 112 0a56 56 0 1 0 -112 0ZM526 704a24 24 0 1 0 48 0a24 24 0 1 0 -48 0Z"/>
+    <rect x="670" y="629" width="120" height="150" rx="22"/>
+  </g>
+</svg>
