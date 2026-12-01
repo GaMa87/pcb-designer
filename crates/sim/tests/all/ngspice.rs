@@ -675,3 +675,38 @@ fn switches_and_potentiometers() {
     // 0 at pin 1 (IN), 1 at pin 3 (GND).
     assert!(near(r.op_voltage("W").unwrap(), 7.0, 1e-6));
 }
+
+#[test]
+fn switches_toggle_during_a_transient() {
+    let mut b = Bench::new();
+    b.dc(10.0, "IN", "GND");
+    let (push, _) = b.place("SW_Push", "", &["IN", "P"]);
+    b.place("Resistor", "1k", &["P", "GND"]);
+    let (spdt, _) = b.place("SW_SPDT", "", &["IN", "A", "B"]);
+    b.place("Resistor", "1k", &["A", "GND"]);
+    b.place("Resistor", "1k", &["B", "GND"]);
+    // Open, closes at 10 ms; the changeover starts at B and goes to A at 5 ms.
+    b.update_component(push, |c| {
+        c.sim.params.insert("toggle".into(), "10m".into());
+    });
+    b.update_component(spdt, |c| {
+        c.sim.params.insert("state".into(), "1".into());
+        c.sim.params.insert("toggle".into(), "5m".into());
+    });
+    // Steps far coarser than the toggle's precision: it is a breakpoint.
+    let tran = b.analysis(AnalysisKind::Tran { stop: 20e-3, step: Some(1e-3), start: 0.0, max_step: Some(1e-3) });
+    let Some(r) = ok(&b, &tran) else { return };
+    let t = r.scale().unwrap();
+    let at = |net: &str, time: f64| r.voltage(net).unwrap().at(t, time).unwrap();
+    assert!(at("P", 9.99e-3) < 1e-3);
+    assert!(near(at("P", 10.01e-3), 10.0, 1e-2), "{}", at("P", 10.01e-3));
+    assert!(near(at("B", 4.99e-3), 10.0, 1e-2));
+    assert!(at("A", 4.99e-3) < 1e-3);
+    assert!(near(at("A", 5.01e-3), 10.0, 1e-2));
+    assert!(at("B", 5.01e-3) < 1e-3);
+    // An operating point takes the initial states.
+    let a = op(&mut b);
+    let r = ok(&b, &a).unwrap();
+    assert!(r.op_voltage("P").unwrap() < 1e-3);
+    assert!(near(r.op_voltage("B").unwrap(), 10.0, 1e-2));
+}

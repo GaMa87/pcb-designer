@@ -68,6 +68,24 @@ impl SimModel {
         }
     }
 
+    /// Whether a switch of this model can flip during a transient: its subcircuit declares
+    /// [`TOGGLE`]. Copies of the built-in switches made before it don't (update the part).
+    pub fn can_toggle(&self) -> bool {
+        let SimDevice::Subckt { text } = &self.device else { return false };
+        self.control() == Some(SimControl::Switch)
+            && SubcktHeader::parse(text).is_some_and(|h| h.params.iter().any(|p| p.eq_ignore_ascii_case(TOGGLE)))
+    }
+
+    /// When a component's switch flips during a transient (its [`TOGGLE`] parameter, else
+    /// the model's), in seconds; `None`: never (unset, 0 or not a positive number).
+    pub fn toggle_time(&self, component: &ComponentSim) -> Option<f64> {
+        if self.control() != Some(SimControl::Switch) {
+            return None;
+        }
+        let text = component.params.get(TOGGLE).or_else(|| self.params.get(TOGGLE))?;
+        crate::si::parse(text).filter(|t| *t > 0.0)
+    }
+
     /// Problems of the model itself (its text and pin count), `pins` being the mapped
     /// pins (explicit or automatic).
     pub fn problems(&self, pins: usize) -> Vec<String> {
@@ -112,6 +130,11 @@ impl SimModel {
         out
     }
 }
+
+/// A switch's parameter: the time of a transient (seconds) at which its `state` flips
+/// (open ↔ closed, A ↔ B); 0: never. The state is the initial one, which an operating point,
+/// AC and DC sweeps use.
+pub const TOGGLE: &str = "toggle";
 
 /// A part's setting changed on the schematic while simulating (see [`SimModel::control`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -404,6 +427,8 @@ impl ModelCard {
 pub struct SubcktHeader {
     pub name: String,
     pub ports: Vec<String>,
+    /// The parameters it declares (`params: state=0 ron=0.05`), by name as written.
+    pub params: Vec<String>,
 }
 
 impl SubcktHeader {
@@ -412,9 +437,30 @@ impl SubcktHeader {
         let line = lines.iter().find(|l| l.to_ascii_lowercase().starts_with(".subckt"))?;
         let mut tokens = line.split_whitespace().skip(1);
         let name = tokens.next()?.to_string();
-        let ports =
-            tokens.take_while(|t| !t.contains('=') && !t.eq_ignore_ascii_case("params:")).map(str::to_string).collect();
-        Some(SubcktHeader { name, ports })
+        let mut ports = Vec::new();
+        let mut params = Vec::new();
+        let mut in_params = false;
+        for t in tokens {
+            // `params:` (or `params:a=1`) and the first `k=v` end the ports.
+            let t = match t.split_once(':') {
+                Some((head, rest)) if head.eq_ignore_ascii_case("params") => {
+                    in_params = true;
+                    rest
+                }
+                _ => t,
+            };
+            match t.split_once('=') {
+                Some((k, _)) => {
+                    in_params = true;
+                    if !k.is_empty() {
+                        params.push(k.to_string());
+                    }
+                }
+                None if !in_params && !t.is_empty() => ports.push(t.to_string()),
+                None => {}
+            }
+        }
+        Some(SubcktHeader { name, ports, params })
     }
 }
 
@@ -1093,6 +1139,30 @@ mod tests {
         let exp = pwl.with_kind("Exponential");
         assert!((exp.at(0.49e-3) - 1.0).abs() < 0.01, "risen to v2");
         assert!(exp.at(1.5e-3).abs() < 0.01, "back to v1");
+    }
+
+    #[test]
+    fn subckt_headers_and_toggles() {
+        let h = SubcktHeader::parse(".subckt SW 1 2 params: state=0 ron=0.05\n.ends").unwrap();
+        assert_eq!((h.ports, h.params), (vec!["1".to_string(), "2".into()], vec!["state".to_string(), "ron".into()]));
+        let h = SubcktHeader::parse(".subckt X a b PARAMS:r=1 pos=0.5\n.ends").unwrap();
+        assert_eq!((h.ports.len(), h.params), (2, vec!["r".to_string(), "pos".into()]));
+        let h = SubcktHeader::parse(".subckt X a b c\n.ends").unwrap();
+        assert_eq!((h.ports.len(), h.params.len()), (3, 0));
+
+        let mut m = SimModel::new(SimDevice::Subckt { text: crate::builtin::generate::sims::SWITCH.into() });
+        m.params.insert("state".into(), "0".into());
+        assert!(m.can_toggle());
+        let mut c = ComponentSim::default();
+        assert_eq!(m.toggle_time(&c), None);
+        c.params.insert(TOGGLE.into(), "10m".into());
+        assert_eq!(m.toggle_time(&c), Some(0.01));
+        c.params.insert(TOGGLE.into(), "0".into());
+        assert_eq!(m.toggle_time(&c), None);
+        // A copy made before toggles: the header doesn't declare it.
+        let old = ".subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9\nR1 1 2 {state > 0.5 ? ron : roff}\n.ends";
+        m.device = SimDevice::Subckt { text: old.into() };
+        assert!(!m.can_toggle());
     }
 
     #[test]

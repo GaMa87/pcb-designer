@@ -336,6 +336,34 @@ fn plural(n: usize) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
+/// A switch's two states by its `state`: on/off, or a changeover's throw (three ports).
+fn switch_states(model: &SimModel) -> [&'static str; 2] {
+    let ports = match &model.device {
+        SimDevice::Subckt { text } => SubcktHeader::parse(text).map_or(0, |h| h.ports.len()),
+        _ => 0,
+    };
+    if ports == 3 { ["COM to A", "COM to B"] } else { ["Open", "Closed"] }
+}
+
+/// "closed", "open, closes at 10 ms", "COM to B, to A at 5 ms".
+fn switch_note(model: &SimModel, sim: &ComponentSim) -> String {
+    let names = switch_states(model);
+    let state = model.control_value(SimControl::Switch, sim) as usize;
+    let now = names[state].to_string();
+    let now = if now.starts_with("COM") { now } else { now.to_lowercase() };
+    match model.toggle_time(sim).filter(|_| model.can_toggle()) {
+        None => now,
+        Some(t) => {
+            let at = si::format(t, "s");
+            match names[1 - state] {
+                "Open" => format!("{now}, opens at {at}"),
+                "Closed" => format!("{now}, closes at {at}"),
+                other => format!("{now}, {} at {at}", other.trim_start_matches("COM ")),
+            }
+        }
+    }
+}
+
 /// The Simulation rows of a component in Properties.
 #[derive(Default)]
 pub struct ComponentForm {
@@ -360,6 +388,7 @@ impl ComponentForm {
             Some(m) if matches!(m.device, SimDevice::VoltageSource | SimDevice::CurrentSource) => {
                 c.sim.source.clone().unwrap_or_default().describe(unit(m))
             }
+            Some(m) if m.control() == Some(SimControl::Switch) => switch_note(m, &c.sim),
             _ => match c.sim.params.len() {
                 0 => String::new(),
                 1 => "1 override".to_string(),
@@ -401,26 +430,73 @@ impl ComponentForm {
                     new.sim.source = None;
                 }
             }
+            SimDevice::Subckt { .. } if model.control() == Some(SimControl::Switch) => {
+                self.switch_ui(ui, c.id, model, &mut new.sim);
+                self.overrides_ui(ui, c.id, model, &mut new.sim.params, &[SimControl::Switch.param(), TOGGLE]);
+            }
             SimDevice::Primitive { .. } | SimDevice::Subckt { .. } | SimDevice::Spice { .. } => {
-                self.overrides_ui(ui, c.id, model, &mut new.sim.params);
+                self.overrides_ui(ui, c.id, model, &mut new.sim.params, &[]);
             }
             _ => {}
         }
         (new != *c).then_some(new)
     }
 
+    /// A switch's state and the time of a transient it toggles at (empty: never).
+    fn switch_ui(&mut self, ui: &mut egui::Ui, id: Id, model: &SimModel, sim: &mut ComponentSim) {
+        let key = SimControl::Switch.param();
+        let state = model.control_value(SimControl::Switch, sim);
+        let toggle = model.toggle_time(sim);
+        let can_toggle = model.can_toggle();
+        let names = switch_states(model);
+        fields::grid(ui, ("sim_switch", id), |ui| {
+            label(ui, if toggle.is_some() { "Initial state" } else { "State" });
+            let options = [(0u8, names[0].to_string()), (1u8, names[1].to_string())];
+            if let Some(v) = fields::combo(ui, ("sim_switch_state", id), &(state as u8), &options) {
+                let text = SimControl::Switch.format(v as f64);
+                // The part's default is no override.
+                if model.params.get(key).is_some_and(|d| SimControl::Switch.format(si::parse(d).unwrap_or(0.0)) == text)
+                {
+                    sim.params.remove(key);
+                } else {
+                    sim.params.insert(key.into(), text);
+                }
+            }
+            ui.end_row();
+            if can_toggle {
+                label(ui, "Toggles at");
+                let r = self.si.field(ui, ("sim_switch_toggle", id), toggle, "s", "never");
+                if let Some(t) = r {
+                    match t.filter(|t| *t > 0.0) {
+                        Some(t) => sim.params.insert(TOGGLE.into(), si::spice(t)),
+                        None => sim.params.remove(TOGGLE),
+                    };
+                }
+                ui.end_row();
+            }
+        });
+        if !can_toggle {
+            hint(ui, "This model can't toggle during a run (a built-in switch: update the part from its library).");
+        } else if toggle.is_some() {
+            hint(ui, &format!("In a transient: {}. Other analyses use the initial state.", switch_note(model, sim)));
+        }
+    }
+
     /// Overrides of the model's parameters: a row per parameter of the part's model (and
     /// of a primitive's card) with the part's value as the hint; empty is no override.
+    /// `skip`: parameters with rows of their own.
     fn overrides_ui(
         &mut self,
         ui: &mut egui::Ui,
         id: Id,
         model: &SimModel,
         params: &mut std::collections::BTreeMap<String, String>,
+        skip: &[&str],
     ) {
         let mut names: Vec<(String, String)> = Vec::new();
         let mut add = |k: &str, v: &str| {
-            if !names.iter().any(|(n, _)| n.eq_ignore_ascii_case(k)) {
+            if !skip.iter().any(|s| s.eq_ignore_ascii_case(k)) && !names.iter().any(|(n, _)| n.eq_ignore_ascii_case(k))
+            {
                 names.push((k.to_string(), v.to_string()));
             }
         };

@@ -329,3 +329,28 @@ fn sources_describe_their_waveforms() {
     has_line(&n, "I1 a 0 DC 0.001");
     assert_eq!(netlist::suggested_stop(b.project()), 5e-3);
 }
+
+#[test]
+fn switch_toggle_times() {
+    let mut b = Bench::new();
+    let (sw, _) = b.place("SW_Push", "", &["A", "GND"]);
+    b.update_component(sw, |c| {
+        c.sim.params.insert("toggle".into(), "10m".into());
+    });
+    let n = netlist::build(b.project(), &b.conn(), &op());
+    assert_eq!(errors(&n), Vec::<String>::new());
+    assert!(n.text.lines().any(|l| l.starts_with("XSW1 a 0 ") && l.ends_with(" toggle=0.01")), "{}", n.text);
+
+    // A copy of the part from before toggles: it says so instead of ngspice failing.
+    let mut part = b.project().library.parts.get(b.component(sw).part).unwrap().clone();
+    let old = ".subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9\nR1 1 2 {state > 0.5 ? ron : roff}\n.ends SWITCH";
+    part.sim.as_mut().unwrap().device = SimDevice::Subckt { text: old.into() };
+    b.ed.execute(editor_core::Command::Update { objects: vec![Object::LibPart(part)] }).unwrap();
+    let n = netlist::build(b.project(), &b.conn(), &op());
+    assert_eq!(errors(&n), vec!["SW1: the switch's model has no toggle time (update the part from its library)"]);
+    // Without a toggle time it still simulates.
+    b.update_component(sw, |c| {
+        c.sim.params.remove("toggle");
+    });
+    assert_eq!(errors(&netlist::build(b.project(), &b.conn(), &op())), Vec::<String>::new());
+}

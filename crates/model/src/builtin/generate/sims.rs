@@ -39,18 +39,28 @@ Is=1e-14 Rb=0.5)";
 pub const PMOS: &str = ".model MBSS84 VDMOS(pchan Vto=-1.6 Kp=0.15 Rd=3 Rs=1 Rg=10 Cgdmax=20p Cgdmin=3p Cgs=20p \
 Cjo=12p Is=1e-14 Rb=1)";
 /// A switch: closed (`ron`) when `state` is 1, open (`roff`) when 0. Pushbuttons and
-/// on/off switches; the schematic toggles `state` during a simulation.
+/// on/off switches; the schematic toggles `state` during a simulation. `toggle` > 0 flips
+/// it at that time of a transient: a PWL control (its corners are breakpoints, so the
+/// switch changes exactly then) drives an `S` switch.
 pub const SWITCH: &str = "\
-* Switch: closed (ron) when state is 1, open (roff) when 0.
-.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9
-R1 1 2 {state > 0.5 ? ron : roff}
+* Switch: closed (ron) when state is 1, open (roff) when 0; flips at toggle (s, 0: never).
+.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9 toggle=0
+.param s={state > 0.5 ? 1 : 0} t1={toggle > 0 ? toggle : 1e30}
+Vc c 0 PWL(0 {s} {t1} {s} {t1*1.000001} {1-s})
+S1 1 2 c 0 SW
+.model SW SW(VT=0.5 VH=0 RON={ron} ROFF={roff})
 .ends SWITCH";
-/// A changeover switch, nodes A COM B: COM to A when `state` is 0, to B when 1.
+/// A changeover switch, nodes A COM B: COM to A when `state` is 0, to B when 1; `toggle`
+/// as in [`SWITCH`].
 pub const SWITCH_SPDT: &str = "\
-* Changeover switch: COM to A when state is 0, to B when 1.
-.subckt SWITCH_SPDT a com b params: state=0 ron=0.05 roff=1e9
-R1 com a {state > 0.5 ? roff : ron}
-R2 com b {state > 0.5 ? ron : roff}
+* Changeover switch: COM to A when state is 0, to B when 1; flips at toggle (s, 0: never).
+.subckt SWITCH_SPDT a com b params: state=0 ron=0.05 roff=1e9 toggle=0
+.param s={state > 0.5 ? 1 : 0} t1={toggle > 0 ? toggle : 1e30}
+Vc c 0 PWL(0 {s} {t1} {s} {t1*1.000001} {1-s})
+S1 com b c 0 SW
+S2 com a 0 c SWI
+.model SW SW(VT=0.5 VH=0 RON={ron} ROFF={roff})
+.model SWI SW(VT=-0.5 VH=0 RON={ron} ROFF={roff})
 .ends SWITCH_SPDT";
 /// A potentiometer, nodes 1 W 3: `r` from 1 to 3, the wiper at `pos` (0 at 1, 1 at 3).
 pub const POT: &str = "\

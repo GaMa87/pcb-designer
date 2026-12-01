@@ -865,8 +865,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   generated parts' models (1N4148, B5819, zener with `BV=${VALUE}`, 2N3904/2N3906,
   2N7002/BSS84 as VDMOS, a Butterworth–Van Dyke crystal with `f=${VALUE}`, ferrite and
   fuse as 0.1 Ω; switches and the potentiometer as subcircuits whose `state` / `pos`
-  parameter is the control: `SWITCH` R = `state > 0.5 ? ron : roff` (a numparam
-  ternary), `SWITCH_SPDT` COM to A at 0, `POT` `r=${VALUE}` split at `pos`, 0 at pin 1,
+  parameter is the control: `SWITCH` an `S` switch driven by a PWL control inside
+  (`state`, flipped at `toggle` seconds when > 0, else at 1e30; PWL corners are
+  breakpoints, so it switches exactly then even with coarse steps; a behavioural R with
+  `time` changes up to a step late), `SWITCH_SPDT` COM to A at 0 (the inverse throw: a
+  model with VT −0.5 controlled from (0, c)), `POT` `r=${VALUE}` split at `pos`, 0 at pin 1,
   each side at least 1 mΩ; `SimModel::control` finds them by that parameter) and adds `VSource` / `ISource` and `Resistor_Sim` / `Capacitor_Sim` /
   `Inductor_Sim` (Simulation category, a "No footprint" variant only, so off the board by
   the existing rule). The `_Sim` passives share the board passives' symbols (a
@@ -1048,6 +1051,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   get a hover tooltip (pin V, I, power). `SimPanel::hover` is
   cleared each frame before the tree draws and set by the Probe tool or a hovered
   table row.
+- **Switch toggles** (`model::TOGGLE`): a component parameter like `state`.
+  `SimModel::can_toggle` is "the subcircuit header declares `toggle`"
+  (`SubcktHeader::params`); copies of the switches from before it don't, and the netlist
+  refuses a toggle time for them with "update the part" instead of ngspice failing on an
+  unknown parameter. Properties (`sim_form::switch_ui`) has State / Initial state and
+  "Toggles at" rows and leaves both out of the generic override rows. The schematic
+  control and the tuner set the initial state.
 - **Switch and potentiometer controls:** a part whose model has a `state` or `pos`
   parameter (`SimModel::control`) gets a toggle or slider (`SimOverlay::controls`, added
   after the overlay cache by `SimPanel::controls`: the component list is cached per
@@ -2692,8 +2702,9 @@ defers.
   through VCC, and there's no quiescent or switching current, so a power analysis
   shows the parts taking none. A B-source current from VCC matching each output's,
   plus a small quiescent current, would fix it.
-- Switches that change during a transient (time- or voltage-controlled), contact
-  bounce, relays; transformers and
+- Switches: several toggle times, voltage-controlled ones, contact bounce, the toggle time
+  in the tuner, sweeps and `simulate`'s `values`, the schematic control showing a
+  toggling switch; relays; transformers and
   coupled inductors (`K` lines), transmission lines.
 - Sweeps: two parameters (nested), a measurement plotted over the stepped value (the
   −3 dB point against R1), steps of other model parameters or the temperature; the Simulation

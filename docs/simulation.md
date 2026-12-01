@@ -219,7 +219,17 @@ Every Built-in part has a simulation model. Resistors, capacitors and inductors 
 value: `10k`, `4k7`, `100n`, `1M` is mega. Switches (`SW_Push`, `SW_SPST`, `SW_SPDT`) are
 0.05 Ω closed and 1 GΩ open; the `Potentiometer` takes its value as the end-to-end
 resistance. Their setting is the `state` (0 or 1) or `pos` (0 to 1) parameter: set it
-with the control on the schematic, or under the component's simulation parameters.
+with the control on the schematic, or in the component's **Simulation** section in
+Properties.
+
+A switch can also change during a transient: in Properties, pick its **Initial state**
+and type a time under **Toggles at** (e.g. `10m`). The switch flips at exactly that time
+(open → closed, closed → open, or a changeover from one throw to the other), so a
+circuit can start with the switch open and close it 10 ms in. Empty means never.
+Operating points, AC and DC sweeps use the initial state. Agents set the same
+`state` and `toggle` (seconds) parameters on the component. Switches from a project made
+with an earlier version need **Update from library** first; until then, a toggle time
+gives an error.
 
 The 74HC logic parts simulate as digital logic (ngspice's XSPICE), which stays fast
 with many gates. Their inputs switch at half the supply (the 74HC14's at about 60 % going

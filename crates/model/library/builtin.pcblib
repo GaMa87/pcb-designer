@@ -176620,7 +176620,7 @@
       "sim": {
         "device": {
           "type": "subckt",
-          "text": "* Switch: closed (ron) when state is 1, open (roff) when 0.\n.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9\nR1 1 2 {state > 0.5 ? ron : roff}\n.ends SWITCH"
+          "text": "* Switch: closed (ron) when state is 1, open (roff) when 0; flips at toggle (s, 0: never).\n.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9 toggle=0\n.param s={state > 0.5 ? 1 : 0} t1={toggle > 0 ? toggle : 1e30}\nVc c 0 PWL(0 {s} {t1} {s} {t1*1.000001} {1-s})\nS1 1 2 c 0 SW\n.model SW SW(VT=0.5 VH=0 RON={ron} ROFF={roff})\n.ends SWITCH"
         },
         "params": {
           "state": "0"
@@ -176662,7 +176662,7 @@
       "sim": {
         "device": {
           "type": "subckt",
-          "text": "* Switch: closed (ron) when state is 1, open (roff) when 0.\n.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9\nR1 1 2 {state > 0.5 ? ron : roff}\n.ends SWITCH"
+          "text": "* Switch: closed (ron) when state is 1, open (roff) when 0; flips at toggle (s, 0: never).\n.subckt SWITCH 1 2 params: state=0 ron=0.05 roff=1e9 toggle=0\n.param s={state > 0.5 ? 1 : 0} t1={toggle > 0 ? toggle : 1e30}\nVc c 0 PWL(0 {s} {t1} {s} {t1*1.000001} {1-s})\nS1 1 2 c 0 SW\n.model SW SW(VT=0.5 VH=0 RON={ron} ROFF={roff})\n.ends SWITCH"
         },
         "params": {
           "state": "0"
@@ -176709,7 +176709,7 @@
       "sim": {
         "device": {
           "type": "subckt",
-          "text": "* Changeover switch: COM to A when state is 0, to B when 1.\n.subckt SWITCH_SPDT a com b params: state=0 ron=0.05 roff=1e9\nR1 com a {state > 0.5 ? roff : ron}\nR2 com b {state > 0.5 ? ron : roff}\n.ends SWITCH_SPDT"
+          "text": "* Changeover switch: COM to A when state is 0, to B when 1; flips at toggle (s, 0: never).\n.subckt SWITCH_SPDT a com b params: state=0 ron=0.05 roff=1e9 toggle=0\n.param s={state > 0.5 ? 1 : 0} t1={toggle > 0 ? toggle : 1e30}\nVc c 0 PWL(0 {s} {t1} {s} {t1*1.000001} {1-s})\nS1 com b c 0 SW\nS2 com a 0 c SWI\n.model SW SW(VT=0.5 VH=0 RON={ron} ROFF={roff})\n.model SWI SW(VT=-0.5 VH=0 RON={ron} ROFF={roff})\n.ends SWITCH_SPDT"
         },
         "pins": [
           {

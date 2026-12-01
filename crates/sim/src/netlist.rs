@@ -525,6 +525,9 @@ impl Builder<'_> {
             SimDevice::Subckt { text } => {
                 let sub = Subckt::parse(text).ok_or("the model text has no .subckt line")?;
                 want(sub.ports)?;
+                if model.toggle_time(&c.sim).is_some() && !model.can_toggle() {
+                    return Err("the switch's model has no toggle time (update the part from its library)".into());
+                }
                 let sub_name = models.subckt(sub);
                 format!("{name} {n} {sub_name}{extra}")
             }
