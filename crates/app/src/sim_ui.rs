@@ -1023,15 +1023,19 @@ impl SimPanel {
             })
             .collect();
         let filter = self.filter.to_lowercase();
-        // Differential probes first: they aren't signals of the result by themselves.
-        let diff_rows: Vec<sim::report::Row> = a
-            .probes
-            .iter()
-            .filter_map(|p| match sim::plot::Signal::of_probe(p, conn) {
-                sim::plot::Signal::Diff(net, reference) => sim::report::diff_row(&done.result, &net, &reference),
-                _ => None,
-            })
-            .collect();
+        // Differential probes first: they aren't signals of the result by themselves. Those
+        // the run measured stay while unticked (like nets and currents), until a run
+        // without them.
+        let mut diffs: Vec<(String, String)> = Vec::new();
+        for p in a.probes.iter().chain(&done.probes) {
+            if let sim::plot::Signal::Diff(net, reference) = sim::plot::Signal::of_probe(p, conn)
+                && !diffs.contains(&(net.clone(), reference.clone()))
+            {
+                diffs.push((net, reference));
+            }
+        }
+        let diff_rows: Vec<sim::report::Row> =
+            diffs.iter().filter_map(|(net, reference)| sim::report::diff_row(&done.result, net, reference)).collect();
         let rows: Vec<&sim::report::Row> = diff_rows
             .iter()
             .chain(&done.rows)

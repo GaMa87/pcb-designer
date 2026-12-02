@@ -909,7 +909,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   user closed it (`plot_closed`). Ticking a row in the panel's result table adds or
   removes a `Probe` (one `SetSimulation`). The table's rows are the result's signals
   (`report::rows`) plus, on top, each differential probe's (`report::diff_row`: not a
-  signal of the result by itself, so without it the probe looked missing). Trace colours: `style::trace_color`, an
+  signal of the result by itself, so without it the probe looked missing), of the
+  analysis' probes and the run's (`Finished::probes`), so an unticked one stays until a
+  run without it, as nets and currents do. Trace colours: `style::trace_color`, an
   8-colour categorical palette per theme checked for colour-vision deficiency; past 8
   colours repeat dashed; a probe's colour is its index. Missing signals carry a reason
   (`plot::Missing`, `missing_reason`: net gone, not simulated, pin not in the model,
