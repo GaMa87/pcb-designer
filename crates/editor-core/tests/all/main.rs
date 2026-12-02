@@ -12,6 +12,7 @@ mod editing;
 mod erc;
 mod fields;
 mod footprintless;
+mod images;
 mod library_update;
 mod net_classes;
 mod netlist;

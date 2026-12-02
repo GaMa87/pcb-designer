@@ -51,3 +51,29 @@ fn symbol_fields_are_listed() {
     assert_eq!(objects.len(), 2 * symbols);
     assert!(objects.iter().any(|o| o["text"]["text"] == "${REF}"));
 }
+
+#[test]
+fn images_are_added_on_board_layers_and_sheets() {
+    let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10mm' height='5mm'><circle cx='5' cy='5' r='4'/></svg>";
+    execute(
+        &mut host,
+        json!({"command": "add_image", "layer": 100, "pos": [20_000_000, 5_000_000], "svg": svg, "name": "logo.svg"}),
+    )
+    .unwrap();
+    execute(&mut host, json!({"command": "add_image", "pos": [0, 0], "svg": svg, "width": 20_000_000})).unwrap();
+    let p = host.doc.project();
+    assert_eq!(p.images.len(), 1, "the same SVG is shared");
+    let b = p.board.images.iter().next().unwrap();
+    assert_eq!((b.at.size.w, b.at.size.h), (10_000_000, 5_000_000));
+    let s = p.schematic.images.iter().next().unwrap();
+    assert_eq!((s.at.size.w, s.at.size.h), (20_000_000, 10_000_000));
+    let bad = execute(&mut host, json!({"command": "add_image", "pos": [0, 0], "svg": "no svg"}));
+    assert!(bad.is_err());
+    // Images are listed; their files (with the SVG) only when asked for.
+    let all = ask(&mut host, Request::ListObjects { kind: None, offset: 0, limit: 1000 }).unwrap();
+    let types: Vec<&str> = all["objects"].as_array().unwrap().iter().filter_map(|o| o["type"].as_str()).collect();
+    assert!(types.contains(&"board_image") && types.contains(&"sch_image") && !types.contains(&"image"));
+    let files = ask(&mut host, Request::ListObjects { kind: Some(ObjectKind::Image), offset: 0, limit: 10 }).unwrap();
+    assert_eq!(files["objects"][0]["svg"], svg);
+}

@@ -7,7 +7,7 @@
 //! (`invert` swaps the two), paint more than half transparent leaves no mark. Strokes
 //! count as the areas they cover, clip paths clip, gradients count as the average of
 //! their stops. Texts (convert them to paths first), embedded bitmaps, masks and filters
-//! are left out with a warning.
+//! are left out with a warning, and so is what lies outside the page.
 //!
 //! The result is in the SVG's own units, centred on the origin with y up; [`Art::place`]
 //! scales it to a placed image's size and position. Conversions are cached by content.
@@ -54,6 +54,18 @@ impl Art {
         (per(at.size.w, self.width), per(at.size.h, self.height))
     }
 
+    /// The size the SVG asks for (`width` and `height`, CSS pixels at 96 per inch), or 20
+    /// mm across when that is under 1 mm or over 200 mm.
+    pub fn natural_size(&self) -> model::Size {
+        let mm = |px: f64| (px * 25.4 / 96.0 * 1e6).round() as Coord;
+        let (w, h) = (mm(self.width), mm(self.height));
+        if (1_000_000..=200_000_000).contains(&w.max(h)) && w.min(h) > 0 {
+            return model::Size { w, h };
+        }
+        let scale = 20e6 / w.max(h).max(1) as f64;
+        model::Size { w: (w as f64 * scale).round().max(1.0) as Coord, h: (h as f64 * scale).round().max(1.0) as Coord }
+    }
+
     /// The image's size at `width` nm across, keeping its aspect ratio.
     pub fn size_at_width(&self, width: Coord) -> model::Size {
         let h = if self.width > 0.0 { width as f64 * self.height / self.width } else { width as f64 };
@@ -94,8 +106,10 @@ pub fn convert_uncached(svg: &str, invert: bool) -> Result<Art, String> {
         painter.warn("texts are left out: convert them to paths");
     }
     painter.group(tree.root(), tsp::Transform::identity(), 1.0);
-    let shapes: Vec<Shape> = painter
-        .ink
+    // What lies outside the page isn't shown (as in a browser).
+    let page = vec![vec![vec![[0.0, 0.0], [width, 0.0], [width, height], [0.0, height]]]];
+    let ink = intersection(&painter.ink, &page);
+    let shapes: Vec<Shape> = ink
         .into_iter()
         .map(|s| {
             s.into_iter().map(|c| c.into_iter().map(|[x, y]| [x - width / 2.0, height / 2.0 - y]).collect()).collect()

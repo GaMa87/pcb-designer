@@ -5,7 +5,7 @@
 The schematic sheets, the board, library items, the Gerber viewer and the simulation plot
 open in tabs, which can be split side by side by dragging them. A project is a folder of
 any name holding a `project.pcbproj` and the design's JSON files (`library.json`,
-`schematic.json`, `board.json`). **File → Open** (⌘O) opens one, ⌘S saves it; Save As
+`schematic.json`, `board.json`), plus the SVG files of its images in `images/`. **File → Open** (⌘O) opens one, ⌘S saves it; Save As
 asks for a new folder (or an existing project's).
 
 ## Tool bars

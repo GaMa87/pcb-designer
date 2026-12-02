@@ -4,7 +4,7 @@
 //! component positions go to `<project>/output/assembly/`.
 
 pub mod assembly;
-mod bridge;
+
 pub mod excellon;
 pub mod job;
 pub mod layers;
@@ -19,7 +19,7 @@ use editor_core::copper::BoardConnectivity;
 use model::*;
 use serde::{Deserialize, Serialize};
 
-pub use bridge::bridge_holes;
+pub use editor_core::bridge::bridge_holes;
 pub use layers::FileKind;
 
 /// The export folder inside a project folder.

@@ -171,6 +171,12 @@ fn clip_paths_clip() {
 }
 
 #[test]
+fn what_lies_outside_the_page_is_cut_off() {
+    let a = art(r#"<rect x="90" y="-10" width="20" height="20"/><rect x="200" y="200" width="5" height="5"/>"#);
+    assert!(close(area(&a), 100.0, 1e-6), "{}", area(&a));
+}
+
+#[test]
 fn curves_are_smooth() {
     let a = art(r##"<circle cx="50" cy="50" r="40"/>"##);
     let exact = std::f64::consts::PI * 1600.0;

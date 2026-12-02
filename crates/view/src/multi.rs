@@ -103,6 +103,7 @@ fn get(object: &Object, prop: Prop) -> Option<Value> {
         }
         (Prop::Layer, O::BoardGraphic(g)) if g.layer != LayerId::OUTLINE => Value::Layer(g.layer),
         (Prop::Layer, O::BoardText(t)) => Value::Layer(t.layer),
+        (Prop::Layer, O::BoardImage(i)) => Value::Layer(i.layer),
         (Prop::CopperLayer, O::Track(t)) => Value::Layer(t.layer),
         (Prop::CopperLayer, O::Zone(z)) => Value::Layer(z.layer),
         (Prop::Locked, O::Track(t)) => Value::Flag(t.locked),
@@ -125,6 +126,10 @@ fn get(object: &Object, prop: Prop) -> Option<Value> {
         (Prop::Rotation, O::Symbol(s)) => Value::Angle(s.rotation),
         (Prop::Rotation, O::Footprint(f)) => Value::Angle(f.rotation),
         (Prop::Mirrored, O::Symbol(s)) => Value::Flag(s.mirror),
+        (Prop::Rotation, O::BoardImage(i)) => Value::Angle(i.at.rotation),
+        (Prop::Rotation, O::SchImage(i)) => Value::Angle(i.at.rotation),
+        (Prop::Mirrored, O::BoardImage(i)) => Value::Flag(i.at.mirror),
+        (Prop::Mirrored, O::SchImage(i)) => Value::Flag(i.at.mirror),
         _ => return None,
     })
 }
@@ -149,6 +154,7 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
             g.layer = l
         }
         (Prop::Layer, O::BoardText(t), Value::Layer(l)) if l != LayerId::OUTLINE => t.layer = l,
+        (Prop::Layer, O::BoardImage(i), Value::Layer(l)) if l != LayerId::OUTLINE => i.layer = l,
         (Prop::CopperLayer, O::Track(t), Value::Layer(l)) => t.layer = l,
         (Prop::CopperLayer, O::Zone(z), Value::Layer(l)) => z.layer = l,
         (Prop::Locked, O::Track(t), Value::Flag(b)) => t.locked = b,
@@ -175,6 +181,10 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
         (Prop::Rotation, O::Symbol(s), Value::Angle(a)) => s.rotation = a,
         (Prop::Rotation, O::Footprint(f), Value::Angle(a)) => f.rotation = a,
         (Prop::Mirrored, O::Symbol(s), Value::Flag(b)) => s.mirror = b,
+        (Prop::Rotation, O::BoardImage(i), Value::Angle(a)) => i.at.rotation = a,
+        (Prop::Rotation, O::SchImage(i), Value::Angle(a)) => i.at.rotation = a,
+        (Prop::Mirrored, O::BoardImage(i), Value::Flag(b)) => i.at.mirror = b,
+        (Prop::Mirrored, O::SchImage(i), Value::Flag(b)) => i.at.mirror = b,
         _ => {}
     }
 }

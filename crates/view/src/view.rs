@@ -67,6 +67,7 @@ impl ViewKind {
                     | ObjectKind::Label
                     | ObjectKind::SchText
                     | ObjectKind::SchGraphic
+                    | ObjectKind::SchImage
                     | ObjectKind::SymbolField
             ),
             ViewKind::Board => kind.is_board(),
@@ -432,6 +433,7 @@ impl View {
                     .chain(s.labels.ids().map(ObjectId::Label))
                     .chain(s.texts.ids().map(ObjectId::SchText))
                     .chain(s.graphics.ids().map(ObjectId::SchGraphic))
+                    .chain(s.images.ids().map(ObjectId::SchImage))
                     .chain(s.fields.ids().map(ObjectId::SymbolField))
                     .collect()
             }
@@ -447,6 +449,7 @@ impl View {
                     .chain(b.keepouts.ids().map(ObjectId::Keepout))
                     .chain(b.graphics.ids().map(ObjectId::BoardGraphic))
                     .chain(b.texts.ids().map(ObjectId::BoardText))
+                    .chain(b.images.ids().map(ObjectId::BoardImage))
                     .collect()
             }
         };
@@ -501,6 +504,17 @@ impl View {
                             .iter()
                             .filter(|f| f.component == cid)
                             .map(|f| ObjectId::Footprint(f.id)),
+                    ),
+                }
+            } else if kind == ObjectKind::Image {
+                // A changed image file redraws where it's placed.
+                let image = c.id.raw();
+                match self.kind {
+                    ViewKind::Schematic => ids.extend(
+                        project.schematic.images.iter().filter(|i| i.image == image).map(|i| ObjectId::SchImage(i.id)),
+                    ),
+                    ViewKind::Board => ids.extend(
+                        project.board.images.iter().filter(|i| i.image == image).map(|i| ObjectId::BoardImage(i.id)),
                     ),
                 }
             } else if self.kind.shows(kind) {
@@ -720,6 +734,7 @@ impl View {
                 SchGhost::Label(lab) => draw_label(lab, l, &mut p),
                 SchGhost::Text(t) => p.text(l.text, t, pal().sch_text.with_alpha(0x90), &|s| s.to_string(), false),
                 SchGhost::Shape(shape) => p.shape(l.frame, shape, pal().sch_frame, None),
+                SchGhost::Image { svg, at } => p.image(l.frame, svg, at, pal().sch_frame),
                 SchGhost::Sheet { rect, name } => {
                     let sheet = Sheet {
                         id: Id::from_u128(0),
@@ -795,6 +810,11 @@ impl View {
                         inst.color = inst.color.with_alpha((inst.color.0[3] as u16 * 3 / 4) as u8);
                         (layer, inst)
                     }));
+                }
+                PcbGhost::Image { layer: l, ref svg, ref at } => {
+                    let mut p = Painter::default();
+                    p.image(layer, svg, at, board_layer_color(l).with_alpha(0xc0));
+                    out.extend(p.out);
                 }
                 PcbGhost::Zone { layer: l, ref points } => {
                     let color = board_layer_color(l).with_alpha(0xc0);
@@ -1083,8 +1103,14 @@ impl View {
             }
             out.push((layer, inst));
         }
-        if matches!(id, ObjectId::Symbol(_) | ObjectId::Footprint(_) | ObjectId::Sheet(_))
-            && let Some(b) = p.bounds
+        if matches!(
+            id,
+            ObjectId::Symbol(_)
+                | ObjectId::Footprint(_)
+                | ObjectId::Sheet(_)
+                | ObjectId::BoardImage(_)
+                | ObjectId::SchImage(_)
+        ) && let Some(b) = p.bounds
         {
             let fill = if hover { pal().hover.with_alpha(0x18) } else { pal().selection_fill };
             let size = [(b.width() as f64 * 1e-6) as f32, (b.height() as f64 * 1e-6) as f32];
@@ -1383,6 +1409,26 @@ impl View {
                     if let Some(&layer) = l.map.get(&g.layer) {
                         p.shape(layer, &g.shape, board_layer_color(g.layer), None);
                     }
+                })
+                .is_some(),
+            (Layers::Board(l), ObjectId::BoardImage(i)) => project
+                .board
+                .images
+                .get(i)
+                .map(|im| {
+                    if let Some(&layer) = l.map.get(&im.layer) {
+                        let svg = project.images.get(im.image).map_or("", |f| f.svg.as_str());
+                        p.image(layer, svg, &im.at, board_layer_color(im.layer));
+                    }
+                })
+                .is_some(),
+            (Layers::Sch(l), ObjectId::SchImage(i)) => project
+                .schematic
+                .images
+                .get(i)
+                .map(|im| {
+                    let svg = project.images.get(im.image).map_or("", |f| f.svg.as_str());
+                    p.image(l.frame, svg, &im.at, pal().sch_frame);
                 })
                 .is_some(),
             (Layers::Board(l), ObjectId::BoardText(i)) => project

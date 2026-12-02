@@ -71,6 +71,13 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
             [Action::SchLine, Action::SchRect, Action::SchCircle, Action::SchArc, Action::SchPolygon],
             "Draw lines on the sheet, solid or dashed. Drawings connect nothing.",
         ),
+        ToolButton::new(
+            Pick::Tool(SchTool::Image),
+            Icon::Image,
+            "Image",
+            "Place an SVG image (a logo) on the sheet, in the frame's colour.",
+            None,
+        ),
     ];
     let simulation = [
         b(
@@ -119,6 +126,16 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &Document) {
              Simulation panel shows if it's a sweep, else to the first transient, AC or DC sweep.")
                     .to_string(),
             )
+        }
+        SchTool::Image => {
+            if let Some(image) = &mut sch.image {
+                grid(ui, "sch_tool", |ui| image_rows(ui, image));
+            }
+            help = Some(
+                "Click where the image's centre goes. It's drawn in the frame's colour: its dark parts, light \
+                 ones cut out of them (Invert in Properties swaps that). R rotates, X mirrors."
+                    .into(),
+            );
         }
         SchTool::Sheet => {
             let name = sch.new_sheet.as_deref().unwrap_or_default();
@@ -383,4 +400,21 @@ pub fn draw_help(draw: Draw) -> &'static str {
         }
         Draw::Polygon => "Click the corners. Click the first or last corner again to close it.",
     }
+}
+
+/// The file, width and height of the image the Image tool places (in a two-column grid).
+/// Width and height keep the image's proportions.
+pub fn image_rows(ui: &mut egui::Ui, image: &mut view::image_tool::ImagePlacing) {
+    row(ui, "File", image.name.clone());
+    let (w, h) = (image.size.w as f64, image.size.h as f64);
+    label(ui, "Width");
+    if let (_, Some(v)) = crate::units::drag(ui, image.size.w, model::mm(0.1), model::mm(1000.0)) {
+        image.size = model::Size { w: v, h: (v as f64 * h / w).round().max(1.0) as model::Coord };
+    }
+    ui.end_row();
+    label(ui, "Height");
+    if let (_, Some(v)) = crate::units::drag(ui, image.size.h, model::mm(0.1), model::mm(1000.0)) {
+        image.size = model::Size { w: (v as f64 * w / h).round().max(1.0) as model::Coord, h: v };
+    }
+    ui.end_row();
 }

@@ -144,10 +144,13 @@ pub enum ViolationKind {
     ZoneNet,
     Unconnected,
     Unrouted,
+    /// An image whose SVG is missing or can't be read, or that draws nothing: it's left
+    /// out of the Gerber files.
+    Image,
 }
 
 impl ViolationKind {
-    pub const ALL: [ViolationKind; 11] = [
+    pub const ALL: [ViolationKind; 12] = [
         ViolationKind::Short,
         ViolationKind::Clearance,
         ViolationKind::Keepout,
@@ -159,6 +162,7 @@ impl ViolationKind {
         ViolationKind::ZoneNet,
         ViolationKind::Unconnected,
         ViolationKind::Unrouted,
+        ViolationKind::Image,
     ];
 
     pub fn label(self) -> &'static str {
@@ -174,6 +178,7 @@ impl ViolationKind {
             ViolationKind::ZoneNet => "Zone net",
             ViolationKind::Unconnected => "Unconnected copper",
             ViolationKind::Unrouted => "Unrouted",
+            ViolationKind::Image => "Image",
         }
     }
 
@@ -190,6 +195,7 @@ impl ViolationKind {
             ViolationKind::ZoneNet => "zone_net",
             ViolationKind::Unconnected => "unconnected",
             ViolationKind::Unrouted => "unrouted",
+            ViolationKind::Image => "image",
         }
     }
 

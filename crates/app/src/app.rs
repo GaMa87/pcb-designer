@@ -358,6 +358,10 @@ enum Chosen {
     SaveBuiltinCopy(u64, Option<Then>),
     /// Point the missing library file at the chosen one.
     LocateLibrary(PathBuf),
+    /// The SVG the Image tool places, on the board or else the schematic.
+    Image {
+        board: bool,
+    },
 }
 
 /// A part dragged from the Project tree or the Parts panel onto a canvas. Over a canvas
@@ -398,6 +402,10 @@ enum Deferred {
     Tune(Id),
     /// "Place remaining units" in a schematic's context menu: of this component.
     PlaceRemaining(Id),
+    /// The Image tool was picked: ask for the file (board or schematic).
+    PickImage {
+        board: bool,
+    },
 }
 
 /// Which editor takes keyboard shortcuts.
@@ -1647,8 +1655,16 @@ impl PcbApp {
 
     /// Carry out what a file dialog was for, once it is answered (and not cancelled).
     fn file_dialog_answer(&mut self) {
-        let Some((chosen, Some(path))) = self.file_dialog.poll() else { return };
+        let Some((chosen, path)) = self.file_dialog.poll() else { return };
+        let Some(path) = path else {
+            // No image to place: the Image tool ends.
+            if let Chosen::Image { board } = chosen {
+                self.image_tool_done(board);
+            }
+            return;
+        };
         let then = match chosen {
+            Chosen::Image { board } => return self.load_image(board, &path),
             Chosen::OpenProject => return self.open_path(&path),
             Chosen::ImportKicadProject => return self.import_kicad_file(&path),
             Chosen::ExportKicadProject => return self.export_kicad_project_to(&path),
@@ -2079,6 +2095,53 @@ impl PcbApp {
                 self.add_to_project(lib, show);
             }
             Err(e) => self.set_status(format!("Could not open library: {e}")),
+        }
+    }
+
+    /// Ask for the SVG file the Image tool places.
+    fn pick_image(&mut self, board: bool) {
+        let dialog =
+            crate::file_dialog::FileDialog::new().set_title("Place an image").add_filter("SVG image", &["svg"]);
+        let dialog = match &self.doc().path {
+            Some(dir) => dialog.set_directory(dir),
+            None => dialog,
+        };
+        self.show_file_dialog(dialog, Kind::PickFile, Chosen::Image { board });
+    }
+
+    /// Give the Image tool the SVG at `path`, or say why it can't be placed.
+    fn load_image(&mut self, board: bool, path: &std::path::Path) {
+        let name = path.file_name().map_or("image.svg".into(), |n| n.to_string_lossy().into_owned());
+        let placing = model::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|svg| view::image_tool::ImagePlacing::new(&name, svg));
+        match placing {
+            Ok(placing) => {
+                let art = editor_core::art::convert(&placing.svg, false);
+                if let Ok(art) = art.as_ref()
+                    && !art.warnings.is_empty()
+                {
+                    self.set_status(format!("{name}: {}", art.warnings.join("; ")));
+                }
+                if board && self.pcb.tool() == PcbTool::Image {
+                    self.pcb.image = Some(placing);
+                } else if !board && self.sch.tool() == SchTool::Image {
+                    self.sch.image = Some(placing);
+                }
+            }
+            Err(e) => {
+                self.set_status(format!("Can't place {name}: {e}"));
+                self.image_tool_done(board);
+            }
+        }
+    }
+
+    /// Back to Select from an Image tool that has no image.
+    fn image_tool_done(&mut self, board: bool) {
+        if board && self.pcb.tool() == PcbTool::Image && self.pcb.image.is_none() {
+            self.set_pcb_tool(PcbTool::Select);
+        } else if !board && self.sch.tool() == SchTool::Image && self.sch.image.is_none() {
+            self.set_sch_tool(SchTool::Select);
         }
     }
 
@@ -2801,11 +2864,13 @@ impl PcbApp {
                 self.pcb.escape();
                 return true;
             }
-            Action::Rotate if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text) => {
+            Action::Rotate if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Image) => {
                 self.pcb.rotate();
                 return true;
             }
-            Action::Flip if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Draw(_)) => {
+            Action::Flip
+                if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Draw(_) | PcbTool::Image) =>
+            {
                 self.pcb.flip();
                 return true;
             }
@@ -5488,6 +5553,9 @@ impl TreeBehavior<'_> {
             }
             switch_sheet(self.sch, doc, sheet);
             self.sch.set_tool(tool);
+            if tool == SchTool::Image {
+                self.deferred.push(Deferred::PickImage { board: false });
+            }
             *self.active = view;
             *self.focus = Focus::Project;
         }
@@ -5500,6 +5568,9 @@ impl TreeBehavior<'_> {
                 pane.it.refresh(&mut doc.target(view));
             }
             self.pcb.set_tool(tool);
+            if tool == PcbTool::Image {
+                self.deferred.push(Deferred::PickImage { board: true });
+            }
             *self.active = view;
             *self.focus = Focus::Project;
         }
@@ -6385,6 +6456,7 @@ impl eframe::App for PcbApp {
                     self.sch.place_remaining(self.project.lib.doc.project(), component);
                 }
                 Deferred::Action(a) => self.run_action(a),
+                Deferred::PickImage { board } => self.pick_image(board),
             }
         }
         let overlay = self.sim.overlay(&self.project.lib.doc, sim_shown);

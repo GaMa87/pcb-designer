@@ -149,6 +149,50 @@ impl Properties {
         })
     }
 
+    /// An image's file, position, size (width and height keep its proportions), rotation,
+    /// mirror and invert rows. `Some(grouped)` when it changed (grouped: a drag goes on).
+    fn image(&mut self, ui: &mut egui::Ui, project: &Project, image: Id, at: &mut Placement) -> Option<bool> {
+        let mut changed = None;
+        let name = project.images.get(image).map_or("?".into(), |f| f.name.clone());
+        row(ui, "File", name);
+        label(ui, "Position");
+        if let Some(p) = self.point(ui, at.pos) {
+            at.pos = p;
+            changed = Some(true);
+        }
+        ui.end_row();
+        let (w, h) = (at.size.w as f64, at.size.h as f64);
+        label(ui, "Width");
+        if let Some(v) = self.length(ui, at.size.w, 0.01) {
+            at.size = Size { w: v, h: (v as f64 * h / w).round().max(1.0) as Coord };
+            changed = Some(true);
+        }
+        ui.end_row();
+        label(ui, "Height");
+        if let Some(v) = self.length(ui, at.size.h, 0.01) {
+            at.size = Size { w: (v as f64 * w / h).round().max(1.0) as Coord, h: v };
+            changed = Some(true);
+        }
+        ui.end_row();
+        label(ui, "Rotation");
+        if let Some(a) = rotation_combo(ui, "image_rotation", at.rotation) {
+            at.rotation = a;
+            changed = Some(false);
+        }
+        ui.end_row();
+        label(ui, "Mirrored");
+        if ui.checkbox(&mut at.mirror, "").changed() {
+            changed = Some(false);
+        }
+        ui.end_row();
+        label(ui, "Invert");
+        if ui.checkbox(&mut at.invert, "").on_hover_text("Draw the light parts instead of the dark ones").changed() {
+            changed = Some(false);
+        }
+        ui.end_row();
+        changed
+    }
+
     /// A sheet's drawing page: size, orientation, custom dimensions.
     fn page(&mut self, ui: &mut egui::Ui, cx: &mut Ctx, mut sh: Sheet) {
         crate::fields::section(ui, "Page", None);
@@ -821,6 +865,29 @@ impl Properties {
                     self.update(cx, Object::SymbolField(f), false);
                 }
             }
+            Object::BoardImage(mut im) => {
+                heading(ui, "Image", "");
+                grid(ui, |ui| {
+                    label(ui, "Layer");
+                    if crate::pcb_ui::graphic_layer_combo(ui, "image_layer", &mut im.layer, &cx.doc.project().board) {
+                        self.update(cx, Object::BoardImage(im.clone()), false);
+                    }
+                    ui.end_row();
+                    if let Some(grouped) = self.image(ui, cx.doc.project(), im.image, &mut im.at) {
+                        self.update(cx, Object::BoardImage(im.clone()), grouped);
+                    }
+                });
+                image_problems(ui, cx.doc.project(), im.image, im.at.invert);
+            }
+            Object::SchImage(mut im) => {
+                heading(ui, "Image", "");
+                grid(ui, |ui| {
+                    if let Some(grouped) = self.image(ui, cx.doc.project(), im.image, &mut im.at) {
+                        self.update(cx, Object::SchImage(im.clone()), grouped);
+                    }
+                });
+                image_problems(ui, cx.doc.project(), im.image, im.at.invert);
+            }
             Object::BoardText(mut t) => {
                 heading(ui, "Board text", "");
                 grid(ui, |ui| {
@@ -1134,6 +1201,21 @@ fn rotation_combo_mixed(ui: &mut egui::Ui, salt: &str, current: Option<Angle>) -
         }
     });
     deg.filter(|&d| Some(d) != current.map(|a| a.degrees())).map(Angle::deg)
+}
+
+/// Why an image can't be drawn, or what of it is left out.
+fn image_problems(ui: &mut egui::Ui, project: &Project, image: Id, invert: bool) {
+    let svg = project.images.get(image).map_or("", |f| f.svg.as_str());
+    match editor_core::art::convert(svg, invert).as_ref() {
+        Err(e) => {
+            ui.label(RichText::new(e).color(theme::warn()));
+        }
+        Ok(art) => {
+            for w in &art.warnings {
+                ui.label(RichText::new(w).color(theme::text_dim()));
+            }
+        }
+    }
 }
 
 fn layer_name(project: &Project, id: LayerId) -> String {

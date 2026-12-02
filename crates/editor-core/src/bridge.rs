@@ -1,6 +1,7 @@
-//! Holes joined into their outline with cut-in lines, since a Gerber region is one
-//! contour. Drawing holes with clear polarity instead would also erase other copper
-//! that lies inside them (another zone's island around a pad, say).
+//! Holes joined into their outline with cut-in lines, for formats whose filled areas are one
+//! contour (Gerber regions, KiCad polygons). In Gerber, drawing holes with clear polarity
+//! instead would also erase other copper that lies inside them (another zone's island around
+//! a pad, say).
 
 use model::{Coord, Point};
 

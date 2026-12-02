@@ -36,6 +36,8 @@ pub enum SchTool {
     /// Add and remove simulation probes (handled by the app: it knows the analysis; see
     /// [`crate::sim_overlay::probe_target`]).
     Probe,
+    /// Place an image (see [`SchPlacer::image`]); the app asks for the file.
+    Image,
 }
 
 impl SchTool {
@@ -70,6 +72,7 @@ impl SchTool {
             SchTool::Place => "Place",
             SchTool::Sheet => "Sheet",
             SchTool::Probe => "Probe",
+            SchTool::Image => "Image",
         }
     }
 
@@ -92,6 +95,7 @@ impl SchTool {
             SchTool::Draw(d) => d.hint(),
             SchTool::Place => "Click to place · R rotate · X mirror · Esc done",
             SchTool::Sheet => "Click to place the sheet's top left corner · Esc cancels",
+            SchTool::Image => "Click to place · R rotate · X mirror · Esc done",
             SchTool::Probe => {
                 "Click a net for its voltage, drag to another for the difference · a pin for its current · Alt-click a part for its power · again removes · Esc done"
             }
@@ -194,6 +198,11 @@ pub enum SchGhost {
     },
     /// The cursor is on a connection point (a wire would end there).
     Target(Point),
+    /// An image being placed.
+    Image {
+        svg: std::sync::Arc<String>,
+        at: Placement,
+    },
     /// A new sheet's symbol.
     Sheet {
         rect: Rect,
@@ -381,6 +390,8 @@ pub struct SchPlacer {
     posture: Posture,
     /// The shape being drawn (drawing tools).
     drawing: Drawing,
+    /// The image placed by [`SchTool::Image`] (`None` while the app asks for the file).
+    pub image: Option<crate::image_tool::ImagePlacing>,
 }
 
 impl Default for SchPlacer {
@@ -398,6 +409,7 @@ impl Default for SchPlacer {
             on_target: false,
             shown: Vec::new(),
             posture: Posture::default(),
+            image: None,
             drawing: Drawing::default(),
         }
     }
@@ -510,6 +522,9 @@ impl SchPlacer {
         if tool != SchTool::Sheet {
             self.new_sheet = None;
         }
+        if tool != SchTool::Image {
+            self.image = None;
+        }
         if matches!(tool, SchTool::Label | SchTool::Power | SchTool::PowerFlag | SchTool::Place) {
             self.settings.rotation = Angle::ZERO;
             self.settings.mirror = false;
@@ -559,6 +574,10 @@ impl SchPlacer {
     }
 
     pub fn rotate(&mut self) {
+        if let (SchTool::Image, Some(image)) = (self.tool, &mut self.image) {
+            image.rotate();
+            return;
+        }
         if self.tool == SchTool::BusEntry {
             // Counter-clockwise, like rotating placed objects.
             self.settings.entry = EntryDir::of_offset(self.settings.entry.offset().rotated(Angle::DEG90));
@@ -568,6 +587,10 @@ impl SchPlacer {
     }
 
     pub fn mirror(&mut self) {
+        if let (SchTool::Image, Some(image)) = (self.tool, &mut self.image) {
+            image.mirror = !image.mirror;
+            return;
+        }
         if self.tool == SchTool::BusEntry {
             let o = self.settings.entry.offset();
             self.settings.entry = EntryDir::of_offset(Point::new(-o.x, o.y));
@@ -746,6 +769,12 @@ impl SchPlacer {
                 rotation: s.rotation,
             },
             SchTool::Junction => Command::AddJunction { sheet: Some(sheet), pos: p },
+            SchTool::Image => {
+                let Some(image) = &self.image else { return Ok(placed) };
+                let (file, new) = image.file(doc.project());
+                let im = SchImage { id: Id::new(), image: file, sheet, at: image.at(p) };
+                Command::Insert { objects: new.into_iter().chain([Object::SchImage(im)]).collect() }
+            }
             SchTool::Text => {
                 let t = SchText { id: Id::new(), sheet, text: self.new_text(p) };
                 let shape = t.text.clone();
@@ -922,6 +951,7 @@ impl SchPlacer {
                 })]
             }
             SchTool::Junction => vec![SchGhost::Junction(p)],
+            SchTool::Image => self.image.iter().map(|i| SchGhost::Image { svg: i.svg.clone(), at: i.at(p) }).collect(),
             SchTool::Draw(d) => self.drawing.ghost(d, p, &self.style()).map(SchGhost::Shape).into_iter().collect(),
             SchTool::Text => vec![SchGhost::Text(Text { text: "Text".into(), ..self.new_text(p) })],
             SchTool::NoConnect => vec![SchGhost::NoConnect(p)],

@@ -1018,10 +1018,10 @@ fn library_parts(lib: &Library) -> Value {
 }
 
 fn list_objects(p: &Project, kind: Option<ObjectKind>, offset: usize, limit: usize) -> Value {
-    // Library objects are large; list them only when asked for explicitly.
+    // Library objects and image files (their SVG) are large; listed only when asked for.
     let kinds: Vec<ObjectKind> = match kind {
         Some(k) => vec![k],
-        None => ObjectKind::ALL.iter().copied().filter(|k| !k.is_library()).collect(),
+        None => ObjectKind::ALL.iter().copied().filter(|&k| !k.is_library() && k != ObjectKind::Image).collect(),
     };
     let total: usize = kinds.iter().map(|&k| p.count(k)).sum();
     let objects: Vec<Object> = kinds.iter().flat_map(|&k| p.objects(k)).skip(offset).take(limit).collect();

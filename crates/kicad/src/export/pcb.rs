@@ -216,6 +216,20 @@ pub fn export(p: &Project, names: &Names, sch: &SchExport, report: &mut Report) 
         let Some(layer) = lname(g.layer) else { continue };
         x = x.push(graphic("gr", &g.shape, &xy).push(l("layer").str(layer)).push(uuid(g.id)));
     }
+    // Images as filled polygons (holes joined into their outlines).
+    for im in b.images.iter() {
+        let Some(layer) = lname(im.layer) else { continue };
+        let svg = p.images.get(im.image).map_or("", |f| f.svg.as_str());
+        let Ok(art) = editor_core::art::convert(svg, im.at.invert).as_ref().clone() else { continue };
+        for (i, shape) in art.place(&im.at).into_iter().enumerate() {
+            let (outer, holes) = shape.split_first().expect("shapes have an outline");
+            // Stable ids: the image's, counted on.
+            let id = Id::from_u128(im.id.as_uuid().as_u128().wrapping_add(i as u128 + 1));
+            let points = editor_core::bridge::bridge_holes(outer, holes);
+            let poly = Shape::Polygon { points, width: 0, fill: true, dash: None };
+            x = x.push(graphic("gr", &poly, &xy).push(l("layer").str(layer.clone())).push(uuid(id)));
+        }
+    }
     for t in b.texts.iter() {
         let Some(layer) = lname(t.layer) else { continue };
         let back = matches!(

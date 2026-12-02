@@ -118,6 +118,37 @@ impl Painter {
         }
     }
 
+    /// An image (SVG) in one colour, its ink converted by `editor_core::art`. One that
+    /// can't be drawn (a broken or missing file, nothing to draw) shows its box crossed
+    /// out. The bounds are the box.
+    pub fn image(&mut self, layer: LayerId, svg: &str, at: &model::Placement, color: Color) {
+        let art = editor_core::art::convert(svg, at.invert);
+        let corners = at.corners();
+        match art.as_ref() {
+            Ok(art) if !art.shapes.is_empty() => {
+                for shape in art.place(at) {
+                    let contours: Vec<Vec<[f32; 2]>> =
+                        shape.iter().map(|c| c.iter().map(|&p| mmf(p)).collect()).collect();
+                    for inst in render::tess::fill_region(&contours, color) {
+                        self.push(layer, inst);
+                    }
+                }
+            }
+            _ => {
+                let faint = color.with_alpha(0x90);
+                let w = (at.size.w.min(at.size.h) / 50).clamp(20_000, 200_000);
+                for i in 0..4 {
+                    self.push(layer, Instance::line(mmf(corners[i]), mmf(corners[(i + 1) % 4]), len(w), faint));
+                }
+                self.push(layer, Instance::line(mmf(corners[0]), mmf(corners[2]), len(w), faint));
+                self.push(layer, Instance::line(mmf(corners[1]), mmf(corners[3]), len(w), faint));
+            }
+        }
+        for c in corners {
+            self.grow(Rect { min: c, max: c });
+        }
+    }
+
     /// Draw text. `subst` replaces `${REF}`-style variables.
     pub fn text(&mut self, layer: LayerId, t: &Text, color: Color, subst: &dyn Fn(&str) -> String, hit: bool) {
         let s = subst(&t.text);

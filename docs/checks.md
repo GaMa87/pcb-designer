@@ -24,5 +24,6 @@ warnings are marked on the canvas, on the **ERC markers** layer of the schematic
 
 While routing, the design rules are checked as you draw: see
 [PCB → Routing](pcb.md#routing). DRC also flags copper whose net no longer matches the
-schematic. The Gerber export refills zones and runs DRC first; violations are reported but
+schematic, and images that can't be drawn (their SVG is missing or broken, or nothing in it
+is dark): they'd be missing from the Gerber files. The Gerber export refills zones and runs DRC first; violations are reported but
 don't stop the export.

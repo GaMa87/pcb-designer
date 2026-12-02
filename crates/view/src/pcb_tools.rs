@@ -36,6 +36,8 @@ pub enum PcbTool {
     Draw(Draw),
     /// Place board parts (see [`PcbPlacer::placing`]); started from the project tree.
     Place,
+    /// Place an image (see [`PcbPlacer::image`]); the app asks for the file.
+    Image,
 }
 
 impl PcbTool {
@@ -65,6 +67,7 @@ impl PcbTool {
             PcbTool::Text => "Text",
             PcbTool::Draw(d) => d.label(),
             PcbTool::Place => "Place",
+            PcbTool::Image => "Image",
         }
     }
 
@@ -89,6 +92,7 @@ impl PcbTool {
             }
             PcbTool::Draw(d) => d.hint(),
             PcbTool::Place => "Click to place · R rotate · F flip side · Esc done",
+            PcbTool::Image => "Click to place · R rotate · F other side (mirrored) · Esc done",
         }
     }
 }
@@ -143,6 +147,8 @@ pub struct PcbSettings {
     pub fill: bool,
     /// Corner radius of new rectangles (0: square corners).
     pub rect_radius: Coord,
+    /// Layer of new images.
+    pub image_layer: LayerId,
     /// Rotation of board parts and texts being placed; the side of board parts.
     #[serde(skip)]
     pub rotation: Angle,
@@ -175,6 +181,7 @@ impl Default for PcbSettings {
             line: LineStyle::default(),
             fill: false,
             rect_radius: 0,
+            image_layer: LayerId::TOP_SILK,
             rotation: Angle::ZERO,
             side: Side::Top,
         }
@@ -219,6 +226,12 @@ pub enum PcbGhost {
     },
     /// The cursor is on copper (a route would start or end there).
     Target(Point),
+    /// An image being placed.
+    Image {
+        layer: LayerId,
+        svg: std::sync::Arc<String>,
+        at: Placement,
+    },
     /// A board part being placed (its first variant's footprint).
     Footprint {
         part: Id,
@@ -263,6 +276,8 @@ pub struct PcbPlacer {
     cut_into: Option<ObjectId>,
     /// The board part placed by [`PcbTool::Place`].
     pub placing: Option<Id>,
+    /// The image placed by [`PcbTool::Image`] (`None` while the app asks for the file).
+    pub image: Option<crate::image_tool::ImagePlacing>,
     /// Snap nowhere (Alt held): set by the app before [`PcbPlacer::hover`].
     pub free: bool,
     /// Add tracks and vias even where they break a rule, this once (Shift held): set by
@@ -318,6 +333,7 @@ impl Default for PcbPlacer {
             snap: None,
             cut_into: None,
             placing: None,
+            image: None,
             free: false,
             force: false,
             posture: Posture::default(),
@@ -407,6 +423,9 @@ impl PcbPlacer {
     }
 
     pub fn set_tool(&mut self, tool: PcbTool) {
+        if tool != PcbTool::Image {
+            self.image = None;
+        }
         if tool != PcbTool::Place {
             self.placing = None;
         } else if self.tool != PcbTool::Place {
@@ -448,11 +467,23 @@ impl PcbPlacer {
 
     /// Rotate the board part being placed by 90°.
     pub fn rotate(&mut self) {
+        if let (PcbTool::Image, Some(image)) = (self.tool, &mut self.image) {
+            image.rotate();
+            return;
+        }
         self.settings.rotation = self.settings.rotation.rotated_by(Angle::DEG90);
     }
 
     /// Put the board part or text being placed on the other side.
     pub fn flip(&mut self) {
+        if self.tool == PcbTool::Image {
+            // On the other side, mirrored so that it reads from there.
+            self.settings.image_layer = self.settings.image_layer.other_side();
+            if let Some(image) = &mut self.image {
+                image.mirror = !image.mirror;
+            }
+            return;
+        }
         if self.tool == PcbTool::Text {
             self.settings.text_layer = self.settings.text_layer.other_side();
             return;
@@ -1027,6 +1058,15 @@ impl PcbPlacer {
                 doc.execute(command).map_err(|e| e.to_string())?;
                 Ok(false)
             }
+            PcbTool::Image => {
+                let Some(image) = &self.image else { return Ok(false) };
+                let (file, new) = image.file(doc.project());
+                let placed =
+                    BoardImage { id: Id::new(), image: file, layer: self.settings.image_layer, at: image.at(p) };
+                let objects = new.into_iter().chain([Object::BoardImage(placed)]).collect();
+                doc.execute(Command::Insert { objects }).map_err(|e| e.to_string())?;
+                Ok(false)
+            }
             PcbTool::Zone => self.zone_click(doc, p),
             PcbTool::Text => {
                 let t = BoardText { id: Id::new(), layer: self.settings.text_layer, text: self.new_text(p) };
@@ -1173,6 +1213,11 @@ impl PcbPlacer {
                 diameter: Self::via_diameter(doc, self.via_net.as_deref()),
                 bad: self.clash.is_some(),
             }),
+            PcbTool::Image => g.extend(self.image.as_ref().map(|i| PcbGhost::Image {
+                layer: s.image_layer,
+                svg: i.svg.clone(),
+                at: i.at(p),
+            })),
             PcbTool::Place => g.extend(self.placing.map(|part| PcbGhost::Footprint {
                 part,
                 pos: p,

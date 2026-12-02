@@ -414,3 +414,33 @@ fn drawings_export_with_their_dashes() {
     let gr_line = &pcb_text[at..at + pcb_text[at..].find("(uuid").unwrap()];
     assert!(gr_line.ends_with(r#"(stroke (width 0.2) (type dash)) (layer "F.SilkS") "#), "{gr_line}");
 }
+
+/// Images become filled polygons (on the board, on their layer), holes joined into the
+/// outline.
+#[test]
+fn images_export_as_filled_polygons() {
+    let mut p = view::demo::Example::Led.project();
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <rect width="10" height="10"/><circle cx="5" cy="5" r="2" fill="white"/><rect x="0" y="12" width="2" height="2"/></svg>"#;
+    let file = ImageFile { id: Id::new(), name: "x.svg".into(), svg: svg.into() };
+    let at = Placement {
+        pos: Point::mm(20.0, 10.0),
+        size: Size { w: mm(10.0), h: mm(10.0) },
+        rotation: Angle::ZERO,
+        mirror: false,
+        invert: false,
+    };
+    p.board.images.insert(BoardImage { id: Id::new(), image: file.id, layer: LayerId::BOTTOM_SILK, at });
+    let sheet = p.schematic.root_sheet().unwrap();
+    p.schematic.images.insert(SchImage { id: Id::new(), image: file.id, sheet, at });
+    p.images.insert(file);
+    let e = kicad::export::render_project(&p, "led");
+    let sch = &e.files.iter().find(|(f, _)| f.to_string_lossy() == "led.kicad_sch").unwrap().1;
+    let sch = sch.split_whitespace().collect::<Vec<_>>().join(" ").replace(" )", ")");
+    assert_eq!(sch.matches("(fill (type outline))").count(), 1, "the schematic's image: one filled polyline");
+    let pcb = &e.files.iter().find(|(f, _)| f.to_string_lossy() == "led.kicad_pcb").unwrap().1;
+    let flat = pcb.split_whitespace().collect::<Vec<_>>().join(" ").replace(" )", ")");
+    let polys: Vec<&str> = flat.split("(gr_poly").skip(1).filter(|s| s.contains(r#"(layer "B.SilkS")"#)).collect();
+    assert_eq!(polys.len(), 1, "one shape: the square with its hole (the second rect is off the page)");
+    assert!(polys[0].contains("(fill yes)"), "{}", polys[0]);
+}

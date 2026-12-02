@@ -616,3 +616,32 @@ fn rounded_rectangles_are_round() {
     assert!(!image.covers(Point::mm(0.2, 0.2)), "a corner is cut");
     assert!(image.covers(Point::mm(0.7, 0.7)), "inside the arc");
 }
+
+/// Images are their ink: dark parts drawn, light ones cut out (holes bridged), on the
+/// image's layer.
+#[test]
+fn images_are_regions_of_their_ink() {
+    use gerber::reader::parse_gerber;
+    use model::*;
+
+    let mut p = Project::new("T");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
+        <rect width="10" height="10"/><circle cx="5" cy="5" r="2" fill="white"/></svg>"#;
+    let file = ImageFile { id: Id::new(), name: "x.svg".into(), svg: svg.into() };
+    let at = Placement {
+        pos: Point::mm(20.0, 10.0),
+        size: Size { w: mm(10.0), h: mm(10.0) },
+        rotation: Angle::ZERO,
+        mirror: false,
+        invert: false,
+    };
+    p.board.images.insert(BoardImage { id: Id::new(), image: file.id, layer: LayerId::TOP_SILK, at });
+    p.images.insert(file);
+    let copper = editor_core::copper::BoardConnectivity::default();
+    let image = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::TOP_SILK)).unwrap();
+    assert!(image.covers(Point::mm(16.0, 6.0)), "the black square");
+    assert!(!image.covers(Point::mm(20.0, 10.0)), "the white circle's hole");
+    assert!(!image.covers(Point::mm(26.0, 10.0)), "outside");
+    let bottom = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::BOTTOM_SILK)).unwrap();
+    assert!(!bottom.covers(Point::mm(16.0, 6.0)));
+}

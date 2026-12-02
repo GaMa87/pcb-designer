@@ -49,6 +49,28 @@ impl Placement {
     pub fn transform(&self) -> Transform {
         Transform::new(self.pos, self.rotation, self.mirror)
     }
+
+    /// Moved, turned or mirrored by `t` (mirroring toggles `mirror`).
+    pub fn transformed(&self, t: &Transform) -> Placement {
+        let mut at = *self;
+        at.pos = t.point(self.pos);
+        if t.mirror {
+            // M ∘ R(θ) = R(-θ) ∘ M: rotation negates, mirror toggles.
+            at.rotation = Angle::deg(-self.rotation.degrees()).rotated_by(t.rotation);
+            at.mirror = !self.mirror;
+        } else {
+            at.rotation = self.rotation.rotated_by(t.rotation);
+        }
+        at
+    }
+
+    /// The corners of the image's box, counterclockwise from its lower left one (before
+    /// mirroring).
+    pub fn corners(&self) -> [Point; 4] {
+        let (w, h) = (self.size.w / 2, self.size.h / 2);
+        let t = self.transform();
+        [Point::new(-w, -h), Point::new(w, -h), Point::new(w, h), Point::new(-w, h)].map(|p| t.point(p))
+    }
 }
 
 /// An image on a board layer: silkscreen, copper (without a net), or any other.
@@ -76,7 +98,7 @@ pub struct SchImage {
 crate::library::has_id!(ImageFile, BoardImage, SchImage);
 
 /// `name` made a usable file name (no folders, ends in `.svg`) that none of `taken` has.
-pub fn unique_name<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Clone) -> String {
+pub fn unique_name(name: &str, taken: &[&str]) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let base = base.strip_suffix(".svg").or_else(|| base.strip_suffix(".SVG")).unwrap_or(base);
     let base: String = base.chars().map(|c| if c.is_control() || ":*?\"<>|".contains(c) { '_' } else { c }).collect();
@@ -84,7 +106,7 @@ pub fn unique_name<'a>(name: &str, taken: impl IntoIterator<Item = &'a str> + Cl
         "" | "." | ".." => "image".to_string(),
         b => b.to_string(),
     };
-    let free = |n: &str| !taken.clone().into_iter().any(|t| t.eq_ignore_ascii_case(n));
+    let free = |n: &str| !taken.iter().any(|t| t.eq_ignore_ascii_case(n));
     let first = format!("{base}.svg");
     if free(&first) {
         return first;
@@ -98,10 +120,10 @@ mod tests {
 
     #[test]
     fn unique_names() {
-        assert_eq!(unique_name("logo.svg", []), "logo.svg");
-        assert_eq!(unique_name("/a/b/Logo.SVG", ["x.svg"]), "Logo.svg");
-        assert_eq!(unique_name("logo", ["LOGO.svg", "logo-2.svg"]), "logo-3.svg");
-        assert_eq!(unique_name("a:b?.svg", []), "a_b_.svg");
-        assert_eq!(unique_name("..", []), "image.svg");
+        assert_eq!(unique_name("logo.svg", &[]), "logo.svg");
+        assert_eq!(unique_name("/a/b/Logo.SVG", &["x.svg"]), "Logo.svg");
+        assert_eq!(unique_name("logo", &["LOGO.svg", "logo-2.svg"]), "logo-3.svg");
+        assert_eq!(unique_name("a:b?.svg", &[]), "a_b_.svg");
+        assert_eq!(unique_name("..", &[]), "image.svg");
     }
 }

@@ -307,6 +307,19 @@ impl Ctx<'_> {
         for g in s.graphics.iter().filter(|g| g.sheet == id) {
             items.push(self.graphic(id, g));
         }
+        // Images as filled polylines (holes joined into their outlines).
+        for im in s.images.iter().filter(|i| i.sheet == id) {
+            let svg = self.p.images.get(im.image).map_or("", |f| f.svg.as_str());
+            let Ok(art) = editor_core::art::convert(svg, im.at.invert).as_ref().clone() else { continue };
+            for (i, shape) in art.place(&im.at).into_iter().enumerate() {
+                let (outer, holes) = shape.split_first().expect("shapes have an outline");
+                let points = editor_core::bridge::bridge_holes(outer, holes);
+                // Stable ids: the image's, counted on.
+                let gid = Id::from_u128(im.id.as_uuid().as_u128().wrapping_add(i as u128 + 1));
+                let poly = Shape::Polygon { points, width: 0, fill: true, dash: None };
+                items.push(self.graphic(id, &SchGraphic { id: gid, sheet: id, shape: poly }));
+            }
+        }
         for child in s.children(id) {
             items.push(self.sheet_symbol(child));
         }

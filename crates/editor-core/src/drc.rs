@@ -1,6 +1,6 @@
 //! Design rule check: clearance between copper of different nets, shorts, unrouted
 //! connections, copper not touching any pad, keepouts, courtyard overlaps, copper at or
-//! outside the board edge, and minimum track width and drill.
+//! outside the board edge, minimum track width and drill, and images that can't be drawn.
 //!
 //! Zone fills are not checked for clearance: they are built to keep it (see
 //! [`crate::zones`]).
@@ -106,6 +106,24 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
     let mut shorted: HashMap<u32, Vec<ObjectId>> = HashMap::default();
     for c in copper.items.iter().filter(|c| c.flag == Some(Flag::Short)) {
         shorted.entry(c.island).or_default().push(c.item.object());
+    }
+
+    // Images that leave no mark.
+    for im in board.images.iter() {
+        let file = project.images.get(im.image);
+        let name = file.map_or("?", |f| f.name.as_str());
+        let problem = match crate::art::convert(file.map_or("", |f| f.svg.as_str()), im.at.invert).as_ref() {
+            Err(e) => Some(format!("Image {name} can't be drawn: {e}")),
+            Ok(art) if art.shapes.is_empty() => Some(format!("Image {name} draws nothing")),
+            Ok(_) => None,
+        };
+        out.extend(problem.map(|message| Violation {
+            kind: ViolationKind::Image,
+            message,
+            pos: im.at.pos,
+            objects: vec![ObjectId::BoardImage(im.id)],
+            ..Default::default()
+        }));
     }
 
     // Shorts: one per island with several nets.

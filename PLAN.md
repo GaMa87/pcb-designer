@@ -85,16 +85,23 @@ things to do **later**.
   drawing, dashes, Gerber outline), `rounded_rect_points` its ring (≤ 1 µm off: fills,
   Gerber region, board outline, hit testing); turned by other than quarter turns, or
   exported to KiCad (square rectangles only), it's a polygon (`rounded_as_polygon`).
-- Images (`model::image`, in progress: model, files and conversion so far): an SVG is
-  an `ImageFile` object (`Project::images`, kind `Image`: id, file name, the SVG's text)
-  placed by `BoardImage` (a layer, any: silkscreen, copper without a net, …) and
-  `SchImage` (a sheet; the frame's colour), each with a `Placement` (centre, size,
-  rotation, mirror, invert; flattened into the object's JSON). The project folder keeps
-  the files in `images/<name>`; `project.pcbproj` lists `{id, name}` of the images
-  something shows (unused ones stay in memory for undo, aren't saved; files are never
-  deleted). A missing file loads as an empty SVG, an error where it's shown. As an
-  `Object` (clipboard, MCP, undo, recovery) an `ImageFile` carries its text.
-  `image::unique_name` makes names unique (case-insensitively).
+- Images (`model::image`): an SVG is an `ImageFile` object (`Project::images`, kind
+  `Image`: id, file name, the SVG's text) placed by `BoardImage` (a layer, any:
+  silkscreen, copper without a net, …) and `SchImage` (a sheet; the frame's colour), each
+  with a `Placement` (centre, size, rotation, mirror, invert; flattened into the object's
+  JSON). The project folder keeps the files in `images/<name>`; `project.pcbproj` lists
+  `{id, name}` of the images something shows (files are never deleted). A missing file
+  loads as an empty SVG: a crossed box where it's placed, an `image` DRC finding on the
+  board. As an `Object` (clipboard, MCP, undo, recovery) an `ImageFile` carries its text,
+  so `list_objects` leaves files out unless asked. Deleting the last copy deletes the file
+  object too (undo brings both); a file in use can't be deleted. Paste and `AddImage`
+  share a file with the same SVG (`paste_image_file`), else add it under a free name
+  (`image::unique_name`, case-insensitive). Copies carry their files in the clip, before
+  them. Board images reject Mirror like other board objects; `mirror` is a property
+  (Properties, F while placing). Handles: the four corners scale about the opposite one,
+  keeping proportions. Tools: `PcbTool::Image` / `SchTool::Image` with
+  `view::image_tool::ImagePlacing`; the app asks for the file when the tool is picked
+  (`Deferred::PickImage`, `Chosen::Image`; cancel or a bad file goes back to Select).
 - Image conversion (`editor-core::art`): `usvg` (no text feature) resolves the SVG into
   paths; they're painted in document order into polygons with `i_overlay` (each path
   simplified with its own fill rule first): paint darker than 50 % luminance is ink
@@ -105,7 +112,10 @@ things to do **later**.
   outside. Curves are flattened to 1e-4 of the document's larger side. Texts, bitmaps,
   masks and filters are warnings. The result (`Art`) is in SVG units, centred, y up;
   `Art::place` scales it to the placement (nm). `convert` caches by (content hash,
-  invert).
+  invert). What lies outside the page (`tree.size()`) is cut off. Painter, Gerber
+  (`NonConductor` on copper), KiCad board export (filled `gr_poly`s, holes joined by
+  `editor_core::bridge`) and the PDF (through the scene) all draw `Art::place`.
+  `Art::natural_size`: the SVG's size at 96 px per inch, else 20 mm across.
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
   component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
   technical layers from 100.
@@ -2286,6 +2296,15 @@ defers.
 - Custom power symbols: power ports drawn from a symbol of their own (a part flagged
   power, no footprint), for glyphs beyond `PowerStyle`; maps to KiCad custom power
   symbols on import and export.
+
+**Images**
+- Copper images (and copper drawings and texts) as obstacles: zone fills and DRC
+  clearance ignore them today.
+- KiCad export of schematic images (the board's are exported); KiCad import of images.
+- Colour on the schematic; mask openings from an image; images in footprints and
+  symbols; PNG and other bitmaps (traced); a minimum line width check for silkscreen
+  images; replacing an image's file in Properties; keys for the Image tools; dropping an
+  SVG file onto a canvas.
 
 **Board**
 - Net labels on arc tracks, vias and zones; pad labels follow the footprint editor's

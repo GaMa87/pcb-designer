@@ -7,8 +7,8 @@ use editor_core::query::footprint_of_instance;
 use model::*;
 use render::font;
 
-use crate::bridge::bridge_holes;
 use crate::writer::{Aperture, GerberWriter};
+use editor_core::bridge::bridge_holes;
 
 /// Lines without a width (outline drawings) are written this wide.
 pub const DEFAULT_LINE_WIDTH: Coord = 100_000;
@@ -219,6 +219,16 @@ pub fn layer_file(project: &Project, copper: &BoardConnectivity, layer: LayerId)
     }
     for bt in board.texts.iter().filter(|t| t.layer == layer) {
         write_text(&mut w, &bt.text, &bt.text.text, is_bottom(layer), text_function(layer));
+    }
+    for im in board.images.iter().filter(|i| i.layer == layer) {
+        // Images without a usable SVG leave no mark (the DRC reports them).
+        let svg = project.images.get(im.image).map_or("", |f| f.svg.as_str());
+        if let Ok(art) = editor_core::art::convert(svg, im.at.invert).as_ref() {
+            for shape in art.place(&im.at) {
+                let (outer, holes) = shape.split_first().expect("shapes have an outline");
+                w.region(&bridge_holes(outer, holes), text_function(layer));
+            }
+        }
     }
     w.finish()
 }

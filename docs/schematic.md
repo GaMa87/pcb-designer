@@ -16,6 +16,7 @@ sync runs one way, schematic → board (see [PCB](pcb.md)).
 | Junction | J |
 | Text | T |
 | Draw: line, rectangle, circle, arc, polygon | D, ⇧B, C, A, G |
+| Image ([Images](#images)) | – |
 | Probe ([Simulation](simulation.md)) | O |
 
 R rotates and X mirrors what's selected or being placed; Esc cancels. All keys can be
@@ -41,6 +42,23 @@ of each **Dash** and the **Gap** between dashes in the current unit (mm, mil or 
 dash's length includes its round ends; round a closed shape the gaps stretch a little so
 that the pattern meets itself evenly. Filled shapes are solid. A selected drawing shows
 the same settings in Properties, and its corners can be dragged.
+
+### Images
+
+The Image tool (the picture button at the foot of the tool bar) places an SVG file, a
+logo say, on the sheet. It asks for the file first, then follows the pointer: click where
+its centre goes (R rotates, X mirrors), again for more copies, Esc to finish. It's drawn
+in one colour, the frame's: its dark parts (darker than mid grey), with light parts cut
+out of them. Properties sets its position, width and height (they keep the image's
+proportions), rotation, **Mirrored** and **Invert** (draws the light parts instead); drag
+a corner to resize it.
+
+The SVG is read as shapes: fills, strokes (dashed too), clip paths, gradients (by their
+average colour); transparent paint (more than half) leaves no mark, and what lies outside
+the SVG's page is cut off. Texts (convert them to paths in your drawing program first),
+embedded bitmaps, masks and filters are left out: Properties says so. The project keeps
+the file in its `images/` folder; copies share it, and a copy pasted into another project
+takes it along.
 
 ## Sheets
 

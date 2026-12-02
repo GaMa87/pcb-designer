@@ -72,11 +72,12 @@ impl ClipContent {
     pub fn len(&self) -> usize {
         match self {
             ClipContent::Schematic { objects, .. } => {
-                objects.iter().filter(|o| !matches!(o, Object::Component(_))).count()
+                objects.iter().filter(|o| !matches!(o, Object::Component(_) | Object::Image(_))).count()
             }
-            ClipContent::Board { objects, .. } => {
-                objects.iter().filter(|o| !matches!(o, Object::Component(_) | Object::FootprintField(_))).count()
-            }
+            ClipContent::Board { objects, .. } => objects
+                .iter()
+                .filter(|o| !matches!(o, Object::Component(_) | Object::FootprintField(_) | Object::Image(_)))
+                .count(),
             ClipContent::Symbol { pins, graphics, texts } => pins.len() + graphics.len() + texts.len(),
             ClipContent::Footprint { pads, graphics, texts } => pads.len() + graphics.len() + texts.len(),
         }
@@ -217,6 +218,16 @@ pub fn copy(project: &Project, ids: &[ObjectId], anchor: Point) -> Option<(Clip,
             library.parts.insert(part);
         }
     }
+    // The files of the images, before the images.
+    let mut files: Vec<Id> = Vec::new();
+    for o in &objects {
+        if let Object::SchImage(SchImage { image, .. }) | Object::BoardImage(BoardImage { image, .. }) = o
+            && !files.contains(image)
+        {
+            files.push(*image);
+        }
+    }
+    comps.extend(files.into_iter().filter_map(|f| project.images.get(f).cloned()).map(Object::Image));
     comps.extend(objects);
     let library = Box::new(library);
     let content = if schematic {
@@ -240,6 +251,7 @@ fn is_schematic_copyable(kind: ObjectKind) -> bool {
             | ObjectKind::Label
             | ObjectKind::SchText
             | ObjectKind::SchGraphic
+            | ObjectKind::SchImage
             | ObjectKind::Sheet
     )
 }
@@ -253,6 +265,7 @@ fn is_board_copyable(kind: ObjectKind) -> bool {
             | ObjectKind::Keepout
             | ObjectKind::BoardGraphic
             | ObjectKind::BoardText
+            | ObjectKind::BoardImage
             | ObjectKind::Footprint
     )
 }

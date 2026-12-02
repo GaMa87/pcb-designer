@@ -272,8 +272,36 @@ pub fn handles(o: &Object) -> Vec<Handle> {
     match o {
         Object::BoardGraphic(g) => shape_handles(&g.shape),
         Object::SchGraphic(g) => shape_handles(&g.shape),
+        Object::BoardImage(i) => image_handles(&i.at),
+        Object::SchImage(i) => image_handles(&i.at),
         _ => rings(o).map(|r| ring_handles(&r)).unwrap_or_default(),
     }
+}
+
+/// An image's corners: dragging one scales it about the opposite corner, keeping its
+/// proportions.
+fn image_handles(at: &Placement) -> Vec<Handle> {
+    at.corners().into_iter().enumerate().map(|(i, pos)| Handle { grip: Grip::RectCorner(i), pos }).collect()
+}
+
+fn image_moved(at: &Placement, grip: Grip, to: Point) -> Option<Placement> {
+    let Grip::RectCorner(i) = grip else { return None };
+    let corners = at.corners();
+    let opposite = *corners.get((i + 2) % 4)?;
+    // The diagonal from the opposite corner, in the image's own (unturned) frame.
+    let t = at.transform();
+    let d = to - opposite;
+    let back = Transform::new(Point::ZERO, Angle::deg(-at.rotation.degrees()), false).vector(d);
+    let local = if at.mirror { Point::new(-back.x, back.y) } else { back };
+    let (w, h) = (at.size.w as f64, at.size.h as f64);
+    let sign = |k: usize| if k == 1 || k == 2 { 1.0 } else { -1.0 };
+    let (dx, dy) = (sign(i) * w, if i >= 2 { h } else { -h });
+    // Scale along the diagonal: the projection of the drag onto it.
+    let s = (local.x as f64 * dx + local.y as f64 * dy) / (w * w + h * h);
+    let s = s.max(1e-3);
+    let size = Size { w: (w * s).round().max(1.0) as Coord, h: (h * s).round().max(1.0) as Coord };
+    let diag = Point::new((dx * s / 2.0).round() as Coord, (dy * s / 2.0).round() as Coord);
+    Some(Placement { pos: opposite + t.vector(diag), size, ..*at })
 }
 
 /// Does the object have handles?
@@ -306,6 +334,8 @@ pub fn moved(o: &Object, grip: Grip, to: Point) -> Option<Object> {
     match &mut o {
         Object::BoardGraphic(g) => g.shape = shape_moved(&g.shape, grip, to)?,
         Object::SchGraphic(g) => g.shape = shape_moved(&g.shape, grip, to)?,
+        Object::BoardImage(i) => i.at = image_moved(&i.at, grip, to)?,
+        Object::SchImage(i) => i.at = image_moved(&i.at, grip, to)?,
         _ => ring_moved(rings_mut(&mut o)?, grip, to)?,
     }
     Some(o)
@@ -412,6 +442,31 @@ mod tests {
         assert_eq!(outline(&d), outline(&z));
         let err = without_corner(&z, Grip::Corner { ring: 1, i: 0 }).unwrap_err();
         assert!(err.contains("three"), "{err}");
+    }
+
+    #[test]
+    fn images_scale_about_the_opposite_corner() {
+        let at = Placement {
+            pos: Point::mm(10.0, 10.0),
+            size: Size { w: mm(4.0), h: mm(2.0) },
+            rotation: Angle::DEG90,
+            mirror: true,
+            invert: false,
+        };
+        let o = Object::SchImage(SchImage { id: Id::new(), image: Id::new(), sheet: Id::new(), at });
+        let hs = handles(&o);
+        assert_eq!(hs.len(), 4);
+        for h in &hs {
+            let Grip::RectCorner(i) = h.grip else { panic!() };
+            let opposite = hs[(i + 2) % 4].pos;
+            // Dragged twice as far from the opposite corner: twice the size.
+            let to = h.pos + (h.pos - opposite);
+            let Some(Object::SchImage(m)) = moved(&o, h.grip, to) else { panic!() };
+            assert_eq!(m.at.size, Size { w: mm(8.0), h: mm(4.0) }, "corner {i}");
+            let c = m.at.corners();
+            assert_eq!(c[(i + 2) % 4], opposite, "corner {i}: the opposite one stays");
+            assert_eq!(c[i], to, "corner {i}");
+        }
     }
 
     #[test]

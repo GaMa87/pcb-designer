@@ -5,6 +5,7 @@
 //! replay them, and the same change sets tell views what to update.
 
 pub mod art;
+pub mod bridge;
 pub mod bus;
 pub mod clearance;
 pub mod clip;

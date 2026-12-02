@@ -831,6 +831,7 @@ impl Schematic {
             ObjectId::Label(o) => self.labels.get(o).map(|o| o.sheet),
             ObjectId::SchText(o) => self.texts.get(o).map(|o| o.sheet),
             ObjectId::SchGraphic(o) => self.graphics.get(o).map(|o| o.sheet),
+            ObjectId::SchImage(o) => self.images.get(o).map(|o| o.sheet),
             ObjectId::SymbolField(o) => self.fields.get(o).and_then(|f| self.symbols.get(f.symbol)).map(|s| s.sheet),
             _ => None,
         }
@@ -851,6 +852,7 @@ impl Schematic {
             .chain(self.labels.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::Label(o.id)))
             .chain(self.texts.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::SchText(o.id)))
             .chain(self.graphics.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::SchGraphic(o.id)))
+            .chain(self.images.iter().filter(|o| on(o.sheet)).map(|o| ObjectId::SchImage(o.id)))
             .chain(
                 self.fields
                     .iter()

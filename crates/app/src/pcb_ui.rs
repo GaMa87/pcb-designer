@@ -57,6 +57,13 @@ pub fn toolbar(
             [Action::PcbLine, Action::PcbRect, Action::PcbCircle, Action::PcbArc, Action::PcbPolygon],
             "Draw lines on the silkscreen or another layer, solid or dashed.",
         ),
+        ToolButton::new(
+            PcbTool::Image,
+            Icon::Image,
+            "Image",
+            "Place an SVG image (a logo) on the silkscreen, copper or another layer: its dark parts are drawn.",
+            None,
+        ),
         b(
             PcbTool::Measure,
             Icon::Measure,
@@ -270,6 +277,22 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                 ("Click where the text goes and type. Shift+Enter starts a new line, Enter finishes. R rotates, \
                  F moves it to the other side. Texts on copper have no net.")
                     .to_string(),
+            );
+        }
+        PcbTool::Image => {
+            grid(ui, "pcb_tool", |ui| {
+                label(ui, "Layer");
+                graphic_layer_combo(ui, "pcb_image_layer", &mut s.image_layer, &doc.project().board);
+                ui.end_row();
+                if let Some(image) = &mut pcb.image {
+                    crate::sch_ui::image_rows(ui, image);
+                }
+            });
+            help = Some(
+                "Click where the image's centre goes. Its dark parts are drawn, light ones cut out of them \
+                 (Invert in Properties swaps that). R rotates, F moves it to the other side, mirrored. Images \
+                 on copper have no net."
+                    .into(),
             );
         }
         PcbTool::Outline => {

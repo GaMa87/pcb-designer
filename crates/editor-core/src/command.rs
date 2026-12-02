@@ -171,6 +171,29 @@ pub enum Command {
         #[serde(default)]
         valign: VAlign,
     },
+    /// An image (the SVG's text): on a board `layer` (silkscreen, copper without a net,
+    /// …), or without a layer on a schematic `sheet` (in the frame's colour), centred on
+    /// `pos`. Its dark parts are drawn (`invert`: its light ones). `width` defaults to the
+    /// SVG's own size; the height keeps its proportions. `name` is its file name in the
+    /// project's `images/` folder (made unique); an SVG the project has already is shared.
+    AddImage {
+        #[serde(default)]
+        sheet: Option<Id>,
+        #[serde(default)]
+        layer: Option<LayerId>,
+        pos: Point,
+        svg: String,
+        #[serde(default = "default_image_name")]
+        name: String,
+        #[serde(default)]
+        width: Option<Coord>,
+        #[serde(default)]
+        rotation: Angle,
+        #[serde(default)]
+        mirror: bool,
+        #[serde(default)]
+        invert: bool,
+    },
     SetComponent {
         id: Id,
         #[serde(default)]
@@ -365,6 +388,7 @@ impl Command {
             Command::AddPowerFlag { .. } => "Add power flag".into(),
             Command::AddLabel { name, .. } => format!("Add label {name}"),
             Command::AddText { .. } => "Add text".into(),
+            Command::AddImage { .. } => "Add image".into(),
             Command::AddSheet { name, .. } => format!("Add sheet {name}"),
             Command::SetComponent { .. } => "Edit component".into(),
             Command::AddTrack { .. } => "Add track".into(),
@@ -524,6 +548,22 @@ impl Command {
                 let sheet = resolve_sheet(tx, sheet)?;
                 let label = NetLabel { id: Id::new(), sheet, pos, name, kind, shape, style, rotation };
                 tx.insert(Object::Label(label)).map(drop)
+            }
+            Command::AddImage { sheet, layer, pos, svg, name, width, rotation, mirror, invert } => {
+                let art = crate::art::convert(&svg, invert);
+                let art = art.as_ref().as_ref().map_err(|e| CommandError::Invalid(e.clone()))?;
+                if width.is_some_and(|w| w <= 0) {
+                    return Err(CommandError::Invalid("an image needs a width".into()));
+                }
+                let size = width.map_or_else(|| art.natural_size(), |w| art.size_at_width(w));
+                let image = paste_image_file(tx, ImageFile { id: Id::new(), name, svg })?;
+                let at = Placement { pos, size, rotation, mirror, invert };
+                let o = match layer {
+                    Some(layer) => Object::BoardImage(BoardImage { id: Id::new(), image, layer, at }),
+                    None => Object::SchImage(SchImage { id: Id::new(), image, sheet: resolve_sheet(tx, sheet)?, at }),
+                };
+                check_references(tx.project(), &o)?;
+                tx.insert(o).map(drop)
             }
             Command::AddText { sheet, layer, pos, text, size, bold, rotation, halign, valign } => {
                 if text.trim().is_empty() {
@@ -887,6 +927,7 @@ fn paste(tx: &mut Transaction, clip: Clip, sheet: Option<Id>, at: Point) -> Resu
             let mut map = PasteIds::default();
             // Sheets of copied sheet symbols: old id → new id.
             let mut sheets: HashMap<Id, Id> = HashMap::new();
+            let mut images: HashMap<Id, Id> = HashMap::new();
             for o in objects {
                 let on = |old: Id| sheets.get(&old).copied().unwrap_or(sheet);
                 let top = |old: Id| !sheets.contains_key(&old);
@@ -965,6 +1006,16 @@ fn paste(tx: &mut Transaction, clip: Clip, sheet: Option<Id>, at: Point) -> Resu
                         (g.id, g.sheet) = (Id::new(), on(g.sheet));
                         (Object::SchGraphic(g), is_top)
                     }
+                    Object::Image(f) => {
+                        images.insert(f.id, paste_image_file(tx, f)?);
+                        continue;
+                    }
+                    Object::SchImage(mut i) => {
+                        let is_top = top(i.sheet);
+                        (i.id, i.sheet) = (Id::new(), on(i.sheet));
+                        i.image = images.get(&i.image).copied().unwrap_or(i.image);
+                        (Object::SchImage(i), is_top)
+                    }
                     other => {
                         return Err(CommandError::Invalid(format!(
                             "{:?} can't be pasted into a schematic",
@@ -988,6 +1039,7 @@ fn paste(tx: &mut Transaction, clip: Clip, sheet: Option<Id>, at: Point) -> Resu
             let mut map = PasteIds::default();
             let mut footprints: HashMap<Id, Id> = HashMap::new();
             let mut with_fields = HashSet::new();
+            let mut images: HashMap<Id, Id> = HashMap::new();
             for o in objects {
                 let o = match o {
                     Object::Component(c) => {
@@ -1040,6 +1092,15 @@ fn paste(tx: &mut Transaction, clip: Clip, sheet: Option<Id>, at: Point) -> Resu
                     Object::BoardText(mut t) => {
                         t.id = Id::new();
                         Object::BoardText(t)
+                    }
+                    Object::Image(f) => {
+                        images.insert(f.id, paste_image_file(tx, f)?);
+                        continue;
+                    }
+                    Object::BoardImage(mut i) => {
+                        i.id = Id::new();
+                        i.image = images.get(&i.image).copied().unwrap_or(i.image);
+                        Object::BoardImage(i)
                     }
                     other => {
                         return Err(CommandError::Invalid(format!(
@@ -1094,7 +1155,8 @@ fn move_to_sheet(tx: &mut Transaction, ids: &[ObjectId], target: Id) -> Result<(
             | ObjectId::PowerFlag(_)
             | ObjectId::Label(_)
             | ObjectId::SchText(_)
-            | ObjectId::SchGraphic(_) => {}
+            | ObjectId::SchGraphic(_)
+            | ObjectId::SchImage(_) => {}
             other => {
                 return Err(CommandError::Invalid(format!(
                     "{:?} isn't on a sheet; only schematic objects move between sheets",
@@ -1137,6 +1199,7 @@ fn move_to_sheet(tx: &mut Transaction, ids: &[ObjectId], target: Id) -> Result<(
                 Object::Label(x) => x.sheet = target,
                 Object::SchText(x) => x.sheet = target,
                 Object::SchGraphic(x) => x.sheet = target,
+                Object::SchImage(x) => x.sheet = target,
                 _ => {}
             }
             Ok(())
@@ -1146,6 +1209,23 @@ fn move_to_sheet(tx: &mut Transaction, ids: &[ObjectId], target: Id) -> Result<(
 }
 
 /// New ids of pasted components and symbols.
+fn default_image_name() -> String {
+    "image.svg".into()
+}
+
+/// The project's image with the same SVG as `f`, or `f` added with a new id and a free
+/// name.
+fn paste_image_file(tx: &mut Transaction, mut f: ImageFile) -> Result<Id, CommandError> {
+    let p = tx.project();
+    if let Some(same) = p.images.iter().find(|i| i.svg == f.svg) {
+        return Ok(same.id);
+    }
+    f.id = Id::new();
+    let taken: Vec<&str> = p.images.iter().map(|i| i.name.as_str()).collect();
+    f.name = model::image::unique_name(&f.name, &taken);
+    tx.insert(Object::Image(f)).map(|id| id.raw())
+}
+
 #[derive(Default)]
 struct PasteIds {
     components: HashMap<Id, Id>,
@@ -1661,6 +1741,7 @@ fn transform_objects(tx: &mut Transaction, ids: &[ObjectId], t: Transform, edit:
                 }
                 Object::SchText(st) => st.text = st.text.transformed(&t),
                 Object::SchGraphic(g) => g.shape = g.shape.transformed(&t),
+                Object::SchImage(i) => i.at = i.at.transformed(&t),
                 Object::Footprint(f) => {
                     if f.locked {
                         return Err(CommandError::Forbidden(format!("footprint {:?} is locked", f.id)));
@@ -1701,6 +1782,10 @@ fn transform_objects(tx: &mut Transaction, ids: &[ObjectId], t: Transform, edit:
                 Object::BoardText(bt) => {
                     reject_mirror_on_board(edit)?;
                     bt.text = bt.text.transformed(&t);
+                }
+                Object::BoardImage(i) => {
+                    reject_mirror_on_board(edit)?;
+                    i.at = i.at.transformed(&t);
                 }
                 other => {
                     return Err(CommandError::Invalid(format!("{:?} has no position", other.id().kind())));
@@ -1799,6 +1884,24 @@ fn delete(tx: &mut Transaction, ids: &[ObjectId]) -> Result<(), CommandError> {
                     delete_component(tx, component)?;
                 }
             }
+            ObjectId::Image(i) => {
+                if image_users(tx.project(), i) > 0 {
+                    return Err(CommandError::Forbidden("the image is placed; delete its copies".into()));
+                }
+                tx.remove(id)?;
+            }
+            ObjectId::BoardImage(_) | ObjectId::SchImage(_) => {
+                let image = match tx.project().get(id) {
+                    Some(Object::BoardImage(i)) => i.image,
+                    Some(Object::SchImage(i)) => i.image,
+                    _ => unreachable!(),
+                };
+                tx.remove(id)?;
+                // The last copy takes the file along (undo brings both back).
+                if image_users(tx.project(), image) == 0 && tx.project().images.contains(image) {
+                    tx.remove(ObjectId::Image(image))?;
+                }
+            }
             ObjectId::LibPart(p) => {
                 if tx.project().schematic.components.iter().any(|c| c.part == p) {
                     return Err(CommandError::Forbidden("part is used by components".into()));
@@ -1823,6 +1926,12 @@ fn delete(tx: &mut Transaction, ids: &[ObjectId]) -> Result<(), CommandError> {
         }
     }
     Ok(())
+}
+
+/// How many placed images show image file `image`.
+fn image_users(p: &Project, image: Id) -> usize {
+    p.board.images.iter().filter(|i| i.image == image).count()
+        + p.schematic.images.iter().filter(|i| i.image == image).count()
 }
 
 fn delete_component(tx: &mut Transaction, component: Id) -> Result<(), CommandError> {
@@ -1905,6 +2014,28 @@ fn check_references(p: &Project, o: &Object) -> Result<(), CommandError> {
                 Err(CommandError::Invalid("track must be on a copper layer of the board".into()))
             }
         }
+        Object::Image(f) => {
+            let name = f.name.trim();
+            if name.is_empty() || name != f.name || name.contains(['/', '\\']) || name == "." || name == ".." {
+                return Err(CommandError::Invalid(format!("{:?} is no usable file name for an image", f.name)));
+            }
+            if p.images.iter().any(|o| o.id != f.id && o.name.eq_ignore_ascii_case(&f.name)) {
+                return Err(CommandError::Invalid(format!("another image is called {:?}", f.name)));
+            }
+            Ok(())
+        }
+        Object::BoardImage(i) => {
+            if !p.board.layers.iter().any(|l| l.id == i.layer) {
+                return Err(CommandError::Invalid(format!("no layer {:?} on the board", i.layer)));
+            }
+            check_image(p, i.image, &i.at)
+        }
+        Object::SchImage(i) => {
+            if !sheet_ok(i.sheet) {
+                return missing(ObjectId::Sheet(i.sheet));
+            }
+            check_image(p, i.image, &i.at)
+        }
         Object::LibPart(part) => {
             for u in &part.units {
                 if !p.library.symbols.contains(u.symbol) {
@@ -1920,6 +2051,16 @@ fn check_references(p: &Project, o: &Object) -> Result<(), CommandError> {
         }
         _ => Ok(()),
     }
+}
+
+fn check_image(p: &Project, image: Id, at: &Placement) -> Result<(), CommandError> {
+    if !p.images.contains(image) {
+        return Err(CommandError::NotFound(ObjectId::Image(image)));
+    }
+    if at.size.w <= 0 || at.size.h <= 0 {
+        return Err(CommandError::Invalid("an image needs a width and a height".into()));
+    }
+    Ok(())
 }
 
 /// A new or changed sheet: a trimmed name without `/`, unique among its siblings; an
