@@ -23,6 +23,18 @@ fn every_object_kind_round_trips() {
     let mut k = Keepout::new(vec![LayerId::TOP_COPPER], vec![Point::ZERO, Point::mm(1.0, 0.0), Point::mm(0.0, 1.0)]);
     k.holes = vec![vec![Point::mm(0.1, 0.1), Point::mm(0.3, 0.1), Point::mm(0.1, 0.3)]];
     p.put(Object::Keepout(k), None);
+    let image = Id::new();
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'/>".to_string();
+    p.put(Object::Image(ImageFile { id: image, name: "logo.svg".into(), svg }), None);
+    let at = Placement {
+        pos: Point::mm(2.0, 2.0),
+        size: Size { w: mm(4.0), h: mm(2.0) },
+        rotation: Angle::DEG90,
+        mirror: true,
+        invert: true,
+    };
+    p.put(Object::BoardImage(BoardImage { id: Id::new(), image, layer: LayerId::TOP_SILK, at }), None);
+    p.put(Object::SchImage(SchImage { id: Id::new(), image, sheet, at }), None);
 
     for &kind in ObjectKind::ALL {
         let objects: Vec<Object> = p.objects(kind).collect();

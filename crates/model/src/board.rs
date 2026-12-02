@@ -894,6 +894,9 @@ pub struct Board {
     pub graphics: Store<BoardGraphic>,
     #[serde(default)]
     pub texts: Store<BoardText>,
+    /// Images (SVG) on layers.
+    #[serde(default, skip_serializing_if = "Store::is_empty")]
+    pub images: Store<crate::image::BoardImage>,
     /// Severities and exclusions of the design rules check.
     #[serde(default, skip_serializing_if = "DrcSettings::is_default")]
     pub drc: DrcSettings,
@@ -952,6 +955,7 @@ impl Board {
             keepouts: Store::default(),
             graphics: Store::default(),
             texts: Store::default(),
+            images: Store::default(),
             drc: DrcSettings::default(),
             stackup: Stackup::default(),
             assembly: AssemblyPreset::default(),

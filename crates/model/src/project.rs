@@ -5,8 +5,10 @@ use std::path::PathBuf;
 
 use crate::board::Board;
 use crate::id::Id;
+use crate::image::ImageFile;
 use crate::library::Library;
 use crate::schematic::Schematic;
+use crate::store::Store;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Project {
@@ -19,6 +21,9 @@ pub struct Project {
     /// user added them. Absolute in memory; `project.pcbproj` stores them relative to the
     /// project folder.
     pub libraries: Vec<PathBuf>,
+    /// The images (SVG files) the schematic and board show, saved in the project folder's
+    /// `images/`.
+    pub images: Store<ImageFile>,
 }
 
 impl Project {
@@ -30,6 +35,7 @@ impl Project {
             schematic: Schematic::new(),
             board: Board::default(),
             libraries: Vec::new(),
+            images: Store::default(),
         }
     }
 
@@ -102,10 +108,19 @@ impl Project {
             .chain(sch.no_connects.iter().map(|n| n.sheet))
             .chain(sch.power_flags.iter().map(|n| n.sheet))
             .chain(sch.labels.iter().map(|l| l.sheet))
-            .chain(sch.texts.iter().map(|t| t.sheet));
+            .chain(sch.texts.iter().map(|t| t.sheet))
+            .chain(sch.graphics.iter().map(|g| g.sheet))
+            .chain(sch.images.iter().map(|i| i.sheet));
         for sheet in sheet_refs {
             if !sch.sheets.contains(sheet) {
                 issues.push(format!("object on missing sheet {sheet:?}"));
+            }
+        }
+        let images =
+            sch.images.iter().map(|i| (i.id, i.image)).chain(self.board.images.iter().map(|i| (i.id, i.image)));
+        for (id, image) in images {
+            if !self.images.contains(image) {
+                issues.push(format!("image {id:?} references a missing image file"));
             }
         }
         issues

@@ -8,6 +8,7 @@
 //! library.json    embedded copies of used parts, symbols and footprints
 //! schematic.json  schematic
 //! board.json      board
+//! images/         the SVG files of images (listed in project.pcbproj)
 //! ```
 //!
 //! A library is a single `*.pcblib` JSON file. Every file starts with
@@ -25,6 +26,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::board::Board;
+use crate::image::ImageFile;
 use crate::library::Library;
 use crate::project::Project;
 use crate::schematic::Schematic;
@@ -90,7 +92,20 @@ struct ProjectFile {
     /// Library files, relative to the project folder where possible, with `/` separators.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     libraries: Vec<String>,
+    /// Images (ids and file names in `images/`) that the schematic or board show.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    images: Vec<ImageEntry>,
 }
+
+/// An image in `project.pcbproj`: its file is `images/<name>`.
+#[derive(Serialize, serde::Deserialize)]
+struct ImageEntry {
+    id: crate::Id,
+    name: String,
+}
+
+/// The folder of a project's image files.
+pub const IMAGES_DIR: &str = "images";
 
 /// The project file of a project folder: `project.pcbproj`, or an older project's
 /// `project.json`. `None` when `dir` holds no project.
@@ -137,7 +152,21 @@ pub fn save_project(project: &Project, dir: impl AsRef<Path>) -> Result<(), File
     }
     crate::fs::create_dir_all(dir).map_err(|e| FileError::Io { path: dir.into(), source: e })?;
     let libraries = project.libraries.iter().map(|p| stored_path(p, dir)).collect();
-    write_file(&dir.join(PROJECT_FILE), FileKind::Project, &ProjectFile { name: project.name.clone(), libraries })?;
+    let images = used_images(project);
+    if !images.is_empty() {
+        let folder = dir.join(IMAGES_DIR);
+        crate::fs::create_dir_all(&folder).map_err(|e| FileError::Io { path: folder.clone(), source: e })?;
+        for image in images.iter().filter(|i| !i.svg.is_empty()) {
+            let path = folder.join(&image.name);
+            if crate::fs::read_to_string(&path).is_ok_and(|old| old == image.svg) {
+                continue;
+            }
+            crate::fs::write(&path, &image.svg).map_err(|e| FileError::Io { path, source: e })?;
+        }
+    }
+    let images = images.into_iter().map(|i| ImageEntry { id: i.id, name: i.name }).collect();
+    let meta = ProjectFile { name: project.name.clone(), libraries, images };
+    write_file(&dir.join(PROJECT_FILE), FileKind::Project, &meta)?;
     write_file(&dir.join(LIBRARY_FILE), FileKind::Library, &project.library)?;
     write_file(&dir.join(SCHEMATIC_FILE), FileKind::Schematic, &project.schematic)?;
     write_file(&dir.join(BOARD_FILE), FileKind::Board, &project.board)?;
@@ -167,7 +196,22 @@ pub fn load_project(dir: impl AsRef<Path>) -> Result<Project, FileError> {
         schematic: &read(SCHEMATIC_FILE)?,
         board: &read(BOARD_FILE)?,
     };
-    project_from_files(&files, dir)
+    let mut project = project_from_files(&files, dir)?;
+    // A missing or unreadable image file leaves the image empty: it shows as an error
+    // where it's placed, and the rest of the project still opens.
+    for image in project.images.iter_mut() {
+        image.svg = crate::fs::read_to_string(dir.join(IMAGES_DIR).join(&image.name)).unwrap_or_default();
+    }
+    Ok(project)
+}
+
+/// The project's images that something shows, in stored order. Images nothing shows any
+/// more (their last copy deleted) are kept in memory for undo, but not saved.
+fn used_images(project: &Project) -> Vec<ImageFile> {
+    let used: std::collections::HashSet<_> = (project.board.images.iter().map(|i| i.image))
+        .chain(project.schematic.images.iter().map(|i| i.image))
+        .collect();
+    project.images.iter().filter(|i| used.contains(&i.id)).cloned().collect()
 }
 
 /// The texts of a project folder's files (for projects embedded in the binary, such as
@@ -195,6 +239,7 @@ pub fn project_from_files(files: &ProjectFiles, dir: &Path) -> Result<Project, F
         )?,
         board: from_file_str::<Board>(files.board, FileKind::Board, MIGRATIONS, &dir.join(BOARD_FILE))?,
         libraries: meta.libraries.iter().map(|p| normalize(&absolute(dir).join(p))).collect(),
+        images: meta.images.into_iter().map(|i| ImageFile { id: i.id, name: i.name, svg: String::new() }).collect(),
     })
 }
 
@@ -417,6 +462,41 @@ mod tests {
         let loaded = load_project(moved.join("boards/amp")).unwrap();
         assert_eq!(loaded.libraries, vec![moved.join("libs/mine.pcblib"), moved.join("boards/amp/local.pcblib")]);
         std::fs::remove_dir_all(&moved).unwrap();
+    }
+
+    #[test]
+    fn images_are_saved_in_their_folder() {
+        use crate::image::{BoardImage, ImageFile, Placement, SchImage};
+        let dir = std::env::temp_dir().join(format!("pcbio-{}", crate::Id::new()));
+        let mut p = Project::new("img");
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>";
+        let (logo, unused) = (crate::Id::new(), crate::Id::new());
+        p.images.insert(ImageFile { id: logo, name: "logo.svg".into(), svg: svg.into() });
+        p.images.insert(ImageFile { id: unused, name: "unused.svg".into(), svg: svg.into() });
+        let at = Placement {
+            pos: crate::Point::ZERO,
+            size: crate::Size { w: 1, h: 1 },
+            rotation: crate::Angle::ZERO,
+            mirror: false,
+            invert: false,
+        };
+        let layer = crate::LayerId::TOP_SILK;
+        p.board.images.insert(BoardImage { id: crate::Id::new(), image: logo, layer, at });
+        let sheet = p.schematic.root_sheet().unwrap();
+        p.schematic.images.insert(SchImage { id: crate::Id::new(), image: logo, sheet, at });
+        assert!(p.validate().is_empty(), "{:?}", p.validate());
+        save_project(&p, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("images/logo.svg")).unwrap(), svg);
+        assert!(!dir.join("images/unused.svg").exists(), "only images in use are saved");
+        let loaded = load_project(&dir).unwrap();
+        assert_eq!(loaded.images.len(), 1);
+        assert_eq!(loaded.images.get(logo).unwrap().svg, svg);
+        assert_eq!(loaded.board, p.board);
+        assert_eq!(loaded.schematic, p.schematic);
+        // A missing file leaves the image empty; the project still opens.
+        std::fs::remove_file(dir.join("images/logo.svg")).unwrap();
+        assert_eq!(load_project(&dir).unwrap().images.get(logo).unwrap().svg, "");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

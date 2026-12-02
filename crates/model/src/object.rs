@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::board::{BoardGraphic, BoardText, FootprintField, FootprintInstance, Keepout, Track, Via, Zone};
 use crate::id::Id;
+use crate::image::{BoardImage, ImageFile, SchImage};
 use crate::library::{Footprint, Part, Symbol};
 use crate::project::Project;
 use crate::schematic::{
@@ -132,6 +133,7 @@ objects! {
     SchText(SchText) => schematic.texts;
     SchGraphic(SchGraphic) => schematic.graphics;
     SymbolField(SymbolField) => schematic.fields;
+    SchImage(SchImage) => schematic.images;
     Footprint(FootprintInstance) => board.footprints;
     FootprintField(FootprintField) => board.fields;
     Track(Track) => board.tracks;
@@ -140,9 +142,11 @@ objects! {
     Keepout(Keepout) => board.keepouts;
     BoardGraphic(BoardGraphic) => board.graphics;
     BoardText(BoardText) => board.texts;
+    BoardImage(BoardImage) => board.images;
     LibSymbol(Symbol) => library.symbols;
     LibFootprint(Footprint) => library.footprints;
     LibPart(Part) => library.parts;
+    Image(ImageFile) => images;
 }
 
 impl ObjectKind {
@@ -163,6 +167,7 @@ impl ObjectKind {
                 | ObjectKind::SchText
                 | ObjectKind::SchGraphic
                 | ObjectKind::SymbolField
+                | ObjectKind::SchImage
         )
     }
 
@@ -177,6 +182,7 @@ impl ObjectKind {
                 | ObjectKind::Keepout
                 | ObjectKind::BoardGraphic
                 | ObjectKind::BoardText
+                | ObjectKind::BoardImage
         )
     }
 

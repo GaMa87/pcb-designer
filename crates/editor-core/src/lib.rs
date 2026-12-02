@@ -4,6 +4,7 @@
 //! Every command records object-level [`Change`]s (before/after snapshots). Undo and redo
 //! replay them, and the same change sets tell views what to update.
 
+pub mod art;
 pub mod bus;
 pub mod clearance;
 pub mod clip;

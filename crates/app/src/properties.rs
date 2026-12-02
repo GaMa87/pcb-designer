@@ -1307,6 +1307,8 @@ fn kind_name(kind: ObjectKind) -> &'static str {
         ObjectKind::LibSymbol => "Library symbols",
         ObjectKind::LibFootprint => "Library footprints",
         ObjectKind::LibPart => "Library parts",
+        ObjectKind::SchImage | ObjectKind::BoardImage => "Images",
+        ObjectKind::Image => "Image files",
     }
 }
 

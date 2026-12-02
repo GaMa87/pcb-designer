@@ -85,6 +85,27 @@ things to do **later**.
   drawing, dashes, Gerber outline), `rounded_rect_points` its ring (≤ 1 µm off: fills,
   Gerber region, board outline, hit testing); turned by other than quarter turns, or
   exported to KiCad (square rectangles only), it's a polygon (`rounded_as_polygon`).
+- Images (`model::image`, in progress: model, files and conversion so far): an SVG is
+  an `ImageFile` object (`Project::images`, kind `Image`: id, file name, the SVG's text)
+  placed by `BoardImage` (a layer, any: silkscreen, copper without a net, …) and
+  `SchImage` (a sheet; the frame's colour), each with a `Placement` (centre, size,
+  rotation, mirror, invert; flattened into the object's JSON). The project folder keeps
+  the files in `images/<name>`; `project.pcbproj` lists `{id, name}` of the images
+  something shows (unused ones stay in memory for undo, aren't saved; files are never
+  deleted). A missing file loads as an empty SVG, an error where it's shown. As an
+  `Object` (clipboard, MCP, undo, recovery) an `ImageFile` carries its text.
+  `image::unique_name` makes names unique (case-insensitively).
+- Image conversion (`editor-core::art`): `usvg` (no text feature) resolves the SVG into
+  paths; they're painted in document order into polygons with `i_overlay` (each path
+  simplified with its own fill rule first): paint darker than 50 % luminance is ink
+  (union), lighter paint is paper (difference), under 50 % opacity (paint × group)
+  nothing; `invert` swaps ink and paper. Strokes: `tiny_skia_path` dash, then stroke,
+  then fill. Gradients count as their stops' average, patterns as dark. Clip paths
+  (resvg's semantics: the group's transform, then the clip's): paint inside, keep what's
+  outside. Curves are flattened to 1e-4 of the document's larger side. Texts, bitmaps,
+  masks and filters are warnings. The result (`Art`) is in SVG units, centred, y up;
+  `Art::place` scales it to the placement (nm). `convert` caches by (content hash,
+  invert).
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
   component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
   technical layers from 100.

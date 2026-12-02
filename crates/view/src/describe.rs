@@ -13,6 +13,7 @@ pub fn name(doc: &Document, id: ObjectId) -> String {
     let refdes = |component: Id| p.schematic.components.get(component).map_or("?".into(), |c| c.refdes.clone());
     let wire_net = || doc.connectivity().net_of(id).map(|n| n.name.clone());
     let copper_net = |item| doc.copper().net_of(item).map(str::to_string);
+    let image_name = |image: Option<Id>| image.and_then(|i| p.images.get(i)).map_or(String::new(), |i| i.name.clone());
     let parts: Vec<String> = match id {
         ObjectId::Sheet(s) => vec!["Sheet".into(), p.schematic.sheets.get(s).map_or(String::new(), |s| s.name.clone())],
         ObjectId::Component(c) => vec!["Component".into(), refdes(c)],
@@ -76,6 +77,12 @@ pub fn name(doc: &Document, id: ObjectId) -> String {
         ObjectId::LibSymbol(_) => vec!["Symbol".into()],
         ObjectId::LibFootprint(_) => vec!["Footprint".into()],
         ObjectId::LibPart(_) => vec!["Part".into()],
+        ObjectId::SchImage(i) => vec!["Image".into(), image_name(p.schematic.images.get(i).map(|i| i.image))],
+        ObjectId::BoardImage(i) => match p.board.images.get(i) {
+            Some(i) => vec!["Image".into(), image_name(Some(i.image)), layer(i.layer)],
+            None => vec!["Image".into()],
+        },
+        ObjectId::Image(i) => vec!["Image file".into(), image_name(Some(i))],
     };
     parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")
 }

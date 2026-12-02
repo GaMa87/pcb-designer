@@ -670,6 +670,9 @@ pub struct Schematic {
     /// Drawings (lines).
     #[serde(default, skip_serializing_if = "Store::is_empty")]
     pub graphics: Store<SchGraphic>,
+    /// Images (SVG).
+    #[serde(default, skip_serializing_if = "Store::is_empty")]
+    pub images: Store<crate::image::SchImage>,
     /// Reference and value texts of placed symbols.
     #[serde(default)]
     pub fields: Store<SymbolField>,
