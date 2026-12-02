@@ -1814,7 +1814,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `set_all` sets one on all of them as a single `Update`. Positions are deliberately
   not a `Prop`. Reference and value texts whose owner is selected too are skipped (else
   a part plus its text would share nothing). Via sizes keep a 0.05 mm ring per via;
-  rotation is disabled when a selected footprint is locked. The panel shows differing
+  rotation is disabled when a selected footprint is locked. Drawings (`shape_get` /
+  `shape_set`): `Width` (shared with tracks; the rules' minimum only with a track),
+  `Layer` (any but the outline; outline drawings have none), `Filled` (rect, circle,
+  polygon), `Dashed` (unfilled ones), `DashLength` / `GapLength` (dashed ones). The
+  selection summary names kinds with `kind_name`. The panel shows differing
   values as "mixed" (`units::drag_mixed`, combos with `None`, indeterminate checkboxes).
 - **Text fields** commit through `fields::committed`: Enter (multi-line: ⌘Enter) or
   focus loss, Esc drops the edit. It keeps the edit in egui temp data while focused and

@@ -19,19 +19,19 @@ fn tracks_share_their_width_and_take_a_new_one_in_one_step() {
     let mut t = doc.project().board.tracks.get(tracks[0]).unwrap().clone();
     t.width += mm(0.1);
     doc.execute(editor_core::Command::Update { objects: vec![Object::Track(t)] }).unwrap();
-    assert_eq!(value(&doc, &ids, Prop::TrackWidth), Some(None), "differs");
+    assert_eq!(value(&doc, &ids, Prop::Width), Some(None), "differs");
     assert_eq!(value(&doc, &ids, Prop::Locked), Some(Some(Value::Flag(false))));
     assert!(value(&doc, &ids, Prop::CopperLayer).is_some());
     assert_eq!(value(&doc, &ids, Prop::ViaDiameter), None, "tracks have no via size");
 
-    let cmd = set_all(doc.project(), &ids, Prop::TrackWidth, Value::Length(mm(0.6))).unwrap();
+    let cmd = set_all(doc.project(), &ids, Prop::Width, Value::Length(mm(0.6))).unwrap();
     doc.execute(cmd).unwrap();
     assert!(tracks.iter().all(|&t| doc.project().board.tracks.get(t).unwrap().width == mm(0.6)));
-    assert_eq!(value(&doc, &ids, Prop::TrackWidth), Some(Some(Value::Length(mm(0.6)))));
+    assert_eq!(value(&doc, &ids, Prop::Width), Some(Some(Value::Length(mm(0.6)))));
     // Nothing to change: no command.
-    assert!(set_all(doc.project(), &ids, Prop::TrackWidth, Value::Length(mm(0.6))).is_none());
+    assert!(set_all(doc.project(), &ids, Prop::Width, Value::Length(mm(0.6))).is_none());
     doc.undo();
-    assert_eq!(value(&doc, &ids, Prop::TrackWidth), Some(None), "one undo step");
+    assert_eq!(value(&doc, &ids, Prop::Width), Some(None), "one undo step");
 }
 
 #[test]
@@ -77,4 +77,50 @@ fn via_sizes_keep_a_ring() {
     let ids: Vec<ObjectId> = doc.project().board.vias.iter().map(|v| ObjectId::Via(v.id)).collect();
     doc.execute(set_all(doc.project(), &ids, Prop::ViaDrill, Value::Length(mm(1.0))).unwrap()).unwrap();
     assert!(doc.project().board.vias.iter().all(|v| v.drill == mm(0.55)));
+}
+
+/// Drawings share width, layer and line style; filled only when all can fill, dash
+/// lengths only when all are dashed. The board outline keeps its layer.
+#[test]
+fn drawings_share_width_layer_fill_and_line_style() {
+    let mut doc = Document::new(Project::new("T"));
+    let silk = LayerId::TOP_SILK;
+    let graphic = |layer, shape| BoardGraphic { id: Id::new(), layer, shape };
+    let rect =
+        graphic(silk, Shape::Rect { a: Point::ZERO, b: Point::mm(2.0, 1.0), width: mm(0.15), fill: false, dash: None });
+    let circle = graphic(
+        silk,
+        Shape::Circle { center: Point::mm(5.0, 0.0), radius: mm(1.0), width: mm(0.15), fill: true, dash: None },
+    );
+    let line = graphic(silk, Shape::line(Point::ZERO, Point::mm(3.0, 0.0), mm(0.2)));
+    let outline = graphic(LayerId::OUTLINE, Shape::rect(Point::ZERO, Point::mm(10.0, 10.0), mm(0.1)));
+    let objects = [&rect, &circle, &line, &outline].map(|g| Object::BoardGraphic(g.clone())).to_vec();
+    doc.execute(editor_core::Command::Insert { objects }).unwrap();
+    let id = |g: &BoardGraphic| ObjectId::BoardGraphic(g.id);
+
+    let shapes = [id(&rect), id(&circle)];
+    assert_eq!(value(&doc, &shapes, Prop::Width), Some(Some(Value::Length(mm(0.15)))));
+    assert_eq!(value(&doc, &shapes, Prop::Filled), Some(None), "mixed");
+    assert_eq!(value(&doc, &shapes, Prop::Layer), Some(Some(Value::Layer(silk))));
+    assert_eq!(value(&doc, &shapes, Prop::Dashed), None, "a filled one is solid");
+    // Unfilled, both can be dashed; then their dash lengths show.
+    doc.execute(set_all(doc.project(), &shapes, Prop::Filled, Value::Flag(false)).unwrap()).unwrap();
+    assert_eq!(value(&doc, &shapes, Prop::Dashed), Some(Some(Value::Flag(false))));
+    assert_eq!(value(&doc, &shapes, Prop::DashLength), None);
+    doc.execute(set_all(doc.project(), &shapes, Prop::Dashed, Value::Flag(true)).unwrap()).unwrap();
+    doc.execute(set_all(doc.project(), &shapes, Prop::GapLength, Value::Length(mm(0.3))).unwrap()).unwrap();
+    let gap = |g: &BoardGraphic| doc.project().board.graphics.get(g.id).unwrap().shape.dash().unwrap().gap;
+    assert_eq!((gap(&rect), gap(&circle)), (mm(0.3), mm(0.3)));
+    assert_eq!(value(&doc, &shapes, Prop::DashLength), Some(Some(Value::Length(Dash::default().dash))));
+
+    // A line can't fill: no Filled row with it, but the rest.
+    let with_line = [id(&rect), id(&line)];
+    assert_eq!(value(&doc, &with_line, Prop::Filled), None);
+    assert_eq!(value(&doc, &with_line, Prop::Width), Some(None));
+    doc.execute(set_all(doc.project(), &with_line, Prop::Layer, Value::Layer(LayerId::BOTTOM_SILK)).unwrap()).unwrap();
+    assert_eq!(value(&doc, &with_line, Prop::Layer), Some(Some(Value::Layer(LayerId::BOTTOM_SILK))));
+    // With the outline selected there's no Layer row.
+    assert_eq!(value(&doc, &[id(&rect), id(&outline)], Prop::Layer), None);
+    // The outline has a width like the rest.
+    assert!(value(&doc, &[id(&rect), id(&outline)], Prop::Width).is_some());
 }

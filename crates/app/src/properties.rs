@@ -872,7 +872,9 @@ impl Properties {
                 match (s.first, s.value) {
                     (Value::Length(first), value) => {
                         let min = match s.prop {
-                            Prop::TrackWidth => rules.min_track_width,
+                            Prop::Width if view::multi::any_track(ids) => rules.min_track_width,
+                            Prop::Width => 0,
+                            Prop::DashLength | Prop::GapLength => crate::fields::MIN_DASH,
                             Prop::ViaDrill => rules.min_drill,
                             _ => mm(0.1),
                         };
@@ -885,7 +887,8 @@ impl Properties {
                     }
                     (Value::Layer(_), value) => {
                         let value = value.and_then(|v| if let Value::Layer(l) = v { Some(l) } else { None });
-                        if let Some(l) = copper_layer_combo_mixed(ui, project, value, "multi_layer") {
+                        let copper = s.prop == Prop::CopperLayer;
+                        if let Some(l) = layer_combo_mixed(ui, project, value, copper, "multi_layer") {
                             change = Some((s.prop, Value::Layer(l), false));
                         }
                     }
@@ -1133,20 +1136,28 @@ fn copper_layer_combo(ui: &mut egui::Ui, project: &Project, current: LayerId) ->
 }
 
 fn copper_layer_combo_salt(ui: &mut egui::Ui, project: &Project, current: LayerId, salt: &str) -> Option<LayerId> {
-    copper_layer_combo_mixed(ui, project, Some(current), salt)
+    layer_combo_mixed(ui, project, Some(current), true, salt)
 }
 
 /// [`copper_layer_combo`] for several objects (`None`: their layers differ).
-fn copper_layer_combo_mixed(
+/// A layer combo of several objects (`None`: their layers differ): copper layers only,
+/// or all but the board outline.
+fn layer_combo_mixed(
     ui: &mut egui::Ui,
     project: &Project,
     current: Option<LayerId>,
+    copper: bool,
     salt: &str,
 ) -> Option<LayerId> {
     let mut layer = current;
     let text = current.map_or("mixed".into(), |l| layer_name(project, l));
     crate::fields::combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
-        for l in project.board.copper_layers() {
+        let layers: Vec<&BoardLayer> = if copper {
+            project.board.copper_layers().collect()
+        } else {
+            project.board.layers.iter().filter(|l| l.id != LayerId::OUTLINE).collect()
+        };
+        for l in layers {
             ui.selectable_value(&mut layer, Some(l.id), &l.name);
         }
     });
@@ -1263,6 +1274,33 @@ fn simple_pin_table(ui: &mut egui::Ui, pins: &[(String, Vec<String>)]) {
     });
 }
 
+/// What a kind of object is called in the summary of a selection.
+fn kind_name(kind: ObjectKind) -> &'static str {
+    match kind {
+        ObjectKind::Sheet => "Sheets",
+        ObjectKind::Component => "Components",
+        ObjectKind::Symbol => "Symbols",
+        ObjectKind::Wire => "Wires",
+        ObjectKind::BusWire => "Buses",
+        ObjectKind::BusEntry => "Bus entries",
+        ObjectKind::Junction => "Junctions",
+        ObjectKind::NoConnect => "No-connect flags",
+        ObjectKind::PowerFlag => "Power flags",
+        ObjectKind::Label => "Labels",
+        ObjectKind::SchText | ObjectKind::BoardText => "Texts",
+        ObjectKind::SchGraphic | ObjectKind::BoardGraphic => "Drawings",
+        ObjectKind::SymbolField | ObjectKind::FootprintField => "Reference and value texts",
+        ObjectKind::Footprint => "Footprints",
+        ObjectKind::Track => "Tracks",
+        ObjectKind::Via => "Vias",
+        ObjectKind::Zone => "Zones",
+        ObjectKind::Keepout => "Keepouts",
+        ObjectKind::LibSymbol => "Library symbols",
+        ObjectKind::LibFootprint => "Library footprints",
+        ObjectKind::LibPart => "Library parts",
+    }
+}
+
 fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
     heading(ui, &format!("{} objects", ids.len()), "");
     let mut counts: Vec<(ObjectKind, usize)> = Vec::new();
@@ -1274,7 +1312,7 @@ fn multiple(ui: &mut egui::Ui, ids: &[ObjectId]) {
     }
     grid(ui, |ui| {
         for (kind, n) in counts {
-            row(ui, &format!("{kind:?}"), n.to_string());
+            row(ui, kind_name(kind), n.to_string());
         }
     });
     ui.add_space(6.0);

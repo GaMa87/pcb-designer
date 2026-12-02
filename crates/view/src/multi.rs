@@ -12,10 +12,19 @@ use model::*;
 /// A property several kinds of objects can share.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prop {
-    /// Tracks.
-    TrackWidth,
+    /// Tracks and drawings (their line width).
+    Width,
     /// Tracks and zones: a copper layer.
     CopperLayer,
+    /// Board drawings (not the outline) and board texts: any layer but the outline.
+    Layer,
+    /// Rectangles, circles and polygons.
+    Filled,
+    /// Drawings not filled.
+    Dashed,
+    /// Dashed drawings: the dash and gap lengths.
+    DashLength,
+    GapLength,
     /// Tracks, vias and footprints.
     Locked,
     ViaDiameter,
@@ -33,9 +42,14 @@ pub enum Prop {
 
 impl Prop {
     /// In the order the panel shows them.
-    pub const ALL: [Prop; 10] = [
+    pub const ALL: [Prop; 15] = [
         Prop::CopperLayer,
-        Prop::TrackWidth,
+        Prop::Layer,
+        Prop::Width,
+        Prop::Filled,
+        Prop::Dashed,
+        Prop::DashLength,
+        Prop::GapLength,
         Prop::ViaDiameter,
         Prop::ViaDrill,
         Prop::TextSize,
@@ -48,8 +62,12 @@ impl Prop {
 
     pub fn label(self) -> &'static str {
         match self {
-            Prop::TrackWidth => "Width",
-            Prop::CopperLayer => "Layer",
+            Prop::Width => "Width",
+            Prop::CopperLayer | Prop::Layer => "Layer",
+            Prop::Filled => "Filled",
+            Prop::Dashed => "Dashed",
+            Prop::DashLength => "Dash",
+            Prop::GapLength => "Gap",
             Prop::Locked => "Locked",
             Prop::ViaDiameter => "Via diameter",
             Prop::ViaDrill => "Via drill",
@@ -75,7 +93,12 @@ pub enum Value {
 fn get(object: &Object, prop: Prop) -> Option<Value> {
     use Object as O;
     Some(match (prop, object) {
-        (Prop::TrackWidth, O::Track(t)) => Value::Length(t.width),
+        (Prop::Width, O::Track(t)) => Value::Length(t.width),
+        (Prop::Width | Prop::Filled | Prop::Dashed | Prop::DashLength | Prop::GapLength, _) => {
+            shape_get(shape_of(object)?, prop)?
+        }
+        (Prop::Layer, O::BoardGraphic(g)) if g.layer != LayerId::OUTLINE => Value::Layer(g.layer),
+        (Prop::Layer, O::BoardText(t)) => Value::Layer(t.layer),
         (Prop::CopperLayer, O::Track(t)) => Value::Layer(t.layer),
         (Prop::CopperLayer, O::Zone(z)) => Value::Layer(z.layer),
         (Prop::Locked, O::Track(t)) => Value::Flag(t.locked),
@@ -108,7 +131,16 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
     use Object as O;
     const RING: Coord = 50_000;
     match (prop, object, value) {
-        (Prop::TrackWidth, O::Track(t), Value::Length(w)) => t.width = w,
+        (Prop::Width, O::Track(t), Value::Length(w)) => t.width = w,
+        (Prop::Width | Prop::Filled | Prop::Dashed | Prop::DashLength | Prop::GapLength, object, value) => {
+            if let Some(shape) = shape_of_mut(object) {
+                shape_set(shape, prop, value);
+            }
+        }
+        (Prop::Layer, O::BoardGraphic(g), Value::Layer(l)) if g.layer != LayerId::OUTLINE && l != LayerId::OUTLINE => {
+            g.layer = l
+        }
+        (Prop::Layer, O::BoardText(t), Value::Layer(l)) if l != LayerId::OUTLINE => t.layer = l,
         (Prop::CopperLayer, O::Track(t), Value::Layer(l)) => t.layer = l,
         (Prop::CopperLayer, O::Zone(z), Value::Layer(l)) => z.layer = l,
         (Prop::Locked, O::Track(t), Value::Flag(b)) => t.locked = b,
@@ -137,6 +169,78 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
         (Prop::Mirrored, O::Symbol(s), Value::Flag(b)) => s.mirror = b,
         _ => {}
     }
+}
+
+/// A drawing's shape (schematic and board drawings).
+fn shape_of(object: &Object) -> Option<&Shape> {
+    match object {
+        Object::SchGraphic(g) => Some(&g.shape),
+        Object::BoardGraphic(g) => Some(&g.shape),
+        _ => None,
+    }
+}
+
+fn shape_of_mut(object: &mut Object) -> Option<&mut Shape> {
+    match object {
+        Object::SchGraphic(g) => Some(&mut g.shape),
+        Object::BoardGraphic(g) => Some(&mut g.shape),
+        _ => None,
+    }
+}
+
+/// A shape's property: filled only for those that can be, the line style only for
+/// unfilled ones (a filled shape is drawn solid), dash lengths only for dashed ones.
+fn shape_get(shape: &Shape, prop: Prop) -> Option<Value> {
+    let can_fill = matches!(shape, Shape::Circle { .. } | Shape::Rect { .. } | Shape::Polygon { .. });
+    let dash = shape.dash().filter(|_| !shape.filled());
+    Some(match prop {
+        Prop::Width => Value::Length(shape.stroke_width()),
+        Prop::Filled if can_fill => Value::Flag(shape.filled()),
+        Prop::Dashed if !shape.filled() => Value::Flag(dash.is_some()),
+        Prop::DashLength => Value::Length(dash?.dash),
+        Prop::GapLength => Value::Length(dash?.gap),
+        _ => return None,
+    })
+}
+
+fn shape_set(shape: &mut Shape, prop: Prop, value: Value) {
+    let filled = shape.filled();
+    match (prop, value, shape) {
+        (Prop::Width, Value::Length(w), s) => match s {
+            Shape::Line { width, .. }
+            | Shape::Arc { width, .. }
+            | Shape::Circle { width, .. }
+            | Shape::Rect { width, .. }
+            | Shape::Polygon { width, .. } => *width = w,
+        },
+        (
+            Prop::Filled,
+            Value::Flag(b),
+            Shape::Circle { fill, .. } | Shape::Rect { fill, .. } | Shape::Polygon { fill, .. },
+        ) => *fill = b,
+        (Prop::Dashed, Value::Flag(b), s) if !filled => {
+            let dash = s.dash_mut();
+            if b != dash.is_some() {
+                *dash = b.then(Dash::default);
+            }
+        }
+        (Prop::DashLength, Value::Length(l), s) if !filled => {
+            if let Some(d) = s.dash_mut() {
+                d.dash = l;
+            }
+        }
+        (Prop::GapLength, Value::Length(l), s) if !filled => {
+            if let Some(d) = s.dash_mut() {
+                d.gap = l;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A track is among the selected objects (a width has the design rules' minimum).
+pub fn any_track(ids: &[ObjectId]) -> bool {
+    ids.iter().any(|id| matches!(id, ObjectId::Track(_)))
 }
 
 /// The selected objects that count: without reference and value texts whose symbol or
