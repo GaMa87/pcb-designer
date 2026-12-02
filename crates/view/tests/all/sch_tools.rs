@@ -465,8 +465,8 @@ fn draw_rectangles_circles_arcs_and_polygons() {
 
     let s = shapes(&doc);
     assert_eq!(s.len(), 4);
-    t.set_tool(SchTool::Wire);
-    assert_eq!(t.position(), None, "only placing and drawing tools");
+    t.set_tool(SchTool::Select);
+    assert_eq!(t.position(), None, "the Select tool shows the pointer");
     t.set_tool(SchTool::Draw(Draw::Polygon));
     assert_eq!(s[0], Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true, dash: None });
     assert_eq!(s[1], Shape::Circle { center: p(40.0, 10.0), radius: mm(5.0), width: mm(0.2), fill: false, dash: None });

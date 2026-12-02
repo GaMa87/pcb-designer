@@ -231,10 +231,10 @@ impl Placer {
         }
     }
 
-    /// Where the pin or pad being placed or the next point of a drawing goes (snapped),
-    /// for the position readout; `None` for other tools.
+    /// Where the next click goes (snapped: a pin or pad being placed, a drawing's next
+    /// point), for the position readout; `None` for the Select tool.
     pub fn position(&self) -> Option<Point> {
-        (matches!(self.tool, Tool::Pin | Tool::Pad) || self.tool.draw().is_some()).then_some(self.cursor).flatten()
+        (self.tool != Tool::Select).then_some(self.cursor).flatten()
     }
 
     /// Track the (snapped) cursor.

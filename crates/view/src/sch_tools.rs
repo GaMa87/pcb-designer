@@ -868,10 +868,10 @@ impl SchPlacer {
         })
     }
 
-    /// Where the part being placed or the next point of a drawing goes (snapped), for the
-    /// position readout; `None` for other tools.
+    /// Where the next click goes (snapped: the part being placed, a wire's next point, a
+    /// label), for the position readout; `None` for the Select tool.
     pub fn position(&self) -> Option<Point> {
-        matches!(self.tool, SchTool::Place | SchTool::Draw(_)).then_some(self.cursor).flatten()
+        (self.tool != SchTool::Select).then_some(self.cursor).flatten()
     }
 
     /// What to preview at the cursor.

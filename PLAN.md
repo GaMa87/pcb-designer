@@ -1697,8 +1697,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   the proportional body font; while dragging it shows, in the strong text colour, the
   dragged position instead (`Interaction::drag_position`: the grabbed object's anchor
   plus the snapped offset; a handle drag's snapped point, `GripDrag::at` /
-  `ShapeDrag::at`; the placing and drawing tools' snapped cursor, `position()` of
-  `SchPlacer`, `PcbPlacer` and `Placer`, only on the canvas under the pointer), `Unit::cursor_decimals` (mm 2, mil 1, in 3). A unit change
+  `ShapeDrag::at`; every tool's but Select's snapped cursor, `position()` of `SchPlacer`,
+  `PcbPlacer` and `Placer`, only on the canvas under the pointer), `Unit::cursor_decimals` (mm 2, mil 1, in 3). A unit change
   (status bar or settings: `units::set_unit` only) is caught after the frame, which
   saves the settings and rounds every editor's grid (`PcbApp::round_grids`).
 - **Icons** (`icons.rs`) are SVG files: generic ones copied from Tabler
