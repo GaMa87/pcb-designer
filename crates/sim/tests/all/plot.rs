@@ -327,3 +327,19 @@ fn readings_drop_femtovolts() {
     assert_eq!(plot::value_label(1.5e-6, "V"), "1.5 µV");
     assert_eq!(plot::value_label(2e-12, "A"), "2 pA");
 }
+
+/// A differential probe isn't a signal of the result by itself: its summary row is the
+/// difference of its nets, and it counts as measured (not "run again").
+#[test]
+fn differential_probes_have_a_summary_row() {
+    let (b, ..) = rc();
+    let r = tran(&b, &[0.0, 0.5, 1.0], 2.0);
+    let row = sim::report::diff_row(&r, "OUT", "IN").unwrap();
+    assert_eq!(row.label, "V(OUT,IN)");
+    assert_eq!(row.diff, Some(("OUT".into(), "IN".into())));
+    // v(out) − v(in) = −1, 0, 1: min, max, end.
+    let v = |x: f64| sim::plot::value_label(x, "V");
+    assert_eq!(row.values, [v(-1.0), v(1.0), v(1.0)]);
+    assert!(sim::report::diff_row(&r, "OUT", "NOWHERE").is_none());
+    assert!(sim::report::rows(&r).iter().all(|row| row.diff.is_none()));
+}

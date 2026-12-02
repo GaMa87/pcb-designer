@@ -1023,9 +1023,18 @@ impl SimPanel {
             })
             .collect();
         let filter = self.filter.to_lowercase();
-        let rows: Vec<&sim::report::Row> = done
-            .rows
+        // Differential probes first: they aren't signals of the result by themselves.
+        let diff_rows: Vec<sim::report::Row> = a
+            .probes
             .iter()
+            .filter_map(|p| match sim::plot::Signal::of_probe(p, conn) {
+                sim::plot::Signal::Diff(net, reference) => sim::report::diff_row(&done.result, &net, &reference),
+                _ => None,
+            })
+            .collect();
+        let rows: Vec<&sim::report::Row> = diff_rows
+            .iter()
+            .chain(&done.rows)
             .filter(|r| match &r.net {
                 Some(net) => self.show_all || probed.contains(net.as_str()) || conn.net(net).is_some_and(|n| n.named),
                 None => true,
@@ -1194,7 +1203,8 @@ impl SimPanel {
             }
             // Probes without data in this result, and why.
             if sweep {
-                let have: HashSet<sim::plot::Signal> = done.rows.iter().filter_map(row_signal).collect();
+                let have: HashSet<sim::plot::Signal> =
+                    diff_rows.iter().chain(&done.rows).filter_map(row_signal).collect();
                 for sig in a.probes.iter().map(|p| sim::plot::Signal::of_probe(p, conn)) {
                     if have.contains(&sig) {
                         continue;
@@ -1468,6 +1478,9 @@ fn plural(n: usize, what: &str) -> String {
 
 /// The signal of a result table row.
 pub fn row_signal(row: &sim::report::Row) -> Option<sim::plot::Signal> {
+    if let Some((net, reference)) = &row.diff {
+        return Some(sim::plot::Signal::Diff(net.clone(), reference.clone()));
+    }
     match (&row.net, row.current, row.power) {
         (Some(net), ..) => Some(sim::plot::Signal::Voltage(net.clone())),
         (None, Some((s, p)), _) => Some(sim::plot::Signal::Current(s, p)),

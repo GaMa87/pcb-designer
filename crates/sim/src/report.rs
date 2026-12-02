@@ -135,6 +135,8 @@ pub struct Row {
     pub net: Option<String>,
     pub current: Option<(Id, Id)>,
     pub power: Option<Id>,
+    /// A differential voltage probe's nets (see [`diff_row`]).
+    pub diff: Option<(String, String)>,
     /// Formatted, one per [`columns`] entry.
     pub values: Vec<String>,
 }
@@ -151,29 +153,46 @@ pub fn columns(r: &SimResult) -> &'static [&'static str] {
 
 /// The summary table, one row per signal (see [`columns`]).
 pub fn rows(r: &SimResult) -> Vec<Row> {
-    let op = r.scale().is_none();
     signals(r)
         .into_iter()
         .map(|s| {
-            let v = &s.vector;
-            let f = |x: f64| crate::plot::value_label(x, s.unit);
-            let values = if op {
-                vec![f(v.re.first().copied().unwrap_or(f64::NAN))]
-            } else if r.plot.complex {
-                let db = v.db();
-                let max = db.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                let end = db.last().copied().unwrap_or(f64::NAN);
-                let phase = v.phase().last().copied().unwrap_or(f64::NAN);
-                let db = |v: f64| if v <= -300.0 { "−∞".to_string() } else { format!("{v:.2}") };
-                vec![db(max), db(end), format!("{phase:.1}°")]
-            } else {
-                let min = v.re.iter().cloned().fold(f64::INFINITY, f64::min);
-                let max = v.re.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-                vec![f(min), f(max), f(v.re.last().copied().unwrap_or(f64::NAN))]
-            };
-            Row { label: s.label, net: s.net, current: s.current, power: s.power, values }
+            let values = values(r, &s.vector, s.unit);
+            Row { label: s.label, net: s.net, current: s.current, power: s.power, diff: None, values }
         })
         .collect()
+}
+
+/// The row of a differential voltage probe, `net` to `reference` (not a signal of the
+/// result by itself: the difference of two of its nets). `None` when one isn't in it.
+pub fn diff_row(r: &SimResult, net: &str, reference: &str) -> Option<Row> {
+    let v = r.voltage_between(net, reference)?;
+    Some(Row {
+        label: format!("V({net},{reference})"),
+        net: None,
+        current: None,
+        power: None,
+        diff: Some((net.to_string(), reference.to_string())),
+        values: values(r, &v, "V"),
+    })
+}
+
+/// A signal's values in the summary (see [`columns`]).
+fn values(r: &SimResult, v: &Vector, unit: &str) -> Vec<String> {
+    let f = |x: f64| crate::plot::value_label(x, unit);
+    if r.scale().is_none() {
+        vec![f(v.re.first().copied().unwrap_or(f64::NAN))]
+    } else if r.plot.complex {
+        let db = v.db();
+        let max = db.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        let end = db.last().copied().unwrap_or(f64::NAN);
+        let phase = v.phase().last().copied().unwrap_or(f64::NAN);
+        let db = |v: f64| if v <= -300.0 { "−∞".to_string() } else { format!("{v:.2}") };
+        vec![db(max), db(end), format!("{phase:.1}°")]
+    } else {
+        let min = v.re.iter().cloned().fold(f64::INFINITY, f64::min);
+        let max = v.re.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+        vec![f(min), f(max), f(v.re.last().copied().unwrap_or(f64::NAN))]
+    }
 }
 
 /// The plot's name and, for sweeps, its points and range: "Transient Analysis: 126
