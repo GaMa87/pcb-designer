@@ -29,7 +29,8 @@ group parts of a circuit or point something out. They connect nothing.
 
 - **Line:** click the points one after the other; click the last one again or press Esc
   to finish.
-- **Rectangle:** click two opposite corners. **Circle:** the centre, then a point on it.
+- **Rectangle:** click two opposite corners. A **Corner radius** above 0 rounds its
+  corners (at most half the shorter edge: more makes the short sides round). **Circle:** the centre, then a point on it.
 - **Arc:** the centre, the start, then the end follows the pointer; **/** goes round the
   other way.
 - **Polygon:** click the corners; click the first or last again to close it.

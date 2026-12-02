@@ -61,6 +61,8 @@ pub struct Style {
     pub line: LineStyle,
     /// Rectangles, circles and polygons.
     pub fill: bool,
+    /// Rectangles' corner radius.
+    pub radius: Coord,
 }
 
 impl Style {
@@ -244,7 +246,7 @@ fn two_point(draw: Draw, a: Point, b: Point, style: &Style) -> Shape {
     match draw {
         Draw::Circle => Shape::Circle { center: a, radius: (b - a).length().round() as Coord, width, fill, dash: None },
         Draw::Line => style.line.line(a, b, width),
-        _ => Shape::Rect { a, b, width, fill, dash: None },
+        _ => Shape::Rect { a, b, width, fill, dash: None, radius: style.radius },
     }
 }
 

@@ -1440,10 +1440,8 @@ impl Area {
             ObjectId::Zone(z) => b.zones.get(z).map(|z| Area::Rings(rings(&z.outline, &z.holes), 0)),
             ObjectId::Keepout(k) => b.keepouts.get(k).map(|k| Area::Rings(rings(&k.outline, &k.holes), 0)),
             ObjectId::BoardGraphic(g) => match &b.graphics.get(g)?.shape {
-                &Shape::Rect { a, b, width, fill: true, .. } => {
-                    let r = Rect::from_points(a, b);
-                    let c = vec![r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
-                    Some(Area::Rings(vec![c], width))
+                &Shape::Rect { a, b, width, fill: true, radius, .. } => {
+                    Some(Area::Rings(vec![rounded_rect_points(a, b, radius)], width))
                 }
                 Shape::Polygon { points, width, fill: true, .. } => Some(Area::Rings(vec![points.clone()], *width)),
                 &Shape::Circle { center, radius, width, fill: true, .. } => Some(Area::Circle(center, radius, width)),
@@ -1502,10 +1500,7 @@ fn outline_segments(project: &Project, id: ObjectId) -> Option<Vec<(Point, Point
         ObjectId::Keepout(k) => b.keepouts.get(k).map(|k| rings(&k.outline, &k.holes)),
         ObjectId::BoardGraphic(_) | ObjectId::SchGraphic(_) => Some(match &graphic_shape(project, id)? {
             &Shape::Line { a, b, .. } => vec![(a, b)],
-            &Shape::Rect { a, b, .. } => {
-                let r = Rect::from_points(a, b);
-                ring(&[r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)])
-            }
+            &Shape::Rect { a, b, radius, .. } => ring(&rounded_rect_points(a, b, radius)),
             Shape::Polygon { points, .. } => ring(points),
             &Shape::Circle { center, radius, .. } => arc(center, radius, 0.0, 360.0),
             &Shape::Arc { center, radius, start, sweep, .. } => arc(center, radius, start.degrees(), sweep),
@@ -1535,10 +1530,7 @@ pub(crate) fn stroke_dist(s: &Shape, p: Point) -> Option<f64> {
     let ring = |c: &[Point]| (0..c.len()).map(|i| seg_dist(p, c[i], c[(i + 1) % c.len()])).fold(f64::MAX, f64::min);
     let (d, width) = match s {
         Shape::Line { a, b, width, .. } => (seg_dist(p, *a, *b), *width),
-        Shape::Rect { a, b, width, fill: false, .. } => {
-            let r = Rect::from_points(*a, *b);
-            (ring(&[r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)]), *width)
-        }
+        Shape::Rect { a, b, width, fill: false, radius, .. } => (ring(&rounded_rect_points(*a, *b, *radius)), *width),
         Shape::Polygon { points, width, fill: false, .. } if !points.is_empty() => (ring(points), *width),
         Shape::Circle { center, radius, width, fill: false, .. } => ((dist(p, *center) - *radius as f64).abs(), *width),
         Shape::Arc { center, radius, start, sweep, width, .. } => {
@@ -1729,7 +1721,7 @@ fn draw_symbol_graphics(
 /// inside the rectangle).
 fn draw_sheet_symbol(s: &Schematic, sheet: &Sheet, l: &SchLayers, p: &mut Painter) {
     let (r, pins) = sheet.layout(&s.hier_ports(sheet.id));
-    let shape = Shape::Rect { a: r.min, b: r.max, width: 254_000, fill: true, dash: None };
+    let shape = Shape::Rect { a: r.min, b: r.max, width: 254_000, fill: true, dash: None, radius: 0 };
     p.shape(l.body, &shape, pal().sch_sheet, Some((l.body_fill, pal().sch_sheet_fill)));
     p.grow(r);
     let name = Text::new(sheet.name.clone(), Point::new(r.min.x, r.max.y + 500_000), 1_270_000);

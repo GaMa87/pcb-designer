@@ -357,6 +357,24 @@ fn write_shape(w: &mut GerberWriter, shape: &Shape, function: Option<&str>) {
                 w.arc(a, a, *center, true);
             }
         }
+        Shape::Rect { a, b, width, fill, radius, .. } if corner_radius(*a, *b, *radius) > 0 => {
+            if *fill {
+                w.region(&rounded_rect_points(*a, *b, *radius), function);
+                if *width <= 0 {
+                    return;
+                }
+            }
+            w.aperture(Aperture::Circle(stroke_width(*width)), function);
+            for s in rounded_rect_strokes(*a, *b, *radius) {
+                match s {
+                    Stroke::Line(p, q) => w.line(p, q),
+                    Stroke::Arc { center, sweep, .. } => {
+                        let (p, q) = s.ends();
+                        w.arc(p, q, center, sweep > 0.0);
+                    }
+                }
+            }
+        }
         Shape::Rect { a, b, width, fill, .. } => {
             let pts = [*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)];
             polygon(w, &pts, *width, *fill, function);

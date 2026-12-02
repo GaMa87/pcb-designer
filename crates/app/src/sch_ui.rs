@@ -177,7 +177,9 @@ pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &Document) {
             );
         }
         SchTool::Draw(d) => {
-            grid(ui, "sch_tool", |ui| draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill));
+            grid(ui, "sch_tool", |ui| {
+                draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill, &mut s.rect_radius)
+            });
             help = Some(format!("{} Drawings are in the frame's colour and connect nothing.", draw_help(d)));
         }
         SchTool::Label => {
@@ -343,6 +345,7 @@ pub fn draw_rows(
     width: &mut model::Coord,
     style: &mut view::tools::LineStyle,
     fill: &mut bool,
+    radius: &mut model::Coord,
 ) {
     let length = |ui: &mut egui::Ui, v| crate::units::drag(ui, v, fields::MIN_DASH, model::mm(1000.0)).1;
     label(ui, "Width");
@@ -353,6 +356,13 @@ pub fn draw_rows(
     if draw.can_fill() {
         label(ui, "Filled");
         ui.checkbox(fill, "");
+        ui.end_row();
+    }
+    if draw == Draw::Rect {
+        label(ui, "Corner radius");
+        if let (_, Some(v)) = crate::units::drag(ui, *radius, 0, model::mm(1000.0)) {
+            *radius = v;
+        }
         ui.end_row();
     }
     // A filled shape is drawn solid.

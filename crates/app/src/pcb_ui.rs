@@ -280,7 +280,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                 label(ui, "Layer");
                 graphic_layer_combo(ui, "pcb_line_layer", &mut s.line_layer, &doc.project().board);
                 ui.end_row();
-                crate::sch_ui::draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill);
+                crate::sch_ui::draw_rows(ui, d, &mut s.line_width, &mut s.line, &mut s.fill, &mut s.rect_radius);
             });
             help = Some(format!(
                 "{} F moves it to the other side. Points snap to pads, vias, track ends and other drawings \

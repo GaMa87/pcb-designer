@@ -20,6 +20,8 @@ pub enum Prop {
     Layer,
     /// Rectangles, circles and polygons.
     Filled,
+    /// Rectangles.
+    CornerRadius,
     /// Drawings not filled.
     Dashed,
     /// Dashed drawings: the dash and gap lengths.
@@ -42,11 +44,12 @@ pub enum Prop {
 
 impl Prop {
     /// In the order the panel shows them.
-    pub const ALL: [Prop; 15] = [
+    pub const ALL: [Prop; 16] = [
         Prop::CopperLayer,
         Prop::Layer,
         Prop::Width,
         Prop::Filled,
+        Prop::CornerRadius,
         Prop::Dashed,
         Prop::DashLength,
         Prop::GapLength,
@@ -65,6 +68,7 @@ impl Prop {
             Prop::Width => "Width",
             Prop::CopperLayer | Prop::Layer => "Layer",
             Prop::Filled => "Filled",
+            Prop::CornerRadius => "Corner radius",
             Prop::Dashed => "Dashed",
             Prop::DashLength => "Dash",
             Prop::GapLength => "Gap",
@@ -94,7 +98,7 @@ fn get(object: &Object, prop: Prop) -> Option<Value> {
     use Object as O;
     Some(match (prop, object) {
         (Prop::Width, O::Track(t)) => Value::Length(t.width),
-        (Prop::Width | Prop::Filled | Prop::Dashed | Prop::DashLength | Prop::GapLength, _) => {
+        (Prop::Width | Prop::Filled | Prop::CornerRadius | Prop::Dashed | Prop::DashLength | Prop::GapLength, _) => {
             shape_get(shape_of(object)?, prop)?
         }
         (Prop::Layer, O::BoardGraphic(g)) if g.layer != LayerId::OUTLINE => Value::Layer(g.layer),
@@ -132,7 +136,11 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
     const RING: Coord = 50_000;
     match (prop, object, value) {
         (Prop::Width, O::Track(t), Value::Length(w)) => t.width = w,
-        (Prop::Width | Prop::Filled | Prop::Dashed | Prop::DashLength | Prop::GapLength, object, value) => {
+        (
+            Prop::Width | Prop::Filled | Prop::CornerRadius | Prop::Dashed | Prop::DashLength | Prop::GapLength,
+            object,
+            value,
+        ) => {
             if let Some(shape) = shape_of_mut(object) {
                 shape_set(shape, prop, value);
             }
@@ -196,6 +204,10 @@ fn shape_get(shape: &Shape, prop: Prop) -> Option<Value> {
     Some(match prop {
         Prop::Width => Value::Length(shape.stroke_width()),
         Prop::Filled if can_fill => Value::Flag(shape.filled()),
+        Prop::CornerRadius => match shape {
+            Shape::Rect { radius, .. } => Value::Length(*radius),
+            _ => return None,
+        },
         Prop::Dashed if !shape.filled() => Value::Flag(dash.is_some()),
         Prop::DashLength => Value::Length(dash?.dash),
         Prop::GapLength => Value::Length(dash?.gap),
@@ -218,6 +230,7 @@ fn shape_set(shape: &mut Shape, prop: Prop, value: Value) {
             Value::Flag(b),
             Shape::Circle { fill, .. } | Shape::Rect { fill, .. } | Shape::Polygon { fill, .. },
         ) => *fill = b,
+        (Prop::CornerRadius, Value::Length(r), Shape::Rect { radius, .. }) => *radius = r.max(0),
         (Prop::Dashed, Value::Flag(b), s) if !filled => {
             let dash = s.dash_mut();
             if b != dash.is_some() {

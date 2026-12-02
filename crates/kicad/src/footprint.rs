@@ -203,7 +203,9 @@ pub(crate) fn graphic(n: &Node, origin: Point, rot: Angle) -> Vec<Shape> {
             _ => Vec::new(),
         },
         "rect" => match (at("start"), at("end")) {
-            (Some(a), Some(b)) if rot.quarter_turns().is_some() => vec![Shape::Rect { a, b, width, fill, dash: None }],
+            (Some(a), Some(b)) if rot.quarter_turns().is_some() => {
+                vec![Shape::Rect { a, b, width, fill, dash: None, radius: 0 }]
+            }
             (Some(_), Some(_)) => {
                 // Rotated rectangle (pad primitive): as a polygon.
                 let (a, b) = (child_point(n, "start", true).unwrap(), child_point(n, "end", true).unwrap());

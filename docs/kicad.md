@@ -90,6 +90,7 @@ that holds other things is refused. A report window lists what changed on the wa
 - Texts keep their size and place, but KiCad draws its own font, so their widths differ.
 - Dashed drawings stay dashed, but KiCad sets the dash and gap lengths from the line's
   width.
+- Rectangles with rounded corners become polygons (their corners in short segments).
 - Simulation models and setups aren't exported yet, nor ERC/DRC exclusions.
 
 A library's context menu in the Project panel has **Export as KiCad library…**: its parts

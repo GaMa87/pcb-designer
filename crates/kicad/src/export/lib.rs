@@ -178,6 +178,10 @@ fn at_up(head: &str, p: Point) -> X {
 
 /// A symbol graphic (y up, as ours).
 fn symbol_graphic(s: &Shape) -> X {
+    // KiCad's rectangles have square corners.
+    if let Some(p) = s.rounded_as_polygon() {
+        return symbol_graphic(&p);
+    }
     let fill = |f: bool| l("fill").push(l("type").sym(if f { "background" } else { "none" }));
     match s {
         Shape::Line { a, b, width, dash } => l("polyline")
@@ -421,6 +425,10 @@ fn fill_yes_no(f: bool) -> X {
 
 /// A graphic in footprint (`fp_`) or board (`gr_`) form. `xy` maps a point.
 pub fn graphic(prefix: &str, s: &Shape, xy: &dyn Fn(&str, Point) -> X) -> X {
+    // KiCad's rectangles have square corners.
+    if let Some(p) = s.rounded_as_polygon() {
+        return graphic(prefix, &p, xy);
+    }
     let h = |n: &str| format!("{prefix}_{n}");
     match s {
         Shape::Line { a, b, width, dash } => {

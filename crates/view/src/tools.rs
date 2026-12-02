@@ -126,6 +126,8 @@ pub struct Settings {
     pub symbol_width: Coord,
     pub footprint_width: Coord,
     pub fill: bool,
+    /// Corner radius of new rectangles (0: square corners).
+    pub rect_radius: Coord,
     /// Solid or dashed lines (the Line tool).
     pub line: LineStyle,
     #[serde(skip)]
@@ -147,6 +149,7 @@ impl Default for Settings {
             symbol_width: 254_000,
             footprint_width: 150_000,
             fill: false,
+            rect_radius: 0,
             line: LineStyle::default(),
             text: "${REF}".into(),
             text_size: 1_000_000,
@@ -255,7 +258,7 @@ impl Placer {
     /// How new shapes look in `item`.
     fn style(&self, item: Item) -> Style {
         let s = &self.settings;
-        Style { width: self.width(item), line: s.line, fill: s.fill }
+        Style { width: self.width(item), line: s.line, fill: s.fill, radius: s.rect_radius }
     }
 
     /// A click at the snapped point `p`. Returns the element created, if any.

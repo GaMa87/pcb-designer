@@ -598,3 +598,21 @@ fn dashed_lines_are_cut_into_dashes() {
     assert!(image.covers(at(period * 0.25)), "on a dash");
     assert!(!image.covers(at(period * 0.75)), "in a gap");
 }
+
+/// A filled rounded rectangle: its corners are cut, its middle and edges covered.
+#[test]
+fn rounded_rectangles_are_round() {
+    use gerber::reader::parse_gerber;
+    use model::*;
+
+    let mut p = Project::new("T");
+    let shape =
+        Shape::Rect { a: Point::ZERO, b: Point::mm(10.0, 6.0), width: 0, fill: true, dash: None, radius: mm(2.0) };
+    p.board.graphics.insert(BoardGraphic { id: Id::new(), layer: LayerId::TOP_SILK, shape });
+    let copper = editor_core::copper::BoardConnectivity::default();
+    let image = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::TOP_SILK)).unwrap();
+    assert!(image.covers(Point::mm(5.0, 3.0)));
+    assert!(image.covers(Point::mm(5.0, 0.1)), "an edge");
+    assert!(!image.covers(Point::mm(0.2, 0.2)), "a corner is cut");
+    assert!(image.covers(Point::mm(0.7, 0.7)), "inside the arc");
+}

@@ -51,7 +51,7 @@ impl Sym {
     }
 
     pub fn rect(&mut self, x0: f64, y0: f64, x1: f64, y1: f64, fill: bool) {
-        self.graphics.push(Shape::Rect { a: p(x0, y0), b: p(x1, y1), width: mm(LINE), fill, dash: None });
+        self.graphics.push(Shape::Rect { a: p(x0, y0), b: p(x1, y1), width: mm(LINE), fill, dash: None, radius: 0 });
     }
 
     pub fn poly(&mut self, pts: &[(f64, f64)], fill: bool) {

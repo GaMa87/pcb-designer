@@ -237,9 +237,13 @@ pub fn shape_without_corner(s: &Shape, grip: Grip) -> Result<Shape, String> {
     Ok(s)
 }
 
-/// A rectangle as a polygon of its four corners (other shapes: `None`).
+/// A rectangle as a polygon of its four corners (rounded ones: their corners cut into
+/// segments; other shapes: `None`).
 pub fn rect_shape_to_polygon(s: &Shape) -> Option<Shape> {
-    let Shape::Rect { a, b, width, fill, dash } = *s else { return None };
+    if let Some(p) = s.rounded_as_polygon() {
+        return Some(p);
+    }
+    let Shape::Rect { a, b, width, fill, dash, .. } = *s else { return None };
     Some(Shape::Polygon { points: rect_corners(a, b).to_vec(), width, fill, dash })
 }
 

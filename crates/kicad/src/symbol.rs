@@ -267,7 +267,7 @@ fn convert_graphic(n: &Node) -> Vec<Shape> {
             let (Some(a), Some(b)) = (child_point(n, "start", false), child_point(n, "end", false)) else {
                 return Vec::new();
             };
-            vec![Shape::Rect { a, b, width, fill, dash: None }]
+            vec![Shape::Rect { a, b, width, fill, dash: None, radius: 0 }]
         }
         "circle" => {
             let (Some(center), Some(r)) = (child_point(n, "center", false), n.child("radius").and_then(|r| r.num(0)))

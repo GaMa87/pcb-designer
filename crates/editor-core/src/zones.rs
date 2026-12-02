@@ -155,6 +155,9 @@ pub fn board_area(board: &Board) -> Option<Vec<Contour>> {
     let mut strokes: Vec<Vec<Point>> = Vec::new();
     for g in board.graphics.iter().filter(|g| g.layer == LayerId::OUTLINE) {
         match &g.shape {
+            Shape::Rect { a, b, radius, .. } if *radius > 0 => {
+                out.push(rounded_rect_points(*a, *b, *radius).into_iter().map(pt).collect())
+            }
             Shape::Rect { a, b, .. } => out.push(rect_contour(Rect::from_points(*a, *b))),
             Shape::Polygon { points, .. } if points.len() >= 3 => out.push(points.iter().map(|&p| pt(p)).collect()),
             Shape::Circle { center, radius, .. } => out.push(capsule_contour(*center, *center, *radius)),

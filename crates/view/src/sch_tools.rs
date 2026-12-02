@@ -145,6 +145,8 @@ pub struct SchSettings {
     pub line_width: Coord,
     pub line: LineStyle,
     pub fill: bool,
+    /// Corner radius of new rectangles (0: square corners).
+    pub rect_radius: Coord,
 }
 
 impl Default for SchSettings {
@@ -165,6 +167,7 @@ impl Default for SchSettings {
             line_width: 200_000,
             line: LineStyle::default(),
             fill: false,
+            rect_radius: 0,
         }
     }
 }
@@ -584,7 +587,7 @@ impl SchPlacer {
     /// How new drawings look.
     fn style(&self) -> Style {
         let s = &self.settings;
-        Style { width: s.line_width, line: s.line, fill: s.fill }
+        Style { width: s.line_width, line: s.line, fill: s.fill, radius: s.rect_radius }
     }
 
     /// `/`: the arc being drawn goes the other way round.

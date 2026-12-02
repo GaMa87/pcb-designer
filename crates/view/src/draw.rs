@@ -78,17 +78,18 @@ impl Painter {
                     self.push(layer, Instance::circle_outline(mmf(*center), len(*radius), len(*width), color));
                 }
             }
-            Shape::Rect { a, b, width, fill, .. } => {
+            Shape::Rect { a, b, width, fill, radius, .. } => {
                 let r = Rect::from_points(*a, *b);
+                let corner = model::corner_radius(*a, *b, *radius);
                 if *fill {
                     let (l, c) = fill_layer.unwrap_or((layer, color));
                     let size = [len(r.width() + width), len(r.height() + width)];
-                    self.push(l, Instance::rect(mmf(r.center()), size, 0.0, 0.0, c));
+                    let round = if corner > 0 { len(corner + width / 2) } else { 0.0 };
+                    self.push(l, Instance::rect(mmf(r.center()), size, round, 0.0, c));
                 }
                 if !*fill || fill_layer.is_some() {
-                    let pts = [r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
-                    for i in 0..4 {
-                        self.push(layer, Instance::line(mmf(pts[i]), mmf(pts[(i + 1) % 4]), len(*width), color));
+                    for s in model::rounded_rect_strokes(*a, *b, *radius) {
+                        self.push(layer, stroke(s, *width, color));
                     }
                 }
             }

@@ -86,8 +86,10 @@ fn drawings_share_width_layer_fill_and_line_style() {
     let mut doc = Document::new(Project::new("T"));
     let silk = LayerId::TOP_SILK;
     let graphic = |layer, shape| BoardGraphic { id: Id::new(), layer, shape };
-    let rect =
-        graphic(silk, Shape::Rect { a: Point::ZERO, b: Point::mm(2.0, 1.0), width: mm(0.15), fill: false, dash: None });
+    let rect = graphic(
+        silk,
+        Shape::Rect { a: Point::ZERO, b: Point::mm(2.0, 1.0), width: mm(0.15), fill: false, dash: None, radius: 0 },
+    );
     let circle = graphic(
         silk,
         Shape::Circle { center: Point::mm(5.0, 0.0), radius: mm(1.0), width: mm(0.15), fill: true, dash: None },
@@ -112,6 +114,12 @@ fn drawings_share_width_layer_fill_and_line_style() {
     let gap = |g: &BoardGraphic| doc.project().board.graphics.get(g.id).unwrap().shape.dash().unwrap().gap;
     assert_eq!((gap(&rect), gap(&circle)), (mm(0.3), mm(0.3)));
     assert_eq!(value(&doc, &shapes, Prop::DashLength), Some(Some(Value::Length(Dash::default().dash))));
+
+    // Rectangles have a corner radius; with a circle there's none to share.
+    assert_eq!(value(&doc, &shapes, Prop::CornerRadius), None);
+    let rects = [id(&rect)];
+    doc.execute(set_all(doc.project(), &rects, Prop::CornerRadius, Value::Length(mm(0.4))).unwrap()).unwrap();
+    assert_eq!(value(&doc, &rects, Prop::CornerRadius), Some(Some(Value::Length(mm(0.4)))));
 
     // A line can't fill: no Filled row with it, but the rest.
     let with_line = [id(&rect), id(&line)];

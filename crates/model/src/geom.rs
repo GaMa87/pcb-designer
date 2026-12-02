@@ -313,6 +313,10 @@ pub enum Shape {
         /// Dashed outline (else solid; a filled shape is drawn solid).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dash: Option<Dash>,
+        /// Corner radius (0: square corners); at most half the shorter edge, see
+        /// [`corner_radius`].
+        #[serde(default, skip_serializing_if = "is_zero")]
+        radius: Coord,
     },
     Polygon {
         points: Vec<Point>,
@@ -331,7 +335,7 @@ impl Shape {
     }
 
     pub fn rect(a: Point, b: Point, width: Coord) -> Shape {
-        Shape::Rect { a, b, width, fill: false, dash: None }
+        Shape::Rect { a, b, width, fill: false, dash: None, radius: 0 }
     }
 
     pub fn transformed(&self, t: &Transform) -> Shape {
@@ -350,12 +354,13 @@ impl Shape {
             Shape::Circle { center, radius, width, fill, dash } => {
                 Shape::Circle { center: t.point(*center), radius: *radius, width: *width, fill: *fill, dash: *dash }
             }
-            Shape::Rect { a, b, width, fill, dash } => {
+            Shape::Rect { a, b, width, fill, dash, radius } => {
                 if t.rotation.quarter_turns().is_some() {
-                    Shape::Rect { a: t.point(*a), b: t.point(*b), width: *width, fill: *fill, dash: *dash }
+                    let (a, b) = (t.point(*a), t.point(*b));
+                    Shape::Rect { a, b, width: *width, fill: *fill, dash: *dash, radius: *radius }
                 } else {
-                    let pts = [*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)];
-                    let points = pts.iter().map(|p| t.point(*p)).collect();
+                    // Turned: a polygon (rounded corners as short segments).
+                    let points = rounded_rect_points(*a, *b, *radius).into_iter().map(|p| t.point(p)).collect();
                     Shape::Polygon { points, width: *width, fill: *fill, dash: *dash }
                 }
             }
@@ -387,6 +392,17 @@ impl Shape {
             | Shape::Circle { dash, .. }
             | Shape::Rect { dash, .. }
             | Shape::Polygon { dash, .. } => dash,
+        }
+    }
+
+    /// A rectangle with rounded corners as a polygon (its corners cut into segments, see
+    /// [`rounded_rect_points`]); `None` for anything else.
+    pub fn rounded_as_polygon(&self) -> Option<Shape> {
+        match *self {
+            Shape::Rect { a, b, width, fill, dash, radius } if corner_radius(a, b, radius) > 0 => {
+                Some(Shape::Polygon { points: rounded_rect_points(a, b, radius), width, fill, dash })
+            }
+            _ => None,
         }
     }
 
@@ -427,9 +443,7 @@ impl Shape {
             &Shape::Circle { center, radius, width, .. } => {
                 d.along(&[Stroke::Arc { center, radius, start: Angle::ZERO, sweep: 360.0 }], true, width)
             }
-            Shape::Rect { a, b, width, .. } => {
-                d.along(&lines(&[*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)]), true, *width)
-            }
+            &Shape::Rect { a, b, width, radius, .. } => d.along(&rounded_rect_strokes(a, b, radius), true, width),
             Shape::Polygon { points, width, .. } => d.along(&lines(points), true, *width),
         })
     }
@@ -579,6 +593,69 @@ impl Stroke {
     }
 }
 
+fn is_zero(v: &Coord) -> bool {
+    *v == 0
+}
+
+/// A rectangle's corner radius as drawn: `radius` capped at half its shorter edge.
+pub fn corner_radius(a: Point, b: Point, radius: Coord) -> Coord {
+    let r = Rect::from_points(a, b);
+    radius.clamp(0, r.width().min(r.height()) / 2)
+}
+
+/// The outline of a rectangle from `a` to `b` with rounded corners (see
+/// [`corner_radius`]), counterclockwise from its lowest left corner: four lines and, when
+/// rounded, an arc at each corner. Lines of length 0 (a capped radius) are left out.
+pub fn rounded_rect_strokes(a: Point, b: Point, radius: Coord) -> Vec<Stroke> {
+    let rect = Rect::from_points(a, b);
+    let r = corner_radius(a, b, radius);
+    let (x0, y0, x1, y1) = (rect.min.x, rect.min.y, rect.max.x, rect.max.y);
+    let corners = [
+        // (centre, start angle) of each corner's arc, after the edge leading to it.
+        (Point::new(x1 - r, y0 + r), 270.0),
+        (Point::new(x1 - r, y1 - r), 0.0),
+        (Point::new(x0 + r, y1 - r), 90.0),
+        (Point::new(x0 + r, y0 + r), 180.0),
+    ];
+    let edges = [
+        (Point::new(x0 + r, y0), Point::new(x1 - r, y0)),
+        (Point::new(x1, y0 + r), Point::new(x1, y1 - r)),
+        (Point::new(x1 - r, y1), Point::new(x0 + r, y1)),
+        (Point::new(x0, y1 - r), Point::new(x0, y0 + r)),
+    ];
+    let mut strokes = Vec::new();
+    for ((p, q), (center, start)) in edges.into_iter().zip(corners) {
+        if p != q {
+            strokes.push(Stroke::Line(p, q));
+        }
+        if r > 0 {
+            strokes.push(Stroke::Arc { center, radius: r, start: Angle::deg(start), sweep: 90.0 });
+        }
+    }
+    strokes
+}
+
+/// [`rounded_rect_strokes`] as a closed ring of points, the arcs cut into segments at
+/// most 1 µm off the curve.
+pub fn rounded_rect_points(a: Point, b: Point, radius: Coord) -> Vec<Point> {
+    let mut out = Vec::new();
+    for s in rounded_rect_strokes(a, b, radius) {
+        match s {
+            Stroke::Line(p, _) => out.push(p),
+            Stroke::Arc { radius: r, sweep, .. } => {
+                let step = 2.0 * (1.0 - 1000.0 / r as f64).max(-1.0).acos().to_degrees();
+                let n = ((sweep.abs() / step.max(1.0)).ceil() as usize).clamp(2, 32);
+                out.extend((0..n).map(|i| s.part(i as f64 / n as f64, 1.0).ends().0));
+            }
+        }
+    }
+    out.dedup();
+    if out.len() > 1 && out.first() == out.last() {
+        out.pop();
+    }
+    out
+}
+
 fn grow(r: Rect, d: Coord) -> Rect {
     Rect { min: Point::new(r.min.x - d, r.min.y - d), max: Point::new(r.max.x + d, r.max.y + d) }
 }
@@ -715,7 +792,7 @@ mod tests {
         let d = Dash { dash: 1_000_000, gap: 500_000 };
         let w = 200_000;
         // A 3 × 2 mm rectangle: 10 mm round, 6 periods of 1.5 mm stretched to 10/6 mm.
-        let r = Shape::Rect { a: Point::ZERO, b: Point::mm(3.0, 2.0), width: w, fill: false, dash: Some(d) };
+        let r = Shape::Rect { a: Point::ZERO, b: Point::mm(3.0, 2.0), width: w, fill: false, dash: Some(d), radius: 0 };
         let pieces = r.dashes().unwrap();
         let dashes: Vec<f64> = {
             // Pieces meeting at a corner are one dash.
@@ -758,6 +835,48 @@ mod tests {
         // Transforms keep the dash, also a rectangle turning into a polygon.
         let t = Transform::new(Point::ZERO, Angle::deg(30.0), false);
         assert_eq!(r.transformed(&t).dash(), Some(d));
+    }
+
+    #[test]
+    fn rounded_rectangles() {
+        let (a, b) = (Point::ZERO, Point::mm(4.0, 2.0));
+        // Capped at half the shorter edge: the short sides are all arc.
+        assert_eq!(corner_radius(a, b, mm(5.0)), mm(1.0));
+        assert_eq!(corner_radius(b, a, -1), 0);
+        let strokes = rounded_rect_strokes(a, b, mm(1.0));
+        assert_eq!(strokes.iter().filter(|s| matches!(s, Stroke::Arc { .. })).count(), 4);
+        assert_eq!(strokes.iter().filter(|s| matches!(s, Stroke::Line(..))).count(), 2, "{strokes:?}");
+        // A closed path: each piece starts where the one before ends.
+        for i in 0..strokes.len() {
+            let (end, start) = (strokes[i].ends().1, strokes[(i + 1) % strokes.len()].ends().0);
+            assert!((end - start).length() < 2.0, "{i}: {end:?} {start:?}");
+        }
+        let len: f64 = strokes.iter().map(Stroke::length).sum();
+        assert!((len - (2.0 * 2e6 + std::f64::consts::PI * 2e6)).abs() < 10.0, "{len}");
+        // Square corners: four lines; the points are the corners.
+        assert_eq!(rounded_rect_strokes(a, b, 0).len(), 4);
+        assert_eq!(rounded_rect_points(a, b, 0), [a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)]);
+        // Points stay on the rounded outline, within the rectangle.
+        let pts = rounded_rect_points(a, b, mm(0.5));
+        assert!(pts.len() > 8 && pts.iter().all(|p| Rect::from_points(a, b).contains(*p)));
+        assert!(!pts.contains(&a), "the corner is cut");
+
+        // Saved only when rounded; turning by other than quarter turns makes a polygon.
+        let r = Shape::Rect { a, b, width: 1, fill: false, dash: None, radius: mm(0.5) };
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(json.contains(r#""radius":500000"#), "{json}");
+        assert_eq!(serde_json::from_str::<Shape>(&json).unwrap(), r);
+        assert!(!serde_json::to_string(&Shape::rect(a, b, 1)).unwrap().contains("radius"));
+        let quarter = Transform::new(Point::ZERO, Angle::DEG90, false);
+        assert!(matches!(r.transformed(&quarter), Shape::Rect { radius: 500_000, .. }));
+        let turned = r.transformed(&Transform::new(Point::ZERO, Angle::deg(30.0), false));
+        assert!(matches!(turned, Shape::Polygon { ref points, .. } if points.len() == pts.len()));
+        assert!(matches!(r.rounded_as_polygon(), Some(Shape::Polygon { .. })));
+        assert!(Shape::rect(a, b, 1).rounded_as_polygon().is_none());
+        // Dashes go round the corners.
+        let mut dashed = r.clone();
+        *dashed.dash_mut() = Some(Dash::default());
+        assert!(dashed.dashes().unwrap().iter().any(|s| matches!(s, Stroke::Arc { .. })));
     }
 
     #[test]

@@ -79,7 +79,12 @@ things to do **later**.
   piece is split at a corner); closed outlines (rect, polygon, circle) stretch the
   period to a whole number of periods (solid when shorter than one). The renderer and
   Gerber draw `Shape::dashes`; hit testing and handles use the whole shape. No colours
-  for drawings: they'd mean nothing on the board's layers.
+  for drawings: they'd mean nothing on the board's layers. `Shape::Rect` has a `radius`
+  (0 default, not written; `corner_radius` caps it at half the shorter edge where it's
+  used, the stored value stays): its outline is `rounded_rect_strokes` (lines and arcs:
+  drawing, dashes, Gerber outline), `rounded_rect_points` its ring (≤ 1 µm off: fills,
+  Gerber region, board outline, hit testing); turned by other than quarter turns, or
+  exported to KiCad (square rectangles only), it's a polygon (`rounded_as_polygon`).
 - Board: `FootprintInstance` stores only the placement; the footprint comes from the
   component's variant, so variant swaps need no board edit. Copper layers 0 (top)…63,
   technical layers from 100.

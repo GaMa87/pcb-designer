@@ -1267,6 +1267,13 @@ impl ItemEditor<'_> {
                     ui.checkbox(&mut s.fill, "");
                     ui.end_row();
                 }
+                if tool == Tool::Rect {
+                    label(ui, "Corner radius");
+                    if let Some(v) = f.length(ui, s.rect_radius, 0.0) {
+                        s.rect_radius = v;
+                    }
+                    ui.end_row();
+                }
                 // A filled shape is drawn solid.
                 if !(fills && s.fill) {
                     let l = &mut s.line;
@@ -1559,9 +1566,19 @@ fn shape_fields(ui: &mut egui::Ui, f: &mut Fields, s: &mut Shape) -> Option<bool
         ui.end_row();
     };
     match s {
-        Shape::Line { a, b, .. } | Shape::Rect { a, b, .. } => {
+        Shape::Line { a, b, .. } => {
             pt(ui, f, "Start", a);
             pt(ui, f, "End", b);
+        }
+        Shape::Rect { a, b, radius, .. } => {
+            pt(ui, f, "Start", a);
+            pt(ui, f, "End", b);
+            label(ui, "Corner radius");
+            if let Some(v) = f.length(ui, *radius, 0.0) {
+                *radius = v;
+                changed = Some(true);
+            }
+            ui.end_row();
         }
         Shape::Circle { center, radius, .. } | Shape::Arc { center, radius, .. } => {
             pt(ui, f, "Center", center);

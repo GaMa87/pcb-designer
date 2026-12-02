@@ -468,7 +468,10 @@ fn draw_rectangles_circles_arcs_and_polygons() {
     t.set_tool(SchTool::Select);
     assert_eq!(t.position(), None, "the Select tool shows the pointer");
     t.set_tool(SchTool::Draw(Draw::Polygon));
-    assert_eq!(s[0], Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true, dash: None });
+    assert_eq!(
+        s[0],
+        Shape::Rect { a: p(10.0, 10.0), b: p(20.0, 15.0), width: mm(0.2), fill: true, dash: None, radius: 0 }
+    );
     assert_eq!(s[1], Shape::Circle { center: p(40.0, 10.0), radius: mm(5.0), width: mm(0.2), fill: false, dash: None });
     let Shape::Arc { sweep, .. } = s[2] else { panic!("{:?}", s[2]) };
     assert!((sweep + 270.0).abs() < 1e-6, "the long way round: {sweep}");
@@ -483,7 +486,13 @@ fn draw_rectangles_circles_arcs_and_polygons() {
     t.settings.fill = true;
     t.click(&mut doc, p(80.0, 20.0)).unwrap();
     t.click(&mut doc, p(85.0, 25.0)).unwrap();
+    // A rounded rectangle.
+    t.settings.rect_radius = mm(1.0);
+    t.click(&mut doc, p(90.0, 20.0)).unwrap();
+    t.click(&mut doc, p(95.0, 25.0)).unwrap();
     let s = shapes(&doc);
     assert_eq!(s[4].dash(), Some(t.settings.line.dash));
     assert!(s[5].filled() && s[5].dash().is_none());
+    assert!(matches!(s[5], Shape::Rect { radius: 0, .. }));
+    assert!(matches!(s[6], Shape::Rect { radius: 1_000_000, .. }));
 }

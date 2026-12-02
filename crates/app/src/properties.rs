@@ -121,6 +121,14 @@ impl Properties {
             changed |= ui.checkbox(fill, "").changed();
             ui.end_row();
         }
+        if let Shape::Rect { radius, .. } = shape {
+            label(ui, "Corner radius");
+            if let Some(v) = self.length(ui, *radius, 0.0) {
+                *radius = v;
+                changed = true;
+            }
+            ui.end_row();
+        }
         // A filled shape is drawn solid.
         if !shape.filled() {
             let dash = shape.dash_mut();
@@ -875,6 +883,7 @@ impl Properties {
                             Prop::Width if view::multi::any_track(ids) => rules.min_track_width,
                             Prop::Width => 0,
                             Prop::DashLength | Prop::GapLength => crate::fields::MIN_DASH,
+                            Prop::CornerRadius => 0,
                             Prop::ViaDrill => rules.min_drill,
                             _ => mm(0.1),
                         };
