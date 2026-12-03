@@ -156,3 +156,40 @@ fn board_drag_keeps_tracks_on_a_via() {
     let tr = doc.project().board.tracks.get(t).unwrap();
     assert_eq!((tr.a, tr.b), (p(0.0, 3.0), p(10.0, 0.0)));
 }
+
+/// Images are dragged by their centre, on sheets and on the board.
+#[test]
+fn images_drag_by_their_centre() {
+    let mut doc = Document::new(Project::new("t"));
+    let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='10mm' height='10mm'><rect width='10' height='10'/></svg>";
+    for layer in [None, Some(LayerId::TOP_SILK)] {
+        let pos = p(20.32, 20.32);
+        let c = doc
+            .execute(Command::AddImage {
+                sheet: None,
+                layer,
+                pos,
+                svg: svg.into(),
+                name: "x.svg".into(),
+                width: None,
+                rotation: Angle::ZERO,
+                mirror: false,
+                invert: false,
+            })
+            .unwrap();
+        let id = c.ids().find(|id| matches!(id, ObjectId::SchImage(_) | ObjectId::BoardImage(_))).unwrap();
+        let v = if layer.is_some() { ViewId::Board } else { doc.root() };
+        let mut it = Interaction::new(mm(1.27));
+        press(&mut it, &mut doc.target(v), p(18.0, 18.0));
+        assert_eq!(it.selection, vec![id]);
+        drag(&mut it, &mut doc.target(v), p(19.0, 19.0));
+        drag(&mut it, &mut doc.target(v), p(23.0, 18.0));
+        release(&mut it, &mut doc.target(v), p(23.0, 18.0));
+        let at = match doc.project().get(id).unwrap() {
+            Object::SchImage(i) => i.at.pos,
+            Object::BoardImage(i) => i.at.pos,
+            _ => unreachable!(),
+        };
+        assert_eq!(at, p(25.4, 20.32), "{id:?}: moved by 5 mm, its centre on the grid");
+    }
+}

@@ -97,7 +97,8 @@ things to do **later**.
   object too (undo brings both); a file in use can't be deleted. Paste and `AddImage`
   share a file with the same SVG (`paste_image_file`), else add it under a free name
   (`image::unique_name`, case-insensitive). Copies carry their files in the clip, before
-  them. Board images reject Mirror like other board objects; `mirror` is a property
+  them. A drag moves an image by its centre (`reference_point`). Board images reject Mirror like
+  other board objects; `mirror` is a property
   (Properties, F while placing). Handles: the four corners scale about the opposite one,
   keeping proportions. Tools: `PcbTool::Image` / `SchTool::Image` with
   `view::image_tool::ImagePlacing`; the app asks for the file when the tool is picked
@@ -1293,16 +1294,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `editor_core::clearance::Feature`s (copper on the active layer, pad and via holes, the
   board edge) and `clearance::gap` gives the distance, nearest points (`Geo::nearest`)
   and the rule (copper of different nets on a common layer, or copper to the edge).
-- `handles`: corner handles of one selected zone, keepout or board drawing, and of one
-  selected graphic in the part editors (`shape_*` functions on a `Shape`; the object
+- `handles`: corner handles of one selected zone, keepout, board or sheet drawing or
+  image, and of one selected graphic in the part editors (`shape_*` functions on a `Shape`; the object
   functions delegate board drawings to them). Polygons
   (holes too): corners move, midpoints insert, Delete / double click removes (≥ 3 stay).
   Rectangles keep their shape (corner: opposite corner fixed, edge: moves); "Convert to
   polygon" in the context menu. Lines: both ends. Circles: a radius handle. Arcs: both
   ends (centre and radius fixed, the sweep changes) and a midpoint (radius changes, the
   ends stay put). The app (`corner_handles`) runs a drag
-  as `Update`s in one undo group from the original object, snapping like Measure (a
-  `BoardSnap` built once per drag), Alt free, Shift 0°/45°/90° to the neighbours. The
+  as `Update`s in one undo group from the original object, on the board snapping like
+  Measure (a `BoardSnap` built once per drag), on sheets to the grid, Alt free, Shift 0°/45°/90° to the neighbours. The
   library editor does the same in `ItemEditor::graphic_handles` with `update_item`.
 - `array`: "Create array…" (⌘⇧D, context and Edit menu) on one selected pad or pin.
   `slots` lays out Linear, Dual row (the second row 90° counterclockwise of the first's

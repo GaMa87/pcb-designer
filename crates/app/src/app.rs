@@ -188,13 +188,14 @@ pub(crate) struct PickMenu {
 const LONG_PRESS: f64 = 0.5;
 
 /// A corner handle drag: the object as it was, the handle, its offset from the pointer,
-/// the undo group, the snap points (built once at the start) and whether it moved yet.
+/// the undo group, the snap points (built once at the start; the board's, a sheet snaps to
+/// the grid) and whether it moved yet.
 pub(crate) struct GripDrag {
     original: Object,
     grip: view::handles::Grip,
     offset: Point,
     group: u64,
-    snap: view::measure::BoardSnap,
+    snap: Option<view::measure::BoardSnap>,
     moved: bool,
     start: egui::Pos2,
     /// Where the handle is (snapped), once it moved: for the position readout.
@@ -5764,8 +5765,8 @@ impl TreeBehavior<'_> {
             }
             let pane = self.panes.get(view);
             let mut on_grip = false;
-            if kind == ViewKind::Board && !on_edit {
-                let (consumed, err) = corner_handles(ui, &response, pane, doc);
+            if !on_edit {
+                let (consumed, err) = corner_handles(ui, &response, pane, doc, kind == ViewKind::Board);
                 on_grip = consumed;
                 if let Some(e) = err {
                     *self.status = Some((e, Instant::now()));
@@ -6846,6 +6847,7 @@ fn corner_handles(
     response: &egui::Response,
     pane: &mut Pane,
     doc: &mut Document,
+    board: bool,
 ) -> (bool, Option<String>) {
     use view::handles;
     let nm_per_pt = 1e6 / pane.canvas.camera.zoom;
@@ -6879,7 +6881,11 @@ fn corner_handles(
         }
         d.moved = true;
         let raw = world(pos) + d.offset;
-        let mut p = if alt { raw } else { d.snap.snap(raw, pane.it.snap(raw), tol, false).0 };
+        let mut p = match &d.snap {
+            _ if alt => raw,
+            Some(snap) => snap.snap(raw, pane.it.snap(raw), tol, false).0,
+            None => pane.it.snap(raw),
+        };
         if shift {
             p = handles::constrain(p, &handles::neighbours(&d.original, d.grip));
         }
@@ -6914,7 +6920,7 @@ fn corner_handles(
         return (true, err);
     }
     if pressed && let (Some(p), Some(start)) = (at, pos) {
-        let snap = view::measure::BoardSnap::build(doc.project(), doc.revision);
+        let snap = board.then(|| view::measure::BoardSnap::build(doc.project(), doc.revision));
         let group = view::interaction::new_group();
         pane.grip_drag = Some(GripDrag {
             original: obj,

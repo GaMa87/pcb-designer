@@ -773,6 +773,8 @@ pub fn reference_point(project: &Project, id: ObjectId) -> Option<Point> {
         ObjectId::Keepout(i) => b.keepouts.get(i).and_then(|o| o.outline.first().copied()),
         ObjectId::BoardGraphic(i) => b.graphics.get(i).map(|o| shape_anchor(&o.shape)),
         ObjectId::BoardText(i) => b.texts.get(i).map(|o| o.text.pos),
+        ObjectId::BoardImage(i) => b.images.get(i).map(|o| o.at.pos),
+        ObjectId::SchImage(i) => s.images.get(i).map(|o| o.at.pos),
         _ => None,
     }
 }
