@@ -151,7 +151,7 @@ Zone, keepout and outline corners are edited on the canvas: see
 ## Board setup
 
 The Board setup panel (⌘6) holds the design rules and DRC severities, net classes, solder
-mask expansion and paste margin, the stack-up (thickness, copper in µm or oz, surface
+mask expansion and paste margin, the minimum silkscreen width and text height, the stack-up (thickness, copper in µm or oz, surface
 finish, mask and silkscreen colours) and the layout of the assembly files (see
 [Manufacturing files](manufacturing.md)).
 

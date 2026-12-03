@@ -723,6 +723,12 @@ pub struct DesignRules {
     pub via_drill: Coord,
     pub min_track_width: Coord,
     pub min_drill: Coord,
+    /// Thinnest line or part of an image on the silkscreen.
+    #[serde(default = "default_min_silk_width")]
+    pub min_silk_width: Coord,
+    /// Smallest cap height of texts on silkscreen and copper.
+    #[serde(default = "default_min_text_height")]
+    pub min_text_height: Coord,
     /// Gap between a pad and the surrounding zone of its own net (thermal relief).
     #[serde(default = "default_thermal_gap")]
     pub thermal_gap: Coord,
@@ -849,6 +855,14 @@ fn default_thermal_gap() -> Coord {
     mm(0.5)
 }
 
+fn default_min_silk_width() -> Coord {
+    mm(0.15)
+}
+
+fn default_min_text_height() -> Coord {
+    mm(0.8)
+}
+
 fn default_thermal_spoke() -> Coord {
     mm(0.5)
 }
@@ -862,6 +876,8 @@ impl Default for DesignRules {
             via_drill: mm(0.3),
             min_track_width: mm(0.15),
             min_drill: mm(0.2),
+            min_silk_width: default_min_silk_width(),
+            min_text_height: default_min_text_height(),
             thermal_gap: default_thermal_gap(),
             thermal_spoke: default_thermal_spoke(),
             mask_expansion: default_mask_expansion(),

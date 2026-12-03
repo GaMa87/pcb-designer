@@ -380,8 +380,16 @@ things to do **later**.
   under the cursor. Track widths aren't checked against the class (only the minimum).
 - **DRC** (`drc::run`, pure, most severe first): shorts, clearance (pads within one
   footprint and fills skipped), keepouts, board edge, courtyard overlaps (bounding
-  boxes), track width and drill minimums, via spans (`ViaSpan`: a layer off the board,
+  boxes), track width and drill minimums, line widths and text heights
+  (`lines_and_texts`: board drawings, images and texts, footprint fields; not the
+  library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans (`ViaSpan`: a layer off the board,
   `from == to`, or `from` below `to`), zone net, unconnected copper, unrouted.
+- **Thin parts** (`thin::thin_parts`, for images and filled polygons): opening with
+  i_overlay's outline offset, shrink by 0.98 × half the minimum (parts exactly at the
+  minimum survive), grow back by half, subtract. Gotcha: sharp corners lose area too
+  (90°: 0.05 w², 45°: 0.3 w²), so pieces under 0.5 w² are ignored; spikes sharper than
+  about 40° count as thin. Glyph strokes of texts aren't checked (`editor-core` has no
+  font), only their cap height; Later.
 - **Checks while routing** (`route_check::check`, through `Document::route_clash`):
   `Probe`s (a track leg, a via) against other nets' pads, tracks and vias (zone fills
   make room themselves), keepouts forbidding tracks / vias, and the board outline
@@ -2311,11 +2319,13 @@ defers.
   symbols on import and export.
 
 **Images**
+- DRC of text stroke widths (glyphs thinner than the silkscreen minimum at small,
+  regular-weight sizes), needs the font in `editor-core` or DRC in `view`.
+- Minimum widths for footprint graphics, as a library check.
 - Copper images and texts as obstacles by their exact ink instead of their box.
 - KiCad export of schematic images (the board's are exported); KiCad import of images.
 - Colour on the schematic; mask openings from an image; images in footprints and
-  symbols; PNG and other bitmaps (traced); a minimum line width check for silkscreen
-  images; replacing an image's file in Properties; keys for the Image tools; dropping an
+  symbols; PNG and other bitmaps (traced); replacing an image's file in Properties; keys for the Image tools; dropping an
   SVG file onto a canvas.
 
 **Board**

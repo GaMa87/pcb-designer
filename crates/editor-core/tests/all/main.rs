@@ -15,6 +15,7 @@ mod fields;
 mod footprintless;
 mod images;
 mod library_update;
+mod line_widths;
 mod net_classes;
 mod netlist;
 mod no_connect;

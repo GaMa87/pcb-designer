@@ -75,6 +75,8 @@
     "via_drill": 300000,
     "min_track_width": 150000,
     "min_drill": 200000,
+    "min_silk_width": 150000,
+    "min_text_height": 800000,
     "thermal_gap": 500000,
     "thermal_spoke": 500000,
     "mask_expansion": 50000,

@@ -20,13 +20,14 @@ pub const ERC_RULES: [(&str, ErcRule); 10] = [
 ];
 
 /// DRC checks with a KiCad equivalent.
-pub const DRC_RULES: [(&str, ViolationKind); 9] = [
+pub const DRC_RULES: [(&str, ViolationKind); 10] = [
     ("shorting_items", ViolationKind::Short),
     ("clearance", ViolationKind::Clearance),
     ("items_not_allowed", ViolationKind::Keepout),
     ("copper_edge_clearance", ViolationKind::BoardEdge),
     ("courtyards_overlap", ViolationKind::Courtyard),
     ("track_width", ViolationKind::TrackWidth),
+    ("text_height", ViolationKind::TextHeight),
     ("drill_out_of_range", ViolationKind::Drill),
     ("track_dangling", ViolationKind::Unconnected),
     ("unconnected_items", ViolationKind::Unrouted),
@@ -162,6 +163,7 @@ pub fn export(p: &Project, file_name: &str) -> String {
                     "min_track_width": mm(rules.min_track_width),
                     "min_through_hole_diameter": mm(rules.min_drill),
                     "min_via_diameter": mm(rules.min_drill),
+                    "min_text_height": mm(rules.min_text_height),
                 },
                 "rule_severities": Value::Object(drc_rules),
                 "drc_exclusions": [],

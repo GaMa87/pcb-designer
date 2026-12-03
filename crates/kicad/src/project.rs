@@ -562,6 +562,7 @@ fn check_settings(settings: &serde_json::Value, project: &mut Project, report: &
         ("copper_edge_clearance", ViolationKind::BoardEdge),
         ("courtyards_overlap", ViolationKind::Courtyard),
         ("track_width", ViolationKind::TrackWidth),
+        ("text_height", ViolationKind::TextHeight),
         ("drill_out_of_range", ViolationKind::Drill),
         ("track_dangling", ViolationKind::Unconnected),
         ("unconnected_items", ViolationKind::Unrouted),
@@ -638,6 +639,9 @@ fn design_rules(settings: &serde_json::Value, rules: &mut DesignRules) {
     }
     if let Some(v) = mm(&r["min_through_hole_diameter"]) {
         rules.min_drill = v;
+    }
+    if let Some(v) = mm(&r["min_text_height"]) {
+        rules.min_text_height = v;
     }
     if rules.track_width < rules.min_track_width {
         rules.track_width = rules.min_track_width;

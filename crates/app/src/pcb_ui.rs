@@ -460,6 +460,8 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<S
                 ("Via drill", &mut rules.via_drill, 0.1, 20.0),
                 ("Min. track width", &mut rules.min_track_width, 0.05, 20.0),
                 ("Min. drill", &mut rules.min_drill, 0.1, 20.0),
+                ("Min. silkscreen width", &mut rules.min_silk_width, 0.0, 5.0),
+                ("Min. text height", &mut rules.min_text_height, 0.0, 20.0),
                 ("Mask expansion", &mut rules.mask_expansion, 0.0, 1.0),
                 ("Paste margin", &mut rules.paste_margin, -1.0, 1.0),
             ] {

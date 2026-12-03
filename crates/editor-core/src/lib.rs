@@ -24,6 +24,7 @@ pub mod router;
 mod rubber_band;
 mod segment_tidy;
 mod sync;
+pub mod thin;
 mod track_band;
 pub mod transaction;
 mod union_find;

@@ -136,6 +136,11 @@ pub enum ViolationKind {
     BoardEdge,
     Courtyard,
     TrackWidth,
+    /// A drawing, or a part of an image, thinner than its layer allows (copper: the
+    /// minimum track width; silkscreen: the minimum silkscreen width).
+    LineWidth,
+    /// A text on copper or silkscreen smaller than the minimum text height.
+    TextHeight,
     Drill,
     /// A via whose layers aren't two different copper layers of the board, top one first.
     ViaSpan,
@@ -150,13 +155,15 @@ pub enum ViolationKind {
 }
 
 impl ViolationKind {
-    pub const ALL: [ViolationKind; 12] = [
+    pub const ALL: [ViolationKind; 14] = [
         ViolationKind::Short,
         ViolationKind::Clearance,
         ViolationKind::Keepout,
         ViolationKind::BoardEdge,
         ViolationKind::Courtyard,
         ViolationKind::TrackWidth,
+        ViolationKind::LineWidth,
+        ViolationKind::TextHeight,
         ViolationKind::Drill,
         ViolationKind::ViaSpan,
         ViolationKind::ZoneNet,
@@ -173,6 +180,8 @@ impl ViolationKind {
             ViolationKind::BoardEdge => "Board edge",
             ViolationKind::Courtyard => "Courtyard overlap",
             ViolationKind::TrackWidth => "Track width",
+            ViolationKind::LineWidth => "Line width",
+            ViolationKind::TextHeight => "Text height",
             ViolationKind::Drill => "Drill",
             ViolationKind::ViaSpan => "Via span",
             ViolationKind::ZoneNet => "Zone net",
@@ -190,6 +199,8 @@ impl ViolationKind {
             ViolationKind::BoardEdge => "board_edge",
             ViolationKind::Courtyard => "courtyard",
             ViolationKind::TrackWidth => "track_width",
+            ViolationKind::LineWidth => "line_width",
+            ViolationKind::TextHeight => "text_height",
             ViolationKind::Drill => "drill",
             ViolationKind::ViaSpan => "via_span",
             ViolationKind::ZoneNet => "zone_net",
@@ -201,7 +212,10 @@ impl ViolationKind {
 
     pub fn default_severity(self) -> Severity {
         match self {
-            ViolationKind::Courtyard | ViolationKind::ZoneNet => Severity::Warning,
+            ViolationKind::Courtyard
+            | ViolationKind::ZoneNet
+            | ViolationKind::LineWidth
+            | ViolationKind::TextHeight => Severity::Warning,
             _ => Severity::Error,
         }
     }

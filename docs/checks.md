@@ -22,6 +22,17 @@ warnings are marked on the canvas, on the **ERC markers** layer of the schematic
   error when it has power pins (the chip would get no power), else a warning. Right-click
   a placed unit → **Place remaining units**.
 
+DRC also checks drawings, images and texts on copper and silkscreen (warnings by
+default):
+
+- **Line width:** lines, outlines and the narrowest part of filled shapes and images must
+  be at least the minimum silkscreen width (Board setup, 0.15 mm by default) on
+  silkscreen, and the minimum track width on copper. Lines of width 0 are 0.1 mm wide.
+  Sharp points of images are measured too: a very pointed tip is reported as thin.
+- **Text height:** texts and footprint reference and value texts on copper and
+  silkscreen must be at least the minimum text height (0.8 mm by default). Small texts
+  print better in bold.
+
 While routing, the design rules are checked as you draw: see
 [PCB → Routing](pcb.md#routing). DRC also flags copper whose net no longer matches the
 schematic, and images that can't be drawn (their SVG is missing or broken, or nothing in it

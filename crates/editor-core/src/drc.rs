@@ -63,6 +63,115 @@ fn apply_settings(out: &mut Vec<Violation>, drc: &DrcSettings) {
     out.sort_by_key(|v| (v.excluded, v.severity, v.kind));
 }
 
+/// Drawings, images and texts on copper and silkscreen against the minimum widths
+/// (copper: the minimum track width) and the minimum text height.
+fn lines_and_texts(project: &Project, out: &mut Vec<Violation>) {
+    let board = &project.board;
+    let rules = &board.rules;
+    let min_width = |l: LayerId| match l {
+        _ if l.is_copper() => Some((rules.min_track_width, "track width")),
+        LayerId::TOP_SILK | LayerId::BOTTOM_SILK => Some((rules.min_silk_width, "silkscreen width")),
+        _ => None,
+    };
+    let layer_name = |l: LayerId| board.layers.iter().find(|b| b.id == l).map_or("?".to_string(), |b| b.name.clone());
+    let thin = |what: String, layer: LayerId, width: Option<Coord>, pos: Point, object: ObjectId| {
+        let (min, rule) = min_width(layer)?;
+        let message = match width {
+            Some(w) => format!(
+                "{what} on {} is {} wide (minimum {rule} {})",
+                layer_name(layer),
+                fmt_mm(w as f64),
+                fmt_mm(min as f64)
+            ),
+            None => {
+                format!("{what} on {} has parts thinner than {} ({rule})", layer_name(layer), fmt_mm(min as f64))
+            }
+        };
+        Some(Violation { kind: ViolationKind::LineWidth, message, pos, objects: vec![object], ..Default::default() })
+    };
+
+    for g in board.graphics.iter() {
+        let Some((min, _)) = min_width(g.layer) else { continue };
+        let id = ObjectId::BoardGraphic(g.id);
+        // Strokes of width 0 are drawn 0.1 mm wide.
+        let stroke = |w: Coord| if w > 0 { w } else { 100_000 };
+        let (what, narrowest, at) = match &g.shape {
+            Shape::Line { a, width, .. } => ("Line", stroke(*width), *a),
+            Shape::Arc { center, radius, start, width, .. } => {
+                let r = start.radians();
+                let at = *center + Point::new((*radius as f64 * r.cos()) as Coord, (*radius as f64 * r.sin()) as Coord);
+                ("Arc", stroke(*width), at)
+            }
+            Shape::Circle { center, radius, width, fill, .. } => {
+                let w = if *fill { 2 * radius + width.max(&0) } else { stroke(*width) };
+                ("Circle", w, *center + Point::new(*radius, 0))
+            }
+            Shape::Rect { a, b, width, fill, .. } => {
+                let r = Rect::from_points(*a, *b);
+                // A filled one's outline only widens it.
+                let w = if *fill { r.width().min(r.height()) + width.max(&0) } else { stroke(*width) };
+                ("Rectangle", w, *a)
+            }
+            Shape::Polygon { points, width, fill, .. } => {
+                let at = points.first().copied().unwrap_or_default();
+                if !*fill {
+                    ("Polygon", stroke(*width), at)
+                } else {
+                    // Filled: its narrowest part, the stroke around it included.
+                    let parts = crate::thin::thin_parts(&[vec![points.clone()]], min, width.max(&0) / 2);
+                    if let Some(&at) = parts.first() {
+                        out.extend(thin("Polygon".into(), g.layer, None, at, id));
+                    }
+                    continue;
+                }
+            }
+        };
+        if narrowest < min {
+            out.extend(thin(what.to_string(), g.layer, Some(narrowest), at, id));
+        }
+    }
+
+    for im in board.images.iter() {
+        let Some((min, _)) = min_width(im.layer) else { continue };
+        let Some(file) = project.images.get(im.image) else { continue };
+        let art = crate::art::convert(&file.svg, im.at.invert);
+        let Ok(art) = art.as_ref() else { continue };
+        if let Some(&at) = crate::thin::thin_parts(&art.place(&im.at), min, 0).first() {
+            out.extend(thin(format!("Image {}", file.name), im.layer, None, at, ObjectId::BoardImage(im.id)));
+        }
+    }
+
+    let short = |text: &str, size: Coord, layer: LayerId, pos: Point, object: ObjectId| {
+        let printed = layer.is_copper() || matches!(layer, LayerId::TOP_SILK | LayerId::BOTTOM_SILK);
+        (printed && size < rules.min_text_height && !text.trim().is_empty()).then(|| {
+            let text: String = text.lines().next().unwrap_or("").chars().take(20).collect();
+            Violation {
+                kind: ViolationKind::TextHeight,
+                message: format!(
+                    "Text \"{text}\" on {} is {} high (minimum {})",
+                    layer_name(layer),
+                    fmt_mm(size as f64),
+                    fmt_mm(rules.min_text_height as f64)
+                ),
+                pos,
+                objects: vec![object],
+                ..Default::default()
+            }
+        })
+    };
+    for t in board.texts.iter() {
+        out.extend(short(&t.text.text, t.text.size, t.layer, t.text.pos, ObjectId::BoardText(t.id)));
+    }
+    for f in board.fields.iter().filter(|f| !f.hidden) {
+        let Some(inst) = board.footprints.get(f.footprint) else { continue };
+        let component = project.schematic.components.get(inst.component);
+        let (refdes, value) = component.map_or(("?", ""), |c| (c.refdes.as_str(), c.value.as_str()));
+        let text = f.text.text.replace("${REF}", refdes).replace("${VALUE}", value);
+        let pos = inst.transform().point(f.text.pos);
+        out.extend(short(&text, f.text.size, f.board_layer(inst.side), pos, ObjectId::FootprintField(f.id)));
+    }
+}
+
 fn fmt_mm(v: f64) -> String {
     format!("{:.3} mm", v * 1e-6)
 }
@@ -341,6 +450,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
             ..Default::default()
         });
     }
+    lines_and_texts(project, &mut out);
     let drill = |what: String, d: Coord, pos: Point, id: ObjectId| Violation {
         kind: ViolationKind::Drill,
         message: format!("{what} drill {} is below the minimum {}", fmt_mm(d as f64), fmt_mm(rules.min_drill as f64)),
