@@ -1990,6 +1990,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`track_window`) and saved in `on_exit` (eframe persistence stays off). Scripted and
   screenshot runs keep 1600×1000 and never write settings or workspaces. A position on a
   screen that is gone is left to the OS (macOS keeps titled windows on screen).
+- **Project name** (`Project.name`, `name` in `project.pcbproj`; independent of the
+  folder's name): changed by `SetProjectName` through `Setup` (undoable). A project still
+  named "Untitled" (`app::UNTITLED`) takes its folder's name when saved (`save_to`), an
+  undo step of its own.
 - **Workspace** (`workspace.rs`, `PROJECT/.pcb-designer/workspace.json`, the folder has
   a `.gitignore` of `*`): the tab tree as `Node` (tab groups with the front tab, splits
   with shares), tabs by `TabRef` (sheet id, board, item tabs by library file, item and

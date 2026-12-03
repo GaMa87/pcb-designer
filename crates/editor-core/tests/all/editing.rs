@@ -559,3 +559,15 @@ fn staged_footprints_fill_rows_without_overlapping() {
     // On the grid.
     assert!(p.board.footprints.iter().all(|f| f.pos.x % 1_270_000 == 0 && f.pos.y % 1_270_000 == 0));
 }
+
+#[test]
+fn the_project_is_renamed_and_back() {
+    let mut ed = Editor::new(Project::new("Untitled"));
+    ed.execute(Command::SetProjectName { name: "  Qlockthree ".into() }).unwrap();
+    assert_eq!(ed.project().name, "Qlockthree");
+    assert!(ed.execute(Command::SetProjectName { name: " ".into() }).is_err());
+    ed.undo();
+    assert_eq!(ed.project().name, "Untitled");
+    ed.redo();
+    assert_eq!(ed.project().name, "Qlockthree");
+}

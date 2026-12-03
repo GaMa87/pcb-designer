@@ -122,6 +122,9 @@ impl Options {
     }
 }
 
+/// The name of a new project (until it's saved in a folder, whose name it then takes).
+const UNTITLED: &str = "Untitled";
+
 /// The name dialog's state: renaming a library item or a sheet, or naming a new sheet
 /// (all from the Project panel).
 struct Rename {
@@ -137,6 +140,8 @@ enum Naming {
     /// A category of a library's group (parts, symbols or footprints), by library key.
     Category(u64, project_panel::Group, String),
     Sheet(Id),
+    /// The project.
+    Project,
     /// A new sheet below this one.
     NewSheet(Id),
     /// A simulation (analysis).
@@ -571,7 +576,7 @@ impl PcbApp {
                 }
                 Err(e) => {
                     status = Some((format!("Could not open {}: {e}", path.display()), Instant::now()));
-                    Document::new(Project::new("Untitled"))
+                    Document::new(Project::new(UNTITLED))
                 }
             },
             Startup::ImportKicad(path) => match kicad::import_project(&path) {
@@ -581,11 +586,11 @@ impl PcbApp {
                 }
                 Err(e) => {
                     status = Some((format!("KiCad import failed: {e}"), Instant::now()));
-                    Document::new(Project::new("Untitled"))
+                    Document::new(Project::new(UNTITLED))
                 }
             },
             Startup::Example(example) => example_document(example),
-            Startup::Empty => Document::new(Project::new("Untitled")),
+            Startup::Empty => Document::new(Project::new(UNTITLED)),
             Startup::Stress(n) => {
                 let t = Instant::now();
                 let doc = Document::new(view::demo::stress_project(n));
@@ -1266,7 +1271,7 @@ impl PcbApp {
 
     fn new_document(&mut self) {
         if self.confirm_discard(Self::new_document) {
-            self.replace_document(Document::new(Project::new("Untitled")));
+            self.replace_document(Document::new(Project::new(UNTITLED)));
         }
     }
 
@@ -1592,6 +1597,12 @@ impl PcbApp {
     }
 
     fn save_to(&mut self, path: &std::path::Path) -> bool {
+        // A new project takes the name of the folder it's first saved in.
+        if self.doc().project().name == UNTITLED
+            && let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned())
+        {
+            let _ = self.doc_mut().execute(Command::SetProjectName { name });
+        }
         match self.doc_mut().save_as(path) {
             Ok(()) => {
                 self.set_status(format!("Saved {}", path.display()));
@@ -3983,6 +3994,10 @@ impl PcbApp {
                     self.rename = Some(Rename { what: Naming::NewSheet(parent), text, focused: false });
                 }
             }
+            Act::RenameProject => {
+                let text = self.doc().project().name.clone();
+                self.rename = Some(Rename { what: Naming::Project, text, focused: false });
+            }
             Act::RenameSheet(sheet) => {
                 if let Some(sh) = self.doc().project().schematic.sheets.get(sheet) {
                     self.rename = Some(Rename { what: Naming::Sheet(sheet), text: sh.name.clone(), focused: false });
@@ -4215,6 +4230,7 @@ impl PcbApp {
         let (title, button) = match r.what {
             Naming::NewSheet(_) => ("New sheet", "Place"),
             Naming::Sheet(_) => ("Rename sheet", "Rename"),
+            Naming::Project => ("Rename project", "Rename"),
             Naming::Item(..) => ("Rename", "Rename"),
             Naming::Category(..) => ("Rename category", "Rename"),
             Naming::Analysis(_) => ("Rename simulation", "Rename"),
@@ -4244,7 +4260,8 @@ impl PcbApp {
                     None
                 }
             }
-            Naming::Item(..) | Naming::Category(..) => None,
+            Naming::Project if r.text.trim().is_empty() => Some("A project needs a name".to_string()),
+            Naming::Item(..) | Naming::Category(..) | Naming::Project => None,
             #[cfg(target_arch = "wasm32")]
             Naming::NewFolder(ref dir) => crate::files_panel::name_issue(dir, &r.text, None),
             #[cfg(target_arch = "wasm32")]
@@ -4326,6 +4343,11 @@ impl PcbApp {
                 sh.name = text;
                 let objects = vec![Object::Sheet(sh)];
                 if let Err(e) = self.doc_mut().execute(Command::Update { objects }) {
+                    self.set_status(e.to_string());
+                }
+            }
+            Naming::Project => {
+                if let Err(e) = self.doc_mut().execute(Command::SetProjectName { name: text }) {
                     self.set_status(e.to_string());
                 }
             }

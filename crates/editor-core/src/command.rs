@@ -266,6 +266,10 @@ pub enum Command {
     SetDrcSettings {
         drc: DrcSettings,
     },
+    /// Rename the project (its folder keeps its name).
+    SetProjectName {
+        name: String,
+    },
     /// Replace the simulation setup (analyses and their probes, ground, supplies).
     SetSimulation {
         simulation: Simulation,
@@ -403,6 +407,7 @@ impl Command {
             Command::SetAssemblyPreset { .. } => "Change assembly files preset".into(),
             Command::SetDrcSettings { .. } => "Edit design rules check settings".into(),
             Command::SetSimulation { .. } => "Edit simulation setup".into(),
+            Command::SetProjectName { .. } => "Rename project".into(),
             Command::SetTitleBlock { .. } => "Edit title block".into(),
             Command::Move { ids, .. } => format!("Move {} object(s)", ids.len()),
             Command::Rotate { ids, .. } => format!("Rotate {} object(s)", ids.len()),
@@ -767,6 +772,16 @@ impl Command {
             Command::SetDrcSettings { drc } => {
                 let mut setup = Setup::of(tx.project());
                 setup.drc = drc;
+                tx.set_setup(setup);
+                Ok(())
+            }
+            Command::SetProjectName { name } => {
+                let name = name.trim();
+                if name.is_empty() {
+                    return Err(CommandError::Invalid("a project needs a name".into()));
+                }
+                let mut setup = Setup::of(tx.project());
+                setup.name = name.to_string();
                 tx.set_setup(setup);
                 Ok(())
             }

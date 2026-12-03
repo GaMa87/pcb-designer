@@ -120,6 +120,8 @@ pub enum Act {
     },
     SaveProject,
     SaveProjectAs,
+    /// Ask for a new name of the project.
+    RenameProject,
     Reveal(PathBuf),
     /// Open a file in the system's default app.
     OpenFile(PathBuf),
@@ -236,6 +238,7 @@ pub fn menu(id: NodeId, info: &Info) -> Vec<Entry> {
         NodeId::Project => {
             out.push(A("Save project", Act::SaveProject));
             out.push(A("Save project as…", Act::SaveProjectAs));
+            out.push(A("Rename…", Act::RenameProject));
             reveal(&mut out);
         }
         NodeId::Sheet(s) => {

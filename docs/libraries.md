@@ -8,7 +8,8 @@ Parts live in libraries; the design uses copies of them in its Project Library.
 
 The Project panel (⌘1) shows a tree, IntelliJ style:
 
-- **The project:** the Schematic with its [sheets](schematic.md#sheets) and the PCB
+- **The project,** under its name (right-click → **Rename…**; a new project takes the
+  name of the folder it's first saved in): the Schematic with its [sheets](schematic.md#sheets) and the PCB
   (double-click to show them; their tabs can be closed like any other, and the tree opens
   them again), the [simulations](simulation.md#simulations-in-the-project-panel), the
   **Project Library**, and the [outputs](manufacturing.md#outputs-in-the-project-panel).

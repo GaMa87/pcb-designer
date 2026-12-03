@@ -46,11 +46,13 @@ impl Change {
     }
 }
 
-/// The project's settings that aren't objects: the board's layer stack and design rules,
+/// The project's settings that aren't objects: its name, the board's layer stack and design rules,
 /// the settings of the electrical and design rules checks, and the simulation setup.
 /// Changed as a whole.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setup {
+    /// The project's name.
+    pub name: String,
     pub layers: Vec<BoardLayer>,
     pub rules: DesignRules,
     pub erc: ErcSettings,
@@ -63,6 +65,7 @@ pub struct Setup {
 impl Setup {
     pub fn of(project: &Project) -> Setup {
         Setup {
+            name: project.name.clone(),
             layers: project.board.layers.clone(),
             rules: project.board.rules.clone(),
             erc: project.schematic.erc.clone(),
@@ -74,6 +77,7 @@ impl Setup {
     }
 
     fn apply(&self, project: &mut Project) {
+        project.name = self.name.clone();
         project.board.layers = self.layers.clone();
         project.board.rules = self.rules.clone();
         project.schematic.erc = self.erc.clone();
