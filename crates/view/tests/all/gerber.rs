@@ -645,3 +645,34 @@ fn images_are_regions_of_their_ink() {
     let bottom = parse_gerber(&gerber::layers::layer_file(&p, &copper, LayerId::BOTTOM_SILK)).unwrap();
     assert!(!bottom.covers(Point::mm(16.0, 6.0)));
 }
+
+/// Copper texts are obstacles by their box, from font metrics `editor-core` keeps as
+/// constants (it doesn't depend on the renderer): they must match the font.
+#[test]
+fn copper_text_boxes_match_the_font() {
+    use model::{HAlign, Point, Text, VAlign};
+    use render::font;
+    for (s, h, v) in [
+        ("Hello", HAlign::Left, VAlign::Bottom),
+        ("two\nlines", HAlign::Center, VAlign::Center),
+        ("x\nyy\nzzz", HAlign::Right, VAlign::Top),
+    ] {
+        let t = Text::new(s, Point::ZERO, 1_000_000).aligned(h, v);
+        let b = editor_core::copper::text_box(&t, false).unwrap().bounds();
+        let fh = match h {
+            HAlign::Left => font::HAlign::Left,
+            HAlign::Center => font::HAlign::Center,
+            HAlign::Right => font::HAlign::Right,
+        };
+        let fv = match v {
+            VAlign::Bottom => font::VAlign::Bottom,
+            VAlign::Center => font::VAlign::Center,
+            VAlign::Top => font::VAlign::Top,
+        };
+        let f = font::text_box(s, 1.0, fh, fv);
+        let got = [b.min.x, b.min.y, b.max.x, b.max.y].map(|c| c as f32 * 1e-6);
+        for (g, w) in got.iter().zip(f) {
+            assert!((g - w).abs() < 1e-3, "{s:?}: {got:?} vs the font's {f:?}");
+        }
+    }
+}

@@ -82,6 +82,9 @@ pub fn copper_name(project: &Project, copper: &BoardConnectivity, c: &crate::cop
         CopperItem::Track(_) => "track".into(),
         CopperItem::Via(_) => "via".into(),
         CopperItem::Zone { .. } => "zone".into(),
+        CopperItem::Drawing { object: ObjectId::BoardText(_), .. } => "copper text".into(),
+        CopperItem::Drawing { object: ObjectId::BoardImage(_), .. } => "copper image".into(),
+        CopperItem::Drawing { .. } => "copper drawing".into(),
     };
     format!("{what} ({net})")
 }
@@ -157,6 +160,10 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
         {
             return;
         }
+        // Drawings are artwork: how they overlap each other is up to the artist.
+        if matches!(a.item, CopperItem::Drawing { .. }) && matches!(b.item, CopperItem::Drawing { .. }) {
+            return;
+        }
         // Pads of one footprint are the footprint's business.
         if let (CopperItem::Pad { footprint: f, .. }, CopperItem::Pad { footprint: g, .. }) = (a.item, b.item)
             && f == g
@@ -194,7 +201,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
                 CopperItem::Pad { .. } => k.no_pads,
                 CopperItem::Track(_) => k.no_tracks,
                 CopperItem::Via(_) => k.no_vias,
-                CopperItem::Zone { .. } => false,
+                CopperItem::Zone { .. } | CopperItem::Drawing { .. } => false,
             };
             if forbidden && region.touches(&c.geo) {
                 out.push(Violation {

@@ -107,7 +107,7 @@ pub fn shove(project: &Project, copper: &BoardConnectivity, head: &Head) -> Resu
         .enumerate()
         .filter(|(i, _)| *i == 0 || net.is_none())
         .filter_map(|(_, p)| copper.at(*(*p)?, head.layer))
-        .filter(|c| !matches!(c.item, CopperItem::Zone { .. }))
+        .filter(|c| c.item.connects())
         .map(|c| c.island)
         .collect();
     let (half, bit) = (head.width / 2, layer_bit(head.layer));
@@ -473,6 +473,7 @@ impl<'a> Engine<'a> {
                         hit(&mut out, d - need, Pusher::Via(v));
                     }
                     CopperItem::Pad { .. } => return Err(blocked(seg, &geo, "a pad")),
+                    CopperItem::Drawing { .. } => return Err(blocked(seg, &geo, "a copper drawing")),
                     CopperItem::Zone { .. } => {}
                 }
             }

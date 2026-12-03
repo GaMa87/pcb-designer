@@ -38,6 +38,10 @@ pub enum Feature {
     },
     /// The board outline (all its contours).
     Edge,
+    /// A drawing, text or image on a copper layer (all its pieces).
+    Drawing {
+        object: ObjectId,
+    },
 }
 
 /// The gap between two features.
@@ -66,6 +70,7 @@ impl Feature {
             Feature::Pad { footprint, pad } => Some(CopperItem::Pad { footprint, pad }),
             Feature::Track { id } => Some(CopperItem::Track(id)),
             Feature::Via { id } => Some(CopperItem::Via(id)),
+            Feature::Drawing { object } => Some(CopperItem::Drawing { object, part: 0 }),
             _ => None,
         }
     }
@@ -76,6 +81,7 @@ impl Feature {
             CopperItem::Track(id) => Feature::Track { id },
             CopperItem::Via(id) => Feature::Via { id },
             CopperItem::Zone { zone, .. } => Feature::Zone { id: zone },
+            CopperItem::Drawing { object, .. } => Feature::Drawing { object },
         }
     }
 }
@@ -90,7 +96,7 @@ pub fn feature_at(
     tol: Coord,
 ) -> Option<Feature> {
     let board = &project.board;
-    let under = copper.at(p, layer);
+    let under = copper.at(p, layer).or_else(|| copper.drawing_at(p, layer));
     match under.map(|c| c.item) {
         Some(CopperItem::Via(id)) => {
             if let Some(v) = board.vias.get(id)
@@ -130,6 +136,12 @@ pub fn geometry(project: &Project, copper: &BoardConnectivity, f: Feature) -> Ve
             .items
             .iter()
             .filter(|c| matches!(c.item, CopperItem::Zone { zone, .. } if zone == id))
+            .map(|c| c.geo.clone())
+            .collect(),
+        Feature::Drawing { object } => copper
+            .items
+            .iter()
+            .filter(|c| matches!(c.item, CopperItem::Drawing { object: o, .. } if o == object))
             .map(|c| c.geo.clone())
             .collect(),
         Feature::PadHole { footprint, pad } => pad_hole_geo(project, footprint, pad).into_iter().collect(),
@@ -173,6 +185,9 @@ fn rule(project: &Project, copper: &BoardConnectivity, a: Feature, b: Feature) -
         _ => {
             let ((la, na), (lb, nb)) = (info(a)?, info(b)?);
             let same_net = na.is_some() && na == nb;
+            if matches!(a, Feature::Drawing { .. }) && matches!(b, Feature::Drawing { .. }) {
+                return None;
+            }
             (la & lb != 0 && !same_net).then_some(clear.between(na, nb))
         }
     }

@@ -27,6 +27,12 @@ pub enum CopperItem {
         zone: Id,
         part: u32,
     },
+    /// One piece of a drawing, text or image on a copper layer: copper without a net
+    /// that connects nothing. Other copper keeps its clearance from it.
+    Drawing {
+        object: ObjectId,
+        part: u32,
+    },
 }
 
 impl CopperItem {
@@ -37,7 +43,13 @@ impl CopperItem {
             CopperItem::Track(t) => ObjectId::Track(t),
             CopperItem::Via(v) => ObjectId::Via(v),
             CopperItem::Zone { zone, .. } => ObjectId::Zone(zone),
+            CopperItem::Drawing { object, .. } => object,
         }
+    }
+
+    /// A pad, track or via: copper that tracks connect to (not a zone fill or a drawing).
+    pub fn connects(self) -> bool {
+        matches!(self, CopperItem::Pad { .. } | CopperItem::Track(_) | CopperItem::Via(_))
     }
 }
 
@@ -118,6 +130,16 @@ impl Geo {
             }
         }
         (d - (ra + rb) as f64).max(0.0)
+    }
+
+    /// A point of the shape's outline (or axis).
+    pub fn first_point(&self) -> Point {
+        match self {
+            Geo::Capsule { a, .. } => *a,
+            Geo::Path { points, .. } | Geo::Polygon(points) | Geo::Region { outer: points, .. } => {
+                points.first().copied().unwrap_or(Point::ZERO)
+            }
+        }
     }
 
     /// The shortest gap between the shapes and the points on each that it lies between
@@ -355,6 +377,20 @@ impl BoardConnectivity {
                 });
             }
         }
+        for (object, layer, geos) in drawing_copper(project) {
+            for (part, geo) in geos.into_iter().enumerate() {
+                let anchor = geo.first_point();
+                bc.items.push(Copper {
+                    item: CopperItem::Drawing { object, part: part as u32 },
+                    layers: layer_bit(layer),
+                    geo,
+                    anchors: vec![anchor],
+                    island: 0,
+                    net: None,
+                    flag: None,
+                });
+            }
+        }
         bc.index = bc.items.iter().enumerate().map(|(i, c)| (c.item, i)).collect();
 
         // Islands.
@@ -370,7 +406,12 @@ impl BoardConnectivity {
         let grid = Grid::new(&bounds);
         grid.pairs(|i, j| {
             let (a, b) = (&bc.items[i], &bc.items[j]);
-            if a.layers & b.layers == 0 || !bounds[i].intersects(&bounds[j]) || uf.find(i) == uf.find(j) {
+            if a.layers & b.layers == 0
+                || !bounds[i].intersects(&bounds[j])
+                || matches!(a.item, CopperItem::Drawing { .. })
+                || matches!(b.item, CopperItem::Drawing { .. })
+                || uf.find(i) == uf.find(j)
+            {
                 return;
             }
             let touch = match (regions.get(&i), regions.get(&j)) {
@@ -404,7 +445,7 @@ impl BoardConnectivity {
             let nets = &island_nets[c.island as usize];
             c.net = nets.first().copied();
             c.flag = match nets.len() {
-                _ if matches!(c.item, CopperItem::Zone { .. }) => None,
+                _ if matches!(c.item, CopperItem::Zone { .. } | CopperItem::Drawing { .. }) => None,
                 0 => Some(Flag::Unconnected),
                 1 => None,
                 _ => Some(Flag::Short),
@@ -509,7 +550,7 @@ impl BoardConnectivity {
     pub fn nearest_anchor(&self, p: Point, layer: LayerId, tol: Coord) -> Option<(Point, &Copper)> {
         let bit = layer_bit(layer);
         self.query(Rect::around(p, tol))
-            .filter(|c| c.layers & bit != 0 && !matches!(c.item, CopperItem::Zone { .. }))
+            .filter(|c| c.layers & bit != 0 && c.item.connects())
             .flat_map(|c| c.anchors.iter().map(move |&a| (a, c)))
             .map(|(a, c)| ((a - p).length(), a, c))
             .filter(|(d, _, _)| *d <= tol as f64)
@@ -517,16 +558,27 @@ impl BoardConnectivity {
             .map(|(_, a, c)| (a, c))
     }
 
-    /// Copper on `layer` containing `p` (pads first, then vias, then tracks).
+    /// Copper on `layer` containing `p` (pads first, then vias, then tracks, then zone
+    /// fills). Not drawings: they belong to no net and connect nothing (see
+    /// [`drawing_at`](Self::drawing_at)).
     pub fn at(&self, p: Point, layer: LayerId) -> Option<&Copper> {
         let bit = layer_bit(layer);
         let rank = |c: &Copper| match c.item {
             CopperItem::Pad { .. } => 0,
             CopperItem::Via(_) => 1,
             CopperItem::Track(_) => 2,
-            CopperItem::Zone { .. } => 3,
+            CopperItem::Zone { .. } | CopperItem::Drawing { .. } => 3,
         };
-        self.query(Rect::around(p, 0)).filter(|c| c.layers & bit != 0 && c.geo.contains(p)).min_by_key(|c| rank(c))
+        self.query(Rect::around(p, 0))
+            .filter(|c| c.layers & bit != 0 && !matches!(c.item, CopperItem::Drawing { .. }) && c.geo.contains(p))
+            .min_by_key(|c| rank(c))
+    }
+
+    /// A drawing, text or image on copper layer `layer` containing `p`.
+    pub fn drawing_at(&self, p: Point, layer: LayerId) -> Option<&Copper> {
+        let bit = layer_bit(layer);
+        self.query(Rect::around(p, 0))
+            .find(|c| c.layers & bit != 0 && matches!(c.item, CopperItem::Drawing { .. }) && c.geo.contains(p))
     }
 
     /// [`at`](Self::at) without zones: the pad, via or track a track ending at `p`
@@ -577,6 +629,115 @@ pub fn track_geo(tr: &Track) -> Geo {
             }
         }
     }
+}
+
+/// Drawings, texts and images on copper layers, as the copper they leave: (object,
+/// layer, shapes). Texts are their box (from the font's advance, cap height and
+/// descender), images their box: obstacles needn't follow every glyph or stroke.
+/// Dashed outlines count whole.
+pub fn drawing_copper(project: &Project) -> Vec<(ObjectId, LayerId, Vec<Geo>)> {
+    let board = &project.board;
+    let mut out = Vec::new();
+    for g in board.graphics.iter().filter(|g| g.layer.is_copper()) {
+        out.push((ObjectId::BoardGraphic(g.id), g.layer, shape_geo(&g.shape)));
+    }
+    for t in board.texts.iter().filter(|t| t.layer.is_copper()) {
+        if let Some(b) = text_box(&t.text, t.layer == LayerId::BOTTOM_COPPER) {
+            out.push((ObjectId::BoardText(t.id), t.layer, vec![b]));
+        }
+    }
+    for im in board.images.iter().filter(|i| i.layer.is_copper() && project.images.get(i.image).is_some()) {
+        out.push((ObjectId::BoardImage(im.id), im.layer, vec![Geo::Polygon(im.at.corners().to_vec())]));
+    }
+    out
+}
+
+/// Width of strokes drawn with width 0 (as the Gerber export draws them).
+const HAIRLINE: Coord = 100_000;
+
+/// The copper of a drawing on a copper layer, as the Gerber export draws it.
+pub fn shape_geo(shape: &Shape) -> Vec<Geo> {
+    let r = |w: Coord| if w > 0 { w / 2 } else { HAIRLINE / 2 };
+    let outline = |pts: Vec<Point>, width: Coord, fill: bool| {
+        let mut out = Vec::new();
+        if pts.is_empty() {
+            return out;
+        }
+        if fill && pts.len() >= 3 {
+            out.push(Geo::Polygon(pts.clone()));
+            if width <= 0 {
+                return out;
+            }
+        }
+        let mut points = pts.clone();
+        points.push(pts[0]);
+        out.push(Geo::Path { points, r: r(width) });
+        out
+    };
+    match shape {
+        Shape::Line { a, b, width, .. } => vec![Geo::Capsule { a: *a, b: *b, r: r(*width) }],
+        Shape::Arc { center, radius, start, sweep, width, .. } => {
+            let points = crate::zones::arc_points(*center, *radius, *start, *sweep);
+            vec![Geo::Path { points, r: r(*width) + ARC_ERROR }]
+        }
+        Shape::Circle { center, radius, width, fill: true, .. } => {
+            vec![Geo::Capsule { a: *center, b: *center, r: radius + width.max(&0) / 2 }]
+        }
+        Shape::Circle { center, radius, width, .. } => {
+            let points = crate::zones::arc_points(*center, *radius, Angle::ZERO, 360.0);
+            vec![Geo::Path { points, r: r(*width) + ARC_ERROR }]
+        }
+        Shape::Rect { a, b, width, fill, radius, .. } => {
+            let pts = if corner_radius(*a, *b, *radius) > 0 {
+                rounded_rect_points(*a, *b, *radius)
+            } else {
+                vec![*a, Point::new(b.x, a.y), *b, Point::new(a.x, b.y)]
+            };
+            outline(pts, *width, *fill)
+        }
+        Shape::Polygon { points, width, fill, .. } => outline(points.clone(), *width, *fill),
+    }
+}
+
+/// Font metrics of the text renderer (`render::font`), in cap heights: a character's
+/// advance, the line pitch and the descender.
+pub const FONT_ADVANCE: f64 = 600.0 / 730.0;
+pub const FONT_LINE_SPACING: f64 = 1320.0 / 730.0;
+pub const FONT_DESCENT: f64 = 300.0 / 730.0;
+
+/// The box a text covers, placed (mirrored about its anchor first when `mirror`, as
+/// texts on the bottom read from below). `None` when empty.
+pub fn text_box(t: &Text, mirror: bool) -> Option<Geo> {
+    if t.text.trim().is_empty() {
+        return None;
+    }
+    let h = t.size as f64;
+    let lines: Vec<&str> = t.text.split('\n').collect();
+    let pitch = h * FONT_LINE_SPACING;
+    let below = (lines.len() - 1) as f64 * pitch;
+    let first = match t.valign {
+        VAlign::Bottom => below,
+        VAlign::Center => (below - h) * 0.5,
+        VAlign::Top => -h,
+    };
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for (row, line) in lines.iter().enumerate() {
+        let w = line.chars().count() as f64 * FONT_ADVANCE * h;
+        let x = match t.halign {
+            HAlign::Left => 0.0,
+            HAlign::Center => -w * 0.5,
+            HAlign::Right => -w,
+        };
+        let y = first - row as f64 * pitch;
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y - FONT_DESCENT * h), x1.max(x + w), y1.max(y + h));
+    }
+    if mirror {
+        (x0, x1) = (-x1, -x0);
+    }
+    let (s, c) = t.rotation.radians().sin_cos();
+    let corner =
+        |x: f64, y: f64| t.pos + Point::new((x * c - y * s).round() as Coord, (x * s + y * c).round() as Coord);
+    Some(Geo::Polygon(vec![corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)]))
 }
 
 /// Copper layers of a placed pad; `None` for non-plated holes.

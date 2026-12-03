@@ -74,7 +74,7 @@ pub fn check_with(
         .enumerate()
         .filter(|(i, _)| *i == 0 || net.is_none())
         .filter_map(|(_, &(l, p))| copper.at(p, l))
-        .filter(|c| !matches!(c.item, CopperItem::Zone { .. }))
+        .filter(|c| c.item.connects())
         .map(|c| c.island)
         .collect();
     let mm = |v: f64| format!("{:.3} mm", v * 1e-6);
@@ -96,16 +96,21 @@ pub fn check_with(
             let clearance = net_rules.clearance.max(clear.of(c.net));
             let d = c.geo.distance(geo);
             if d < clearance as f64 {
-                let other = c.net.map_or("unconnected copper".to_string(), |n| copper.nets[n as usize].clone());
+                let other = match c.net {
+                    _ if matches!(c.item, CopperItem::Drawing { .. }) => String::new(),
+                    Some(n) => format!(" of {}", copper.nets[n as usize]),
+                    None => " of unconnected copper".to_string(),
+                };
                 let what = match c.item {
                     CopperItem::Pad { .. } => "a pad",
                     CopperItem::Via(_) => "a via",
+                    CopperItem::Drawing { .. } => "a copper drawing",
                     _ => "a track",
                 };
                 let message = if d <= 0.0 {
-                    format!("touches {what} of {other}")
+                    format!("touches {what}{other}")
                 } else {
-                    format!("{} from {what} of {other} (clearance {})", mm(d), mm(clearance as f64))
+                    format!("{} from {what}{other} (clearance {})", mm(d), mm(clearance as f64))
                 };
                 return Some(Clash { at: nearest(geo, &c.geo), message });
             }

@@ -5,6 +5,7 @@ mod art;
 mod board;
 mod board_parts;
 mod buses;
+mod copper_drawings;
 mod cutouts_clearance;
 mod drag;
 mod drc;

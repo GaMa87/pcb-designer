@@ -194,7 +194,7 @@ pub fn board_area(board: &Board) -> Option<Vec<Contour>> {
 }
 
 /// Points along an outline arc (chords within a micrometre).
-fn arc_points(center: Point, radius: Coord, start: Angle, sweep: f64) -> Vec<Point> {
+pub(crate) fn arc_points(center: Point, radius: Coord, start: Angle, sweep: f64) -> Vec<Point> {
     let r = radius as f64;
     let step = 2.0 * (1.0 - (1_000.0 / r.max(1.0)).min(1.0)).acos();
     let sweep = sweep.to_radians();

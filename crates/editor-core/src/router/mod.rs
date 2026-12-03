@@ -360,7 +360,7 @@ impl<'a> Obstacles<'a> {
             .enumerate()
             .filter(|(i, _)| *i == 0 || net.is_none())
             .filter_map(|(_, &(l, p))| copper.at(p, l))
-            .filter(|c| !matches!(c.item, CopperItem::Zone { .. }))
+            .filter(|c| c.item.connects())
             .map(|c| c.island)
             .collect();
         let half = width / 2;

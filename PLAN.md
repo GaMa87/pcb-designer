@@ -336,6 +336,18 @@ things to do **later**.
   pieces form islands (grid broad phase). Nets come from pads; an island with two nets
   is a short; copper touching no pad is unconnected. Ratsnest: MST per net over pads,
   vias and track ends (Delaunay for large nets).
+- **Copper drawings** (`CopperItem::Drawing`, `copper::drawing_copper`): board drawings,
+  texts and images on copper layers are copper items without a net that never join an
+  island (skipped in the union-find), so zone fills, DRC clearance, `route_check`,
+  walkaround and shove (blocked like a pad) keep the Default clearance from them with
+  no code of their own. Shapes as Gerber draws them (width 0: 0.1 mm strokes; dashed
+  outlines whole); texts and images by their box. `copper::text_box` repeats the font's
+  metrics as constants (`FONT_*`; `editor-core` can't use `render`): the view test
+  `copper_text_boxes_match_the_font` catches a font change. Gotchas: `at`, `item_at`
+  and `nearest_anchor` leave drawings out (nothing routes from or snaps to them;
+  `drawing_at` finds them for the Measure tool's `Feature::Drawing`); filters that mean
+  "a pad, track or via" use `CopperItem::connects`, not `!Zone`. DRC skips drawing
+  pairs and keepouts, but checks their board-edge clearance.
 - **Board area** (`zones::board_area`, used by fills and DRC): rectangles, polygons and
   circles on the outline layer, plus lines and arcs chained end to end (1 µm tolerance)
   into loops, as KiCad draws outlines. Loops are oriented by nesting depth, so inner
@@ -2299,8 +2311,7 @@ defers.
   symbols on import and export.
 
 **Images**
-- Copper images (and copper drawings and texts) as obstacles: zone fills and DRC
-  clearance ignore them today.
+- Copper images and texts as obstacles by their exact ink instead of their box.
 - KiCad export of schematic images (the board's are exported); KiCad import of images.
 - Colour on the schematic; mask openings from an image; images in footprints and
   symbols; PNG and other bitmaps (traced); a minimum line width check for silkscreen

@@ -403,3 +403,21 @@ fn hugs_a_track_that_cannot_give_way_and_pushes_the_rest() {
     assert!(r.shoved.lines.iter().any(|p| p.line.tracks == free), "pushes the free one: {r:?}");
     apply_and_check(&mut ed, &r);
 }
+
+#[test]
+fn round_and_stopped_by_a_copper_drawing() {
+    let mut ed = Editor::new(Project::new("T"));
+    let shape =
+        Shape::Rect { a: Point::mm(9.0, -2.0), b: Point::mm(11.0, 2.0), width: 0, fill: true, dash: None, radius: 0 };
+    let g = BoardGraphic { id: Id::new(), layer: L, shape };
+    ed.execute(Command::Insert { objects: vec![Object::BoardGraphic(g)] }).unwrap();
+    let copper = conn(ed.project());
+    let leg = [Point::mm(0.0, 0.0), Point::mm(20.0, 0.0)];
+    let r = walkaround(ed.project(), &copper, L, W, None, &leg);
+    assert!(r.reached && r.points.len() > 2, "goes round it: {r:?}");
+    clean(ed.project(), &copper, &r.points);
+    // It can't be pushed: the head stops short of it.
+    let r = shove(ed.project(), &copper, L, W, None, &[Point::mm(10.0, -5.0), Point::mm(10.0, 0.0)]);
+    assert!(!r.reached && r.shoved.is_empty(), "{r:?}");
+    assert!(r.points.last().unwrap().y < mm(-2.0), "{r:?}");
+}

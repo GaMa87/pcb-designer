@@ -32,10 +32,13 @@ other drawings (Alt: the grid only). Rectangles, circles and polygons can be **F
 outlines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the
 current unit (a dash's length includes its round ends, and the Gerber files have exactly
 these dashes). Layer, fill and style can be changed afterwards in Properties, as can a
-text's layer. Drawings on copper have no net.
+text's layer. Drawings and texts on copper have no net and connect nothing: zone fills,
+tracks and the router keep the clearance from them as from copper of another net, and DRC
+checks it (a text by its box).
 
 The Image tool (the picture button) places an SVG file, a logo say, on the Top Silkscreen
-or the layer chosen in Properties, copper included (without a net). It works like the
+or the layer chosen in Properties, copper included (without a net; other copper keeps
+its clearance from the image's whole box). It works like the
 schematic's ([Images](schematic.md#images)): the image's dark parts are drawn, light ones
 cut out of them, **Invert** swaps the two. F puts the next one on the other side,
 mirrored so that it reads from there. The Gerber files and the KiCad export have exactly
