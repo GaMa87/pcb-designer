@@ -5,6 +5,10 @@ on the board (new ones in the staging area to the right of it, in rows about 100
 wide, spaced by their size), and their pads take the nets the schematic gives them. Board edits never change connectivity. Copper whose net no longer
 fits the schematic is flagged, never deleted.
 
+The layer menu (the layers button at the bottom left) shows and hides layers. Solder
+mask, paste and the fabrication layers (part body outlines and other drawings for
+assembly, not made on the board) start hidden.
+
 ## Tools
 
 | Tool | Key |

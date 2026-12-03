@@ -1009,6 +1009,7 @@ impl PcbApp {
                 center: p.canvas.camera.center,
                 zoom: p.canvas.camera.zoom,
                 hidden: doc.view(p.view).hidden_layers(),
+                shown: doc.view(p.view).shown_layers(),
             })
             .collect();
         let mut items: Vec<(u64, ItemState)> = self
@@ -1114,7 +1115,7 @@ impl PcbApp {
                 let camera = render::Camera { center: v.center, zoom: v.zoom };
                 self.panes.get(view).canvas.set_camera(camera);
             }
-            self.doc_mut().view_mut(view).set_hidden_layers(&v.hidden);
+            self.doc_mut().view_mut(view).set_hidden_layers(&v.hidden, &v.shown);
         }
         for s in &ws.items {
             let Some(key) = self.lib_key_of(&s.lib) else { continue };

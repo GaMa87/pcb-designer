@@ -38,7 +38,7 @@ fn schematic_findings_at_their_markers() {
     assert!(v.layer_menu().iter().any(|e| e.layer == erc));
     assert!(v.scene.instances(erc).iter().any(|i| i.kind != render::Instance::EMPTY.kind));
     // The ERC markers layer hidden: nothing.
-    doc.view_mut(root).set_hidden_layers(&["ERC markers".into()]);
+    doc.view_mut(root).set_hidden_layers(&["ERC markers".into()], &[]);
     assert!(!doc.view(root).markers_visible());
     assert!(at(&doc, root, pos, TOL, None).iter().all(|f| f.message != problem.message));
 }
@@ -83,6 +83,6 @@ fn flagged_tracks_and_drc_violations() {
     let live: Vec<_> = board.scene.instances(drc).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).collect();
     assert!(!live.is_empty());
     assert!(!board.drawing().iter().any(|i| live.contains(&i)));
-    doc.view_mut(ViewId::Board).set_hidden_layers(&["DRC markers".into()]);
+    doc.view_mut(ViewId::Board).set_hidden_layers(&["DRC markers".into()], &[]);
     assert!(at(&doc, ViewId::Board, v.pos, TOL, None).iter().all(|f| f.message != v.message));
 }

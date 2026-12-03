@@ -130,6 +130,17 @@ struct BoardLayers {
     drc: RLayer,
 }
 
+/// Board layers a new view hides: mask and paste (the pads show where they are) and
+/// the fabrication drawings (documentation, not on the board).
+pub const HIDDEN_BY_DEFAULT: [LayerId; 6] = [
+    LayerId::TOP_MASK,
+    LayerId::BOTTOM_MASK,
+    LayerId::TOP_PASTE,
+    LayerId::BOTTOM_PASTE,
+    LayerId::TOP_FAB,
+    LayerId::BOTTOM_FAB,
+];
+
 enum Layers {
     Sch(SchLayers),
     Board(BoardLayers),
@@ -305,7 +316,7 @@ impl View {
                 let pad_labels = scene.add_layer("Pad net names");
                 let ratsnest = scene.add_layer("Ratsnest");
                 let drc = scene.add_layer("DRC markers");
-                for id in [LayerId::TOP_MASK, LayerId::BOTTOM_MASK, LayerId::TOP_PASTE, LayerId::BOTTOM_PASTE] {
+                for id in HIDDEN_BY_DEFAULT {
                     scene.layer_mut(map[&id]).visible = false;
                 }
                 Layers::Board(BoardLayers {
@@ -367,16 +378,43 @@ impl View {
         }
     }
 
-    /// Names of the hidden user-facing layers (saved with the workspace).
+    /// Names of the hidden user-facing layers (saved with the workspace), the layers
+    /// hidden by default left out.
     pub fn hidden_layers(&self) -> Vec<String> {
-        self.user_layers().map(|i| self.scene.layer(i)).filter(|l| !l.visible).map(|l| l.name.clone()).collect()
+        let default = self.hidden_by_default();
+        self.user_layers()
+            .filter(|i| !default.contains(i))
+            .map(|i| self.scene.layer(i))
+            .filter(|l| !l.visible)
+            .map(|l| l.name.clone())
+            .collect()
     }
 
-    /// Show the user-facing layers except those named.
-    pub fn set_hidden_layers(&mut self, hidden: &[String]) {
+    /// Names of the layers hidden by default that are shown (saved with the workspace).
+    pub fn shown_layers(&self) -> Vec<String> {
+        self.hidden_by_default()
+            .into_iter()
+            .map(|i| self.scene.layer(i))
+            .filter(|l| l.visible)
+            .map(|l| l.name.clone())
+            .collect()
+    }
+
+    /// Show the user-facing layers except those in `hidden`; of the layers hidden by
+    /// default only those in `shown`.
+    pub fn set_hidden_layers(&mut self, hidden: &[String], shown: &[String]) {
+        let default = self.hidden_by_default();
         for i in self.user_layers().collect::<Vec<_>>() {
             let l = self.scene.layer_mut(i);
-            l.visible = !hidden.contains(&l.name);
+            l.visible = if default.contains(&i) { shown.contains(&l.name) } else { !hidden.contains(&l.name) };
+        }
+    }
+
+    /// Render layers of [`HIDDEN_BY_DEFAULT`].
+    fn hidden_by_default(&self) -> Vec<u16> {
+        match &self.layers {
+            Layers::Board(b) => HIDDEN_BY_DEFAULT.iter().filter_map(|id| b.map.get(id).copied()).collect(),
+            Layers::Sch(_) => Vec::new(),
         }
     }
 

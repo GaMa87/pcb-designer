@@ -47,4 +47,4 @@ pub use gerber_view::GerberView;
 pub use interaction::{Edit, Interaction, KeyAction, PointerInput, Target};
 pub use item::{Elem, Item, ItemTarget, ItemView};
 pub use library_doc::LibraryDoc;
-pub use view::{LayerEntry, View, ViewId, ViewKind};
+pub use view::{HIDDEN_BY_DEFAULT, LayerEntry, View, ViewId, ViewKind};
