@@ -68,23 +68,12 @@ fn selected_tracks_keep_their_layer_colour() {
 }
 
 #[test]
-fn fab_mask_and_paste_are_hidden_by_default_and_remembered_when_shown() {
-    let mut doc = Document::new(demo_project());
-    let visible = |doc: &Document, name: &str| {
-        let v = doc.view(ViewId::Board);
-        (0..v.scene.layer_count() as u16).map(|i| v.scene.layer(i)).find(|l| l.name == name).unwrap().visible
-    };
-    for name in ["Top Fabrication", "Bottom Fabrication", "Top Solder Mask", "Bottom Paste"] {
-        assert!(!visible(&doc, name), "{name}");
-    }
-    assert!(visible(&doc, "Top Silkscreen"));
-    // Shown fab and hidden silkscreen are saved as such, the hidden defaults aren't.
-    doc.view_mut(ViewId::Board).set_hidden_layers(&["Top Silkscreen".into()], &["Top Fabrication".into()]);
+fn fab_mask_and_paste_are_hidden_by_default() {
+    let doc = Document::new(demo_project());
     let v = doc.view(ViewId::Board);
-    assert_eq!(v.hidden_layers(), vec!["Top Silkscreen".to_string()]);
-    assert_eq!(v.shown_layers(), vec!["Top Fabrication".to_string()]);
-    assert!(visible(&doc, "Top Fabrication") && !visible(&doc, "Bottom Fabrication"));
-    // A workspace from before, listing hidden mask layers only: fab hidden too.
-    doc.view_mut(ViewId::Board).set_hidden_layers(&["Top Solder Mask".into()], &[]);
-    assert!(!visible(&doc, "Top Fabrication") && visible(&doc, "Top Silkscreen"));
+    let hidden = v.hidden_layers();
+    for name in ["Top Fabrication", "Bottom Fabrication", "Top Solder Mask", "Bottom Paste"] {
+        assert!(hidden.iter().any(|h| h == name), "{name}: {hidden:?}");
+    }
+    assert!(!hidden.iter().any(|h| h == "Top Silkscreen"));
 }

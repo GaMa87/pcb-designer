@@ -1993,9 +1993,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - **Workspace** (`workspace.rs`, `PROJECT/.pcb-designer/workspace.json`, the folder has
   a `.gitignore` of `*`): the tab tree as `Node` (tab groups with the front tab, splits
   with shares), tabs by `TabRef` (sheet id, board, item tabs by library file, item and
-  preview flag, Gerber), each pane's camera and hidden layers (by layer name; of the layers hidden by default,
-  `view::HIDDEN_BY_DEFAULT` (mask, paste, fabrication), the shown ones instead, so a
-  change of the defaults reaches saved workspaces), the item
+  preview flag, Gerber), each pane's camera and hidden layers (by layer name; a new view hides
+  `view::HIDDEN_BY_DEFAULT`), the item
   tabs' cameras least recently used first (`items`, their recency), the routing layer.
   Saved on save, before another project replaces it and in `on_exit`; restored in
   `replace_document` and at startup (not with `--side-by-side`). Tabs that no longer

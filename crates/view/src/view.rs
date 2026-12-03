@@ -378,43 +378,16 @@ impl View {
         }
     }
 
-    /// Names of the hidden user-facing layers (saved with the workspace), the layers
-    /// hidden by default left out.
+    /// Names of the hidden user-facing layers (saved with the workspace).
     pub fn hidden_layers(&self) -> Vec<String> {
-        let default = self.hidden_by_default();
-        self.user_layers()
-            .filter(|i| !default.contains(i))
-            .map(|i| self.scene.layer(i))
-            .filter(|l| !l.visible)
-            .map(|l| l.name.clone())
-            .collect()
+        self.user_layers().map(|i| self.scene.layer(i)).filter(|l| !l.visible).map(|l| l.name.clone()).collect()
     }
 
-    /// Names of the layers hidden by default that are shown (saved with the workspace).
-    pub fn shown_layers(&self) -> Vec<String> {
-        self.hidden_by_default()
-            .into_iter()
-            .map(|i| self.scene.layer(i))
-            .filter(|l| l.visible)
-            .map(|l| l.name.clone())
-            .collect()
-    }
-
-    /// Show the user-facing layers except those in `hidden`; of the layers hidden by
-    /// default only those in `shown`.
-    pub fn set_hidden_layers(&mut self, hidden: &[String], shown: &[String]) {
-        let default = self.hidden_by_default();
+    /// Show the user-facing layers except those named.
+    pub fn set_hidden_layers(&mut self, hidden: &[String]) {
         for i in self.user_layers().collect::<Vec<_>>() {
             let l = self.scene.layer_mut(i);
-            l.visible = if default.contains(&i) { shown.contains(&l.name) } else { !hidden.contains(&l.name) };
-        }
-    }
-
-    /// Render layers of [`HIDDEN_BY_DEFAULT`].
-    fn hidden_by_default(&self) -> Vec<u16> {
-        match &self.layers {
-            Layers::Board(b) => HIDDEN_BY_DEFAULT.iter().filter_map(|id| b.map.get(id).copied()).collect(),
-            Layers::Sch(_) => Vec::new(),
+            l.visible = !hidden.contains(&l.name);
         }
     }
 

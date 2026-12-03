@@ -67,9 +67,6 @@ pub struct ViewState {
     pub zoom: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<String>,
-    /// Layers hidden by default (`view::HIDDEN_BY_DEFAULT`) that are shown.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub shown: Vec<String>,
 }
 
 /// A library item tab's camera.
