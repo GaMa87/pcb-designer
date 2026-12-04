@@ -144,6 +144,36 @@ impl Fields {
         r.changed().then_some(v)
     }
 
+    /// [`length`](Self::length) of several objects: "mixed" when `value` is `None` (they
+    /// differ; an edit starts from `first`).
+    pub fn length_mixed(&mut self, ui: &mut egui::Ui, value: Option<Coord>, first: Coord, min: Coord) -> Option<Coord> {
+        let (r, v) = crate::units::drag_mixed(ui, value, first, min, mm(1e6));
+        self.active |= r.dragged() || r.has_focus();
+        v
+    }
+
+    /// [`number`](Self::number) of several objects: "mixed" when `value` is `None`.
+    pub fn number_mixed(
+        &mut self,
+        ui: &mut egui::Ui,
+        value: Option<f64>,
+        first: f64,
+        range: std::ops::RangeInclusive<f64>,
+        speed: f64,
+    ) -> Option<f64> {
+        let Some(value) = value else {
+            let mut v = first;
+            let drag = egui::DragValue::new(&mut v)
+                .speed(speed)
+                .range(range)
+                .custom_formatter(move |v, _| if v == first { "mixed".into() } else { trim_number(v) });
+            let r = fill(ui, drag);
+            self.active |= r.dragged() || r.has_focus();
+            return (r.changed() && v != first).then_some(v);
+        };
+        self.number(ui, value, range, speed)
+    }
+
     pub fn point(&mut self, ui: &mut egui::Ui, p: Point) -> Option<Point> {
         pair(ui, |ui, w| {
             let x = self.length_sized(ui, p.x, f64::MIN, w);
@@ -159,6 +189,12 @@ impl Fields {
             (w.is_some() || h.is_some()).then(|| Size { w: w.unwrap_or(s.w), h: h.unwrap_or(s.h) })
         })
     }
+}
+
+/// A number with at most three decimals, without trailing zeros.
+fn trim_number(v: f64) -> String {
+    let s = format!("{v:.3}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 /// Size of a section title (bold).
@@ -790,6 +826,29 @@ pub fn combo<T: PartialEq + Clone>(
     combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
         for (v, n) in options {
             if ui.selectable_label(v == current, n).clicked() && v != current {
+                out = Some(v.clone());
+            }
+        }
+    });
+    out
+}
+
+/// [`combo`] of several objects: "mixed" when `current` is `None` (their values differ).
+pub fn combo_mixed<T: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    current: Option<&T>,
+    options: &[(T, String)],
+) -> Option<T> {
+    let text = match current {
+        None => "mixed".to_string(),
+        Some(c) => options.iter().find(|(v, _)| v == c).map_or("—".to_string(), |(_, n)| n.clone()),
+    };
+    let mut out = None;
+    combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
+        for (v, n) in options {
+            let on = current == Some(v);
+            if ui.selectable_label(on, n).clicked() && !on {
                 out = Some(v.clone());
             }
         }

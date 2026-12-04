@@ -1078,13 +1078,9 @@ impl ItemEditor<'_> {
             Open::Item(item) => match self.tab.it.selection.as_slice() {
                 [] => self.item_summary(ui, item),
                 [e] => self.element(ui, item, *e),
-                many if many.iter().all(|e| matches!(e, Elem::Pad(_))) => {
-                    let many = many.to_vec();
-                    self.pads(ui, item, &many);
-                }
                 many => {
-                    fields::subject(ui, &format!("{} elements", many.len()), "", None);
-                    hint(ui, "R rotate · X mirror · Del delete · drag to move");
+                    let many = many.to_vec();
+                    self.many(ui, item, &many);
                 }
             },
             Open::Part(_) => {
@@ -1097,18 +1093,59 @@ impl ItemEditor<'_> {
         }
     }
 
-    /// Several pads: their mask and paste openings, edited together.
-    fn pads(&mut self, ui: &mut egui::Ui, item: Item, elems: &[Elem]) {
+    /// Several elements: the properties they all have (as in the schematic and board),
+    /// set on all of them; for pads also their mask and paste openings.
+    fn many(&mut self, ui: &mut egui::Ui, item: Item, elems: &[Elem]) {
+        use view::multi::{Prop, Value};
         let Some(mut content) = self.tab.view.content().cloned() else { return };
-        let Content::Footprint(fp) = &mut content else { return };
         let rules = self.lib.doc.project().board.rules.clone();
-        fields::subject(ui, &format!("{} pads", elems.len()), "", None);
-        let mut pads: Vec<Pad> =
-            elems.iter().filter_map(|e| if let Elem::Pad(id) = e { fp.pads.get(*id).cloned() } else { None }).collect();
-        let mut changed = None;
-        grid(ui, "pads", |ui| changed = opening_rows(ui, &mut self.tab.fields, &mut pads, &rules));
+        let all = |f: fn(&Elem) -> bool| elems.iter().all(f);
+        let what = if all(|e| matches!(e, Elem::Pin(_))) {
+            "pins"
+        } else if all(|e| matches!(e, Elem::Pad(_))) {
+            "pads"
+        } else if all(|e| matches!(e, Elem::Graphic(_))) {
+            "drawings"
+        } else if all(|e| matches!(e, Elem::Text(_))) {
+            "texts"
+        } else {
+            "elements"
+        };
+        fields::subject(ui, &format!("{} {what}", elems.len()), "", None);
+        let props = view::multi::shared_elems(&content, elems);
+        let mut pads: Vec<Pad> = match &content {
+            Content::Footprint(fp) if what == "pads" => elems
+                .iter()
+                .filter_map(|e| if let Elem::Pad(id) = e { fp.pads.get(*id).cloned() } else { None })
+                .collect(),
+            _ => Vec::new(),
+        };
+        // The change, and whether it's a drag (grouped into one undo step).
+        let mut change: Option<(Prop, Value, bool)> = None;
+        let mut openings = None;
+        if !props.is_empty() || !pads.is_empty() {
+            let f = &mut self.tab.fields;
+            grid(ui, "many", |ui| {
+                for s in &props {
+                    label(ui, s.prop.label());
+                    if let Some(c) = shared_row(ui, f, s) {
+                        change = Some(c);
+                    }
+                    ui.end_row();
+                }
+                if !pads.is_empty() {
+                    openings = opening_rows(ui, f, &mut pads, &rules);
+                }
+            });
+        }
         hint(ui, "R rotate · X mirror · Del delete · drag to move");
-        if let Some(grouped) = changed {
+        if let Some((prop, value, grouped)) = change {
+            if view::multi::set_elems(&mut content, elems, prop, value) {
+                self.commit(item, content, grouped);
+            }
+        } else if let Some(grouped) = openings
+            && let Content::Footprint(fp) = &mut content
+        {
             for p in pads {
                 if let Some(slot) = fp.pads.get_mut(p.id) {
                     *slot = p;
@@ -1456,6 +1493,73 @@ impl ItemEditor<'_> {
     }
 }
 
+/// The editor of a property several elements share ([`view::multi::shared_elems`]):
+/// "mixed" when their values differ. Returns the new value and whether it's a drag.
+fn shared_row(
+    ui: &mut egui::Ui,
+    f: &mut Fields,
+    s: &view::multi::Shared,
+) -> Option<(view::multi::Prop, view::multi::Value, bool)> {
+    use view::multi::{PadShapeKind, PadType, Prop, Value};
+    let named =
+        |list: &[(Value, &str)]| -> Vec<(Value, String)> { list.iter().map(|(v, n)| (*v, n.to_string())).collect() };
+    let combo = |ui: &mut egui::Ui, options: Vec<(Value, String)>| {
+        fields::combo_mixed(ui, ("shared", s.prop.label()), s.value.as_ref(), &options).map(|v| (s.prop, v, false))
+    };
+    match s.first {
+        Value::Length(first) => {
+            let min = match s.prop {
+                Prop::DashLength | Prop::GapLength => fields::MIN_DASH,
+                Prop::TextSize => mm(0.1),
+                Prop::PadWidth | Prop::PadHeight | Prop::DrillWidth | Prop::DrillHeight => mm(0.01),
+                _ => 0,
+            };
+            let value = s.value.and_then(|v| if let Value::Length(l) = v { Some(l) } else { None });
+            f.length_mixed(ui, value, first, min).map(|v| (s.prop, Value::Length(v), true))
+        }
+        Value::Ratio(first) => {
+            let value = s.value.and_then(|v| if let Value::Ratio(r) = v { Some(r) } else { None });
+            f.number_mixed(ui, value, first, 0.0..=0.5, 0.01).map(|v| (s.prop, Value::Ratio(v), true))
+        }
+        Value::Flag(_) => {
+            let mut on = s.value == Some(Value::Flag(true));
+            let changed = ui.add(egui::Checkbox::new(&mut on, "").indeterminate(s.value.is_none())).changed();
+            changed.then_some((s.prop, Value::Flag(on), false))
+        }
+        Value::Angle(_) => combo(
+            ui,
+            DEGREES
+                .iter()
+                .enumerate()
+                .map(|(i, n)| (Value::Angle(Angle::deg(90.0 * i as f64)), n.to_string()))
+                .collect(),
+        ),
+        Value::FootprintLayer(_) => {
+            combo(ui, LAYERS.iter().map(|(l, n)| (Value::FootprintLayer(*l), n.to_string())).collect())
+        }
+        Value::PinKind(_) => combo(ui, PIN_KINDS.iter().map(|(k, n)| (Value::PinKind(*k), n.to_string())).collect()),
+        Value::PadShape(_) => combo(
+            ui,
+            named(&[
+                (Value::PadShape(PadShapeKind::Circle), "Circle"),
+                (Value::PadShape(PadShapeKind::Rect), "Rectangle"),
+                (Value::PadShape(PadShapeKind::RoundRect), "Rounded rectangle"),
+                (Value::PadShape(PadShapeKind::Oval), "Oval"),
+            ]),
+        ),
+        Value::PadType(_) => combo(
+            ui,
+            named(&[
+                (Value::PadType(PadType::Smd), "SMD"),
+                (Value::PadType(PadType::ThroughHole), "Through hole"),
+                (Value::PadType(PadType::NonPlatedHole), "Hole (non-plated)"),
+            ]),
+        ),
+        // Board layers: not in a symbol or footprint.
+        Value::Layer(_) => None,
+    }
+}
+
 const PIN_SIDES: [&str; 4] = ["Right", "Up", "Left", "Down"];
 const DEGREES: [&str; 4] = ["0°", "90°", "180°", "270°"];
 
@@ -1674,38 +1778,44 @@ fn text_fields(ui: &mut egui::Ui, f: &mut Fields, index: usize, t: &mut Text) ->
 /// The mask and paste rows of one or more pads: on/off and the margin, the design rule's
 /// until a value is typed (↺ goes back to it). Mixed values show the first pad's.
 /// Returns `Some(grouped)` when something changed.
+/// The solder mask and paste rows of one or more pads: "mixed" where they differ.
 fn opening_rows(ui: &mut egui::Ui, f: &mut fields::Fields, pads: &mut [Pad], rules: &DesignRules) -> Option<bool> {
-    let first = pads.first()?.clone();
+    pads.first()?;
     let mut changed = None;
     let smd = pads.iter().all(|p| p.kind == PadKind::Smd);
-    let rows: [(&str, bool, Option<Coord>, Coord); 2] = [
-        ("Solder mask", first.mask, first.mask_margin, rules.mask_expansion),
-        ("Solder paste", first.paste, first.paste_margin, rules.paste_margin),
-    ];
-    for (i, (name, on, margin, rule)) in rows.into_iter().enumerate() {
+    for i in 0..2 {
         if i == 1 && !smd {
             continue;
         }
+        let (name, rule) =
+            if i == 0 { ("Solder mask", rules.mask_expansion) } else { ("Solder paste", rules.paste_margin) };
+        let on_of = |p: &Pad| if i == 0 { p.mask } else { p.paste };
+        let margin_of = |p: &Pad| if i == 0 { p.mask_margin } else { p.paste_margin };
+        let ons: Vec<bool> = pads.iter().map(on_of).collect();
+        let same_on = ons.iter().all(|&o| o == ons[0]);
+        // The margins of the pads with an opening (the rule where they have none).
+        let margins: Vec<Coord> = pads.iter().filter(|p| on_of(p)).map(|p| margin_of(p).unwrap_or(rule)).collect();
+        let any_own = pads.iter().any(|p| on_of(p) && margin_of(p).is_some());
         label(ui, name);
         ui.horizontal(|ui| {
-            let mut v = on;
+            let mut v = same_on && ons[0];
             let tip = if i == 0 { "The solder mask opens over the pad" } else { "Off for test points and fiducials" };
-            if ui.checkbox(&mut v, "").on_hover_text(tip).changed() {
+            let check = egui::Checkbox::new(&mut v, "").indeterminate(!same_on);
+            if ui.add(check).on_hover_text(tip).changed() {
                 for p in pads.iter_mut() {
                     if i == 0 { p.mask = v } else { p.paste = v }
                 }
                 changed = Some(false);
             }
-            if !v {
-                return;
-            }
-            if let Some(m) = f.length(ui, margin.unwrap_or(rule), -10.0) {
-                for p in pads.iter_mut() {
+            let Some(&first) = margins.first() else { return };
+            let same = margins.iter().all(|&m| m == first);
+            if let Some(m) = f.length_mixed(ui, same.then_some(first), first, mm(-10.0)) {
+                for p in pads.iter_mut().filter(|p| on_of(p)) {
                     if i == 0 { p.mask_margin = Some(m) } else { p.paste_margin = Some(m) }
                 }
                 changed = Some(true);
             }
-            if margin.is_some() {
+            if any_own {
                 let tip = format!("Back to the design rule ({})", crate::units::fmt(rule));
                 if crate::project_panel::header_button(ui, Icon::Reset, &tip, false).clicked() {
                     for p in pads.iter_mut() {

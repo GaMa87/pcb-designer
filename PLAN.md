@@ -1900,6 +1900,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   polygon), `Dashed` (unfilled ones), `DashLength` / `GapLength` (dashed ones). The
   selection summary names kinds with `kind_name`. The panel shows differing
   values as "mixed" (`units::drag_mixed`, combos with `None`, indeterminate checkboxes).
+  Library elements use the same `Prop` / `Value` (`shared_elems`, `set_elems` on an
+  item's `Content`): pins (`PinType`, `PinLength`, `ShowPinName`, `ShowPadName`), pads
+  (`PadShape` / `PadType` as kinds without parameters: a new rounded rectangle gets
+  ratio 0.25, a new hole the single pad form's drill; `CornerRatio`, sizes and drills
+  as separate widths and heights, `Back` only for SMD, `Rotation`), footprint drawings
+  and texts (`FootprintLayer`, `Back`). The library panel (`library::shared_row`, with
+  `Fields::length_mixed` / `number_mixed` so drags group) adds the pads' mask and paste
+  rows (`opening_rows`, mixed-aware); the schematic/board panel ignores library values.
 - **Text fields** commit through `fields::committed`: Enter (multi-line: ⌘Enter) or
   focus loss, Esc drops the edit. It keeps the edit in egui temp data while focused and
   commits whenever it finds an edit without focus: a click elsewhere drops the focus

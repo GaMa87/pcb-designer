@@ -983,6 +983,15 @@ impl Properties {
                             change = Some((s.prop, Value::Flag(on), false));
                         }
                     }
+                    // Values of library elements (the symbol and footprint editors).
+                    (
+                        Value::Ratio(_)
+                        | Value::FootprintLayer(_)
+                        | Value::PinKind(_)
+                        | Value::PadShape(_)
+                        | Value::PadType(_),
+                        _,
+                    ) => {}
                 }
                 ui.end_row();
             }

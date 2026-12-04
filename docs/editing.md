@@ -65,6 +65,11 @@ drawings (Filled when all of them can be filled, the dash lengths when all are d
 *mixed* means their values differ. Positions aren't among them: one position would stack
 the objects on top of each other.
 
+The symbol and footprint editors do the same for the selected elements: drawings and
+texts as above (plus a footprint drawing's layer and side), pins (type, length, Show pin
+name, Show pad name) and pads (everything but name and position: shape, size, type, drill,
+side, rotation, solder mask and paste).
+
 Zones, keepouts and filled board drawings are areas: drag one by its outline to move it.
 Inside an area a click selects it, but a drag draws a selection box, so you can box
 select on top of a zone. The exception: if the area is selected together with other
