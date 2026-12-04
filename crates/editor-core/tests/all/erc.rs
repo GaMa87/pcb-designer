@@ -279,3 +279,28 @@ fn severities_matrix_and_exclusions() {
     let c = Connectivity::build(ed.project());
     assert!(c.unconnected.is_empty() && c.problems.iter().all(|p| p.rule != ErcRule::UnconnectedPin));
 }
+
+/// A pin's findings are keyed by its name, so their exclusions survive switching the
+/// part to a package whose pads differ (the NPN's base is pad 1 in SOT-23, 2 in TO-92).
+#[test]
+fn pin_finding_keys_follow_the_pin_not_its_pads() {
+    let mut ed = editor();
+    ed.execute(Command::import_parts(&builtin::builtin_library(), &[builtin::PART_NPN]).unwrap()).unwrap();
+    let (s, _) = place(&mut ed, builtin::PART_NPN, 0.0);
+    let base = |ed: &Editor| {
+        Connectivity::build(ed.project())
+            .problems
+            .into_iter()
+            .find(|p| p.rule == ErcRule::UnconnectedPin && p.message.contains("(B)"))
+            .unwrap()
+    };
+    let before = base(&ed);
+    assert_eq!(before.message, "Unconnected pin Q1-1 (B)", "messages name the pad");
+    let c = ed.project().schematic.symbols.get(s).unwrap().component;
+    let part = ed.project().library.parts.get(builtin::PART_NPN).unwrap();
+    let to92 = part.variants.iter().find(|v| v.name == "TO-92 (EBC)").unwrap().id;
+    ed.execute(Command::SetComponent { id: c, refdes: None, value: None, variant: Some(to92) }).unwrap();
+    let after = base(&ed);
+    assert_eq!(after.message, "Unconnected pin Q1-2 (B)");
+    assert_eq!(after.key, before.key);
+}

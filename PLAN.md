@@ -320,9 +320,9 @@ things to do **later**.
 - **Findings review** (`model::checks`): every problem has an `ErcRule` and every DRC
   violation a `ViolationKind`, each with a default `Severity` (Error, Warning, Ignore).
   Their identity is a key `finding_key(rule code, parts)`: an FNV hash of the sorted
-  object ids, pins as `pin:{symbol}/{key}` (`pin_part`; `NetPin::key` is the first pad,
-  else the pin name: pins had numbers until 0.9 and saved exclusions hold them, which
-  were the pads' names), nets for shorts
+  object ids, pins as `pin:{symbol}/{pin name}` (`pin_part`; not the pads, which change
+  with the variant; exclusions saved until 0.9 hold pin numbers and no longer match),
+  nets for shorts
   (`short_key`), so it survives moves and edits. Settings live in the project:
   `Schematic::erc` (severities, matrix, exclusions) and `Board::drc` (severities,
   exclusions), both storing only changes from the defaults, and change through

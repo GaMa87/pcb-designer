@@ -46,9 +46,8 @@ impl NetPin {
         format!("{}.{}", self.refdes, self.key())
     }
 
-    /// The first pad, or the pin name when the pin has none: what messages and finding
-    /// keys ([`pin_part`]) name the pin by. (Pins had numbers until 0.9, and keys of
-    /// excluded findings saved then hold them; they were the pads' names.)
+    /// The first pad, or the pin name when the pin has none: what labels and messages
+    /// name the pin by ("R1.1", "U1-14 (VCC)").
     pub fn key(&self) -> &str {
         self.pads.first().unwrap_or(&self.pin_name)
     }
@@ -128,9 +127,10 @@ pub fn object_part(o: ObjectId) -> String {
     serde_json::to_string(&o).unwrap_or_default()
 }
 
-/// A pin as part of a finding key: its symbol and [`NetPin::key`].
-pub fn pin_part(symbol: Id, key: &str) -> String {
-    format!("pin:{symbol}/{key}")
+/// A pin as part of a finding key: its symbol and the pin's name (not its pads, which
+/// change with the variant).
+pub fn pin_part(symbol: Id, pin_name: &str) -> String {
+    format!("pin:{symbol}/{pin_name}")
 }
 
 /// Connectivity of a whole schematic.
@@ -519,7 +519,7 @@ impl Connectivity {
                         vec![ObjectId::Symbol(p.symbol)],
                         Some(p.pos),
                     )
-                    .keyed(&[pin_part(p.symbol, p.key())]);
+                    .keyed(&[pin_part(p.symbol, &p.pin_name)]);
                     unconnected.push(((p.symbol, p.pin, p.pos), problem.key.clone()));
                     problems.push(problem);
                 }

@@ -42,7 +42,7 @@ fn problem(rule: ErcRule, message: String, pins: &[&NetPin]) -> Problem {
             objects.push(o);
         }
     }
-    let parts: Vec<String> = pins.iter().map(|p| pin_part(p.symbol, p.key())).collect();
+    let parts: Vec<String> = pins.iter().map(|p| pin_part(p.symbol, &p.pin_name)).collect();
     Problem::new(rule, message, objects, pins.first().map(|p| p.pos)).keyed(&parts)
 }
 

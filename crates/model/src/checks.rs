@@ -233,7 +233,7 @@ pub struct Exclusion {
 }
 
 /// The stable identity of a finding: its rule and what it is about (object ids, pins as
-/// "symbol id/number", net names), in any order. `"pin_conflict-0123456789abcdef"`.
+/// "symbol id/pin name", net names), in any order. `"pin_conflict-0123456789abcdef"`.
 pub fn finding_key(rule: &str, parts: &[String]) -> String {
     let mut parts: Vec<&str> = parts.iter().map(String::as_str).collect();
     parts.sort_unstable();
