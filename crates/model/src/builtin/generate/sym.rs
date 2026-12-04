@@ -6,6 +6,11 @@ use crate::library::*;
 use crate::units::mm;
 
 pub(super) const G: f64 = 2.54;
+
+/// The id of symbol `symbol`'s pin made with `key` ([`Sym::pin`]).
+pub(super) fn pin_id(symbol: &str, key: &str) -> crate::Id {
+    gid(&format!("sym/{symbol}/pin/{key}"))
+}
 const LINE: f64 = 0.254;
 
 pub(super) struct Sym {
@@ -25,17 +30,18 @@ impl Sym {
     }
 
     /// A pin ending at (x, y), pointing `dir` degrees towards the body (0: from the left).
-    pub fn pin(&mut self, number: &str, name: &str, x: f64, y: f64, dir: f64, len: f64) -> &mut Pin {
+    /// `key` makes its id ([`pin_id`]): the pad name it maps to in the usual package
+    /// (`Map::ByKey`), or the pin's name.
+    pub fn pin(&mut self, key: &str, name: &str, x: f64, y: f64, dir: f64, len: f64) -> &mut Pin {
         self.pins.push(Pin {
-            id: gid(&format!("sym/{}/pin/{number}", self.name)),
+            id: pin_id(&self.name, key),
             name: name.into(),
-            number: number.into(),
             pos: p(x, y),
             direction: Angle::deg(dir),
             length: mm(len),
             kind: PinKind::Passive,
             show_name: false,
-            show_number: false,
+            show_pad: false,
         });
         self.pins.last_mut().unwrap()
     }
@@ -104,7 +110,7 @@ impl Sym {
     }
 }
 
-/// Two pins at ±2 G pointing inwards to ±`inner`: (number, name) left, then right.
+/// Two pins at ±2 G pointing inwards to ±`inner`: (key, name) left, then right.
 fn two_pin(name: &str, left: (&str, &str), right: (&str, &str), inner: f64, text: f64) -> Sym {
     let mut s = Sym::new(name);
     s.pin(left.0, left.1, -2.0 * G, 0.0, 0.0, 2.0 * G - inner);
@@ -294,7 +300,7 @@ pub fn connector(name: &str, rows: usize, cols: usize) -> Symbol {
             let y = top - r as f64 * G;
             let (x, dir) = if c == 0 { (-2.0 * G, 0.0) } else { (2.0 * G, 180.0) };
             let pin = s.pin(&n.to_string(), &n.to_string(), x, y, dir, G);
-            pin.show_number = true;
+            pin.show_pad = true;
         }
     }
     s.rect(-G, bottom - 1.27, G, top + 1.27, true);

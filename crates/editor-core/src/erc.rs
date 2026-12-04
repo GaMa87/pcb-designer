@@ -29,17 +29,8 @@ pub fn check(project: &Project, nets: &[Net]) -> Vec<Problem> {
     problems
 }
 
-/// "R1-3", with the pin name when it says more: "U1-14 (VCC)".
-fn pin_text(p: &NetPin) -> String {
-    if p.pin_name.is_empty() || p.pin_name == p.pin_number {
-        format!("{}-{}", p.refdes, p.pin_number)
-    } else {
-        format!("{}-{} ({})", p.refdes, p.pin_number, p.pin_name)
-    }
-}
-
 fn list(pins: &[&NetPin]) -> String {
-    pins.iter().map(|p| pin_text(p)).collect::<Vec<_>>().join(", ")
+    pins.iter().map(|p| p.text()).collect::<Vec<_>>().join(", ")
 }
 
 /// A finding about `pins`, keyed by them.
@@ -51,7 +42,7 @@ fn problem(rule: ErcRule, message: String, pins: &[&NetPin]) -> Problem {
             objects.push(o);
         }
     }
-    let parts: Vec<String> = pins.iter().map(|p| pin_part(p.symbol, &p.pin_number)).collect();
+    let parts: Vec<String> = pins.iter().map(|p| pin_part(p.symbol, p.key())).collect();
     Problem::new(rule, message, objects, pins.first().map(|p| p.pos)).keyed(&parts)
 }
 

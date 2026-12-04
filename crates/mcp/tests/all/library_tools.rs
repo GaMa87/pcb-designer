@@ -36,6 +36,11 @@ const MM: i64 = 1_000_000;
 
 /// A three pin driver: symbol, SOT-23 footprint and the part, written the way an agent
 /// would (no ids, references by name).
+/// The driver's SOT-23 pinout: pad 1 IN, 2 GND, 3 OUT.
+fn sot_pinout() -> Value {
+    json!([{ "pad": "1", "pin": "IN" }, { "pad": "2", "pin": "GND" }, { "pad": "3", "pin": "OUT" }])
+}
+
 fn driver() -> Value {
     json!([
         {
@@ -43,7 +48,7 @@ fn driver() -> Value {
             "name": "DRV1",
             "description": "Low side driver",
             "units": [{ "symbol": "DRV" }],
-            "variants": [{ "footprint": "SOT-23", "name": "DRV1-SOT" }]
+            "variants": [{ "footprint": "SOT-23", "name": "DRV1-SOT", "connections": sot_pinout() }]
         },
         {
             "type": "lib_symbol",
@@ -51,9 +56,9 @@ fn driver() -> Value {
             "graphics": [{ "type": "rect", "a": [-3 * MM, -3 * MM], "b": [3 * MM, 3 * MM], "width": 254000, "fill": true }],
             "texts": [{ "text": "${REF}", "pos": [0, 4 * MM], "size": 1270000 }],
             "pins": [
-                { "name": "IN", "number": "1", "pos": [-5_080_000, 0], "direction": 0, "kind": "input" },
-                { "name": "OUT", "number": "3", "pos": [5_080_000, 0], "direction": 180, "kind": "open_collector" },
-                { "name": "GND", "number": "2", "pos": [0, -5_080_000], "direction": 90, "kind": "power_in" }
+                { "name": "IN", "pos": [-5_080_000, 0], "direction": 0, "kind": "input" },
+                { "name": "OUT", "pos": [5_080_000, 0], "direction": 180, "kind": "open_collector" },
+                { "name": "GND", "pos": [0, -5_080_000], "direction": 90, "kind": "power_in" }
             ]
         },
         {
@@ -84,7 +89,7 @@ fn part_from_a_datasheet() {
     let reply = edit(&mut host, driver(), &[]).unwrap();
     assert_eq!(reply["added"], json!(["symbol:DRV", "footprint:SOT-23", "part:DRV1"]), "{reply}");
     let variant = &reply["parts"][0]["variants"][0];
-    assert_eq!(variant["connected_pads"], "3 of 3", "pads map to pin numbers: {reply}");
+    assert_eq!(variant["connected_pads"], "3 of 3", "{reply}");
     assert_eq!(variant["pins_without_pad"], json!([]));
 
     let part = get(&mut host, "part:DRV1");
@@ -113,7 +118,7 @@ fn part_from_a_datasheet() {
     assert_eq!(part["description"], "Sink driver");
     assert_eq!(part["variants"][0]["connections"].as_array().unwrap().len(), 3);
 
-    // Explicit connections by pad name and pin name or number; a second package.
+    // Explicit connections by pad name and pin name; a second package.
     let sot_variant = part["variants"][0]["id"].clone();
     let reply = edit(
         &mut host,
@@ -124,9 +129,9 @@ fn part_from_a_datasheet() {
                 { "name": "3", "pos": [1_270_000, 0], "size": [1_300_000, 1_300_000], "shape": { "type": "oval" }, "kind": { "type": "through_hole", "drill": [750_000, 750_000] } }
             ] },
             { "type": "lib_part", "name": "DRV1", "variants": [
-                { "footprint": "SOT-23", "name": "DRV1-SOT" },
+                { "footprint": "SOT-23", "name": "DRV1-SOT", "connections": sot_pinout() },
                 { "footprint": "TO-92", "connections": [
-                    { "pad": "1", "pin": "OUT" }, { "pad": "2", "pin": "GND" }, { "pad": 3, "pin": "1" }
+                    { "pad": "1", "pin": "OUT" }, { "pad": "2", "pin": "GND" }, { "pad": 3, "pin": "IN" }
                 ] }
             ] }
         ]),
@@ -155,6 +160,15 @@ fn part_from_a_datasheet() {
     let err =
         edit(&mut host, json!([{ "type": "lib_symbol", "name": "X", "pins": [{ "name": "A" }] }]), &[]).unwrap_err();
     assert!(err.contains("missing field"), "{err}");
+    // Pins have unique names and no numbers.
+    let pin = |name: &str| json!({ "name": name, "pos": [0, 0], "direction": 0 });
+    let err =
+        edit(&mut host, json!([{ "type": "lib_symbol", "name": "X", "pins": [pin("A"), pin("A")] }]), &[]).unwrap_err();
+    assert!(err.contains("two pins named \"A\""), "{err}");
+    let mut numbered = pin("A");
+    numbered["number"] = json!("1");
+    let err = edit(&mut host, json!([{ "type": "lib_symbol", "name": "X", "pins": [numbered] }]), &[]).unwrap_err();
+    assert!(err.contains("no \"number\""), "{err}");
     assert_eq!(host.libraries[1].doc.revision, revision);
 
     // Deleting a variant's footprint together with the variant works.

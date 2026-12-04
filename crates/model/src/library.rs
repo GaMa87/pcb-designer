@@ -47,11 +47,9 @@ pub enum PinKind {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Pin {
     pub id: Id,
+    /// Unique within its symbol. Pins have no numbers: a placed component shows the pads
+    /// its variant connects to the pin instead (a part can have several footprints).
     pub name: String,
-    /// Pin number from the datasheet ("1", "A3"); optional. Pads are connected to pins
-    /// through the part's mapping, and "map by name" matches pad names against it.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub number: String,
     /// Connection point (outer end of the pin).
     pub pos: Point,
     /// Direction from the connection point toward the symbol body.
@@ -61,8 +59,9 @@ pub struct Pin {
     pub kind: PinKind,
     #[serde(default = "yes")]
     pub show_name: bool,
+    /// Show the names of the pads connected to the pin (on placed components).
     #[serde(default = "yes")]
-    pub show_number: bool,
+    pub show_pad: bool,
 }
 
 fn yes() -> bool {
@@ -70,11 +69,6 @@ fn yes() -> bool {
 }
 
 impl Pin {
-    /// The name pads are matched against: the number if there is one, else the name.
-    pub fn key(&self) -> &str {
-        if self.number.is_empty() { &self.name } else { &self.number }
-    }
-
     /// Where the pin meets the symbol body.
     pub fn inner_end(&self) -> Point {
         self.pos + Point::new(self.length, 0).rotated(self.direction)
@@ -93,6 +87,24 @@ pub struct Symbol {
     #[serde(default)]
     pub texts: Vec<Text>,
     pub pins: Store<Pin>,
+}
+
+impl Symbol {
+    /// `wanted`, or the first name after it no other pin has: a trailing number counts
+    /// up ("A9" → "A10"), others get one ("GND" → "GND_2").
+    pub fn unique_pin_name(&self, wanted: &str) -> String {
+        let taken = |n: &str| self.pins.iter().any(|p| p.name == n);
+        if !taken(wanted) {
+            return wanted.to_string();
+        }
+        let digits = wanted.chars().rev().take_while(char::is_ascii_digit).count();
+        let (prefix, start, width) = match wanted[wanted.len() - digits..].parse::<u64>() {
+            Ok(n) => (&wanted[..wanted.len() - digits], n + 1, digits),
+            Err(_) => (wanted, 2, 0),
+        };
+        let sep = if digits == 0 && !wanted.is_empty() { "_" } else { "" };
+        (start..).map(|n| format!("{prefix}{sep}{n:0width$}")).find(|n| !taken(n)).expect("a free name")
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -396,6 +408,17 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// What [`Library::map_by_name`] found: the connections, and the names of the pads it
+/// left unconnected.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MapByName {
+    pub connections: Vec<PadConnection>,
+    /// Pads whose name several pins have.
+    pub ambiguous: Vec<String>,
+    /// Pads whose name no pin has.
+    pub unmatched: Vec<String>,
+}
+
 /// A library part with the symbols and footprints it references: what importing or
 /// updating a part copies into a project ([`Library::bundles`]).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -493,19 +516,27 @@ impl Library {
         crate::Fnv1a::of_json(&(p, symbols, footprints)).ok()
     }
 
-    /// Connect pads to pins with the same number (or name, for pins without a number),
-    /// case-insensitive: pad "1" ↔ pin number "1", pad "GND" ↔ pin "GND".
-    /// Pins are searched unit by unit; each pad maps to at most one pin.
-    pub fn map_by_name(&self, units: &[PartUnit], footprint: Id) -> Vec<PadConnection> {
-        let Some(fp) = self.footprints.get(footprint) else { return Vec::new() };
-        let mut out = Vec::new();
+    /// Connect pads to the pin of the same name, case-insensitive: pad "GND" ↔ pin "GND".
+    /// A pad connects only when exactly one pin of all units has its name; the others
+    /// are reported as ambiguous (the A of every gate unit) or unmatched.
+    pub fn map_by_name(&self, units: &[PartUnit], footprint: Id) -> MapByName {
+        let mut out = MapByName::default();
+        let Some(fp) = self.footprints.get(footprint) else { return out };
         for pad in fp.pads.iter() {
-            let found = units.iter().enumerate().find_map(|(u, unit)| {
-                let sym = self.symbols.get(unit.symbol)?;
-                let pin = sym.pins.iter().find(|p| p.key().eq_ignore_ascii_case(&pad.name))?;
-                Some(PadConnection { pad: pad.id, unit: u as u32, pin: pin.id })
+            let mut hits = units.iter().enumerate().flat_map(|(u, unit)| {
+                self.symbols.get(unit.symbol).into_iter().flat_map(move |s| {
+                    s.pins.iter().filter(|p| p.name.eq_ignore_ascii_case(&pad.name)).map(move |p| PadConnection {
+                        pad: pad.id,
+                        unit: u as u32,
+                        pin: p.id,
+                    })
+                })
             });
-            out.extend(found);
+            match (hits.next(), hits.next()) {
+                (Some(c), None) => out.connections.push(c),
+                (Some(_), Some(_)) => out.ambiguous.push(pad.name.clone()),
+                (None, _) => out.unmatched.push(pad.name.clone()),
+            }
         }
         out
     }
@@ -545,7 +576,7 @@ impl Library {
         }
     }
 
-    /// Pins for `ports` (a model's SPICE ports, in order): by name or number, the usual
+    /// Pins for `ports` (a model's SPICE ports, in order): by name, the usual
     /// aliases (`A` anode, `K` cathode, `C`/`B`/`E`, `D`/`G`/`S`, `+`/`−`, `1`/`2`), then
     /// the unused pins in symbol order for what's left.
     pub fn auto_map_pins(&self, part: &Part, ports: &[String]) -> Vec<SimPin> {
@@ -582,13 +613,7 @@ impl Library {
                 let names = aliases(port);
                 let hit = pins.iter().find(|(sp, p)| {
                     !used.contains(sp)
-                        && (p.name.eq_ignore_ascii_case(port)
-                            || p.number.eq_ignore_ascii_case(port)
-                            || names.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
-                });
-                let hit = hit.or_else(|| {
-                    pins.iter()
-                        .find(|(sp, p)| !used.contains(sp) && names.iter().any(|n| p.number.eq_ignore_ascii_case(n)))
+                        && (p.name.eq_ignore_ascii_case(port) || names.iter().any(|n| p.name.eq_ignore_ascii_case(n)))
                 });
                 hit.map(|(sp, _)| {
                     used.insert(*sp);
@@ -633,6 +658,16 @@ impl Library {
     /// Problems with the parts, each with the part it concerns.
     pub fn issues(&self) -> Vec<(Id, String)> {
         let mut issues = Vec::new();
+        for s in self.symbols.iter() {
+            let mut seen = std::collections::HashSet::new();
+            for p in s.pins.iter() {
+                if p.name.is_empty() {
+                    issues.push((s.id, format!("symbol {:?}: a pin without name", s.name)));
+                } else if !seen.insert(p.name.as_str()) {
+                    issues.push((s.id, format!("symbol {:?}: two pins named {:?}", s.name, p.name)));
+                }
+            }
+        }
         for part in self.parts.iter() {
             for m in self.sim_issues(part) {
                 issues.push((part.id, format!("part {:?}: simulation model: {m}", part.name)));
@@ -688,6 +723,33 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unique_pin_names() {
+        let pin = |name: &str| Pin {
+            id: Id::new(),
+            name: name.into(),
+            pos: Point::new(0, 0),
+            direction: Angle::ZERO,
+            length: 0,
+            kind: PinKind::Passive,
+            show_name: true,
+            show_pad: true,
+        };
+        let s = Symbol {
+            id: Id::new(),
+            name: "S".into(),
+            category: String::new(),
+            graphics: Vec::new(),
+            texts: Vec::new(),
+            pins: ["1", "2", "A9", "GND", "GND_2", "007"].into_iter().map(pin).collect(),
+        };
+        assert_eq!(s.unique_pin_name("3"), "3");
+        assert_eq!(s.unique_pin_name("1"), "3");
+        assert_eq!(s.unique_pin_name("A9"), "A10");
+        assert_eq!(s.unique_pin_name("GND"), "GND_3");
+        assert_eq!(s.unique_pin_name("007"), "008");
+    }
 
     #[test]
     fn unit_references() {

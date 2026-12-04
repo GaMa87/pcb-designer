@@ -632,13 +632,13 @@ impl Builder<'_> {
     }
 }
 
-/// The pin's number, else its name.
+/// The pin's name.
 fn pin_key(project: &Project, part: &Part, sp: SimPin) -> String {
     part.units
         .get(sp.unit as usize)
         .and_then(|u| project.library.symbols.get(u.symbol))
         .and_then(|s| s.pins.get(sp.pin))
-        .map_or_else(|| "pin".into(), |p| p.key().to_string())
+        .map_or_else(|| "pin".into(), |p| p.name.clone())
 }
 
 /// Letters, digits and `_` only.

@@ -145,7 +145,19 @@ line, two rows (SOIC, DIP; numbered counterclockwise), a grid (BGA; rows A, B, â
 O, Q, S, X, Z) or four sides (QFP, QFN; the end pads turned by 90Â°). The selected pad is
 the first and numbers go on from its own. The settings are in the Properties panel and
 the copies show on the canvas while you set them up; Enter (or Create) makes them, Esc
-cancels. Names that are taken already are listed but allowed. Pins make lines only.
+cancels. Names that are taken already are listed: pads keep them, pins get the next free
+name (a symbol's pin names are unique). Pins make lines only.
+
+**Pins and pads.** A symbol's pins have names only, unique within the symbol (EN, GND,
+or 1 and 2 on a resistor). The numbers come from the footprint: in the part form, each
+footprint variant connects its pads to the pins (one pin may have several pads, such as
+GND), and a placed component shows, along each pin, the pads its variant connects to it.
+So a part with several packages shows the right pad numbers for the one chosen. The
+symbol editor shows no pad numbers, since a symbol can serve several footprints. A pin's
+Properties have **Show pin name** and **Show pad name** (both on for a new pin), e.g. to
+hide the names on a logic gate. **Map by name** in the part form connects each pad to the
+pin of its name; a pad stays unconnected when no pin or several pins (A on each gate of a
+74HC00) have its name, and the form lists those pads.
 
 The footprint editor shows each pad's solder mask opening and paste on the Solder mask and
 Paste layers. A pad's Properties have Solder mask and Solder paste rows: the checkbox turns

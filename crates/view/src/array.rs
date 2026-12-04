@@ -200,7 +200,8 @@ fn parse_ball(name: &str) -> Option<(usize, usize)> {
     Some((row, number))
 }
 
-/// Names the array would give that other pads (pins) already have.
+/// Names the array would give that other pads (pins) already have. Pads are made
+/// anyway; pins get the next free name instead ([`Symbol::unique_pin_name`]).
 pub fn clashes(content: &Content, base: Elem, slots: &[Slot]) -> Vec<String> {
     let others: Vec<&str> = match (content, base) {
         (Content::Footprint(f), Elem::Pad(id)) => {
@@ -265,7 +266,11 @@ pub fn apply(doc: &mut Document, item: Item, base: Elem, layout: &Layout) -> Res
             let pin = s.pins.get(id).ok_or("the pin no longer exists")?.clone();
             let all = pins(&pin, &slots(layout, pin.pos, &pin.name)?);
             let elems = all.iter().map(|p| Elem::Pin(p.id)).collect();
-            for p in all {
+            for mut p in all {
+                // Pin names are unique: a taken one gets the next free name.
+                if p.id != pin.id {
+                    p.name = s.unique_pin_name(&p.name);
+                }
                 s.pins.insert(p);
             }
             Ok(elems)

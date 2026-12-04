@@ -1312,19 +1312,18 @@ impl ItemEditor<'_> {
         let f = &mut self.tab.fields;
         match (&mut content, e) {
             (Content::Symbol(s), Elem::Pin(id)) => {
+                // Names are unique within the symbol: a taken one gets a number.
+                let names = s.clone();
                 let Some(pin) = s.pins.get_mut(id) else { return };
                 fields::subject(ui, "Pin", &pin.name, None);
                 grid(ui, "pin", |ui| {
                     label(ui, "Name");
                     if let Some(n) = f.text(ui, ("pin_name", id), &pin.name) {
-                        pin.name = n;
-                        changed = Some(false);
-                    }
-                    ui.end_row();
-                    label(ui, "Number");
-                    if let Some(n) = f.text(ui, ("pin_number", id), &pin.number) {
-                        pin.number = n.trim().to_string();
-                        changed = Some(false);
+                        let n = n.trim();
+                        if !n.is_empty() && n != pin.name {
+                            pin.name = names.unique_pin_name(n);
+                            changed = Some(false);
+                        }
                     }
                     ui.end_row();
                     label(ui, "Type");
@@ -1351,8 +1350,11 @@ impl ItemEditor<'_> {
                         changed = Some(false);
                     }
                     ui.end_row();
-                    label(ui, "Show name");
+                    label(ui, "Show pin name");
                     changed = changed.or(ui.checkbox(&mut pin.show_name, "").changed().then_some(false));
+                    ui.end_row();
+                    label(ui, "Show pad name");
+                    changed = changed.or(ui.checkbox(&mut pin.show_pad, "").changed().then_some(false));
                     ui.end_row();
                 });
             }

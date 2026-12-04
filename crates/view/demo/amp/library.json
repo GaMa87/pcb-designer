@@ -1,6 +1,6 @@
 {
   "format": "pcb-designer/library",
-  "version": 1,
+  "version": 2,
   "id": null,
   "name": "Project Library",
   "symbols": [
@@ -39,24 +39,22 @@
         {
           "id": "5ce10000-0000-4000-9000-521e1320a0e6",
           "name": "1",
-          "number": "1",
           "pos": [-5080000, 0],
           "direction": 0.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-511e13209f33",
           "name": "2",
-          "number": "2",
           "pos": [5080000, 0],
           "direction": 180.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -100,24 +98,22 @@
         {
           "id": "5ce10000-0000-4000-9000-51864f4e96d7",
           "name": "1",
-          "number": "1",
           "pos": [-5080000, 0],
           "direction": 0.0,
           "length": 4580000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-52864f4e988a",
           "name": "2",
-          "number": "2",
           "pos": [5080000, 0],
           "direction": 180.0,
           "length": 4580000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -177,24 +173,22 @@
         {
           "id": "5ce10000-0000-4000-9000-df43c672bfc6",
           "name": "+",
-          "number": "1",
           "pos": [-5080000, 0],
           "direction": 0.0,
           "length": 4180000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-de43c672be13",
           "name": "-",
-          "number": "2",
           "pos": [5080000, 0],
           "direction": 180.0,
           "length": 4180000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -242,24 +236,22 @@
         {
           "id": "5ce10000-0000-4000-9000-f3f6e635dc2d",
           "name": "A",
-          "number": "2",
           "pos": [-5080000, 0],
           "direction": 0.0,
           "length": 4080000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-f0f6e635d714",
           "name": "K",
-          "number": "1",
           "pos": [5080000, 0],
           "direction": 180.0,
           "length": 4080000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -326,35 +318,32 @@
         {
           "id": "5ce10000-0000-4000-9000-a17f065f3a2a",
           "name": "B",
-          "number": "B",
           "pos": [-2540000, 0],
           "direction": 0.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-a27f065f3bdd",
           "name": "C",
-          "number": "C",
           "pos": [2540000, 5080000],
           "direction": 270.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-9c7f065f31ab",
           "name": "E",
-          "number": "E",
           "pos": [2540000, -5080000],
           "direction": 90.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -421,35 +410,32 @@
         {
           "id": "5ce10000-0000-4000-9000-e19d7f842eb4",
           "name": "B",
-          "number": "B",
           "pos": [-2540000, 0],
           "direction": 0.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-e29d7f843067",
           "name": "C",
-          "number": "C",
           "pos": [2540000, 5080000],
           "direction": 270.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-e09d7f842d01",
           "name": "E",
-          "number": "E",
           "pos": [2540000, -5080000],
           "direction": 90.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     },
@@ -488,24 +474,22 @@
         {
           "id": "5ce10000-0000-4000-9000-053b670ebc53",
           "name": "1",
-          "number": "1",
           "pos": [-5080000, 0],
           "direction": 0.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": true
+          "show_pad": true
         },
         {
           "id": "5ce10000-0000-4000-9000-063b670ebe06",
           "name": "2",
-          "number": "2",
           "pos": [-5080000, -2540000],
           "direction": 0.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": true
+          "show_pad": true
         }
       ]
     },
@@ -562,24 +546,22 @@
         {
           "id": "5ce10000-0000-4000-9000-22fe35998f60",
           "name": "+",
-          "number": "1",
           "pos": [0, 5080000],
           "direction": 270.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         },
         {
           "id": "5ce10000-0000-4000-9000-25fe35999479",
           "name": "-",
-          "number": "2",
           "pos": [0, -5080000],
           "direction": 90.0,
           "length": 2540000,
           "kind": "passive",
           "show_name": false,
-          "show_number": false
+          "show_pad": false
         }
       ]
     }
@@ -6058,7 +6040,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-1596e0022042",
-        "content_hash": "e5cedc1d37c23aa8"
+        "content_hash": "4fa719c68573a69b"
       }
     },
     {
@@ -6204,7 +6186,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-f5f6c40b8a2b",
-        "content_hash": "deac03dedca982f4"
+        "content_hash": "1a0af2bf80c7e4bb"
       }
     },
     {
@@ -6452,7 +6434,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-a47b041f5342",
-        "content_hash": "4690417c6d9f5c3d"
+        "content_hash": "5ddc23706e5fc6d6"
       }
     },
     {
@@ -6634,7 +6616,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-7d4165cb34a4",
-        "content_hash": "bcff7b49b8f9ecb8"
+        "content_hash": "ba37ce9df4912689"
       }
     },
     {
@@ -6748,7 +6730,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-a4ce8e41411b",
-        "content_hash": "f65b23b08a8e8698"
+        "content_hash": "c12aa9413cc8fafb"
       }
     },
     {
@@ -6862,7 +6844,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-e4ce985c3205",
-        "content_hash": "0ccf13f32545a87d"
+        "content_hash": "850d2a4b0524025e"
       }
     },
     {
@@ -7042,7 +7024,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-467040fc756f",
-        "content_hash": "f9a53319d6f930c7"
+        "content_hash": "1d7b8ff06f659700"
       }
     },
     {
@@ -7074,7 +7056,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-c2699b2b9768",
-        "content_hash": "b3813891fda07681"
+        "content_hash": "7109318bec706660"
       }
     },
     {
@@ -7106,7 +7088,7 @@
         "library": "5ce10000-0000-4000-8000-000000000001",
         "library_name": "Built-in",
         "part": "5ce10000-0000-4000-9000-2317d9697b26",
-        "content_hash": "3fff0bf1b4be2a26"
+        "content_hash": "fcb239a97ed26261"
       }
     }
   ]

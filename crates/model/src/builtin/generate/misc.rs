@@ -67,7 +67,7 @@ fn crystals(b: &mut Builder) {
     }
     b.symbol(sym::crystal());
     const XTAL_ON_FOUR: &[(&str, &str)] = &[("1", "1"), ("3", "2")];
-    let mut variants = vec![variant("HC-49/US", hc49, Map::ByNumber)];
+    let mut variants = vec![variant("HC-49/US", hc49, Map::ByKey)];
     for (size, name) in &four {
         variants.push(variant(format!("SMD {size} mm"), *name, Map::Pairs(XTAL_ON_FOUR)));
     }
@@ -88,7 +88,7 @@ fn crystals(b: &mut Builder) {
         prefix: "Y",
         value: "16MHz".into(),
         symbol: Some("Crystal_GND24"),
-        variants: four.iter().map(|(size, name)| variant(format!("SMD {size} mm"), *name, Map::ByNumber)).collect(),
+        variants: four.iter().map(|(size, name)| variant(format!("SMD {size} mm"), *name, Map::ByKey)).collect(),
     });
 }
 
@@ -111,7 +111,7 @@ fn test_points(b: &mut Builder) {
         prefix: "TP",
         value: "TestPoint".into(),
         symbol: Some("TestPoint"),
-        variants: vec![variant("SMD pad Ø1.5 mm", smd, Map::ByNumber), variant("THT pad Ø2.0 mm", tht, Map::ByNumber)],
+        variants: vec![variant("SMD pad Ø1.5 mm", smd, Map::ByKey), variant("THT pad Ø2.0 mm", tht, Map::ByKey)],
     });
 }
 
@@ -134,7 +134,7 @@ fn switches(b: &mut Builder) {
         prefix: "SW",
         value: "SW_Push".into(),
         symbol: Some("SW_Push"),
-        variants: vec![variant("Tactile 6 × 6 mm THT", name, Map::ByNumber)],
+        variants: vec![variant("Tactile 6 × 6 mm THT", name, Map::ByKey)],
     });
 
     // CK OS102011MS2Q: pads 1, 2 (common), 3 on 2 mm, two plated mounting tabs.
@@ -167,7 +167,7 @@ fn switches(b: &mut Builder) {
         prefix: "SW",
         value: "SW_SPDT".into(),
         symbol: Some("SW_SPDT"),
-        variants: vec![variant("Slide CK OS102011MS2Q", slide, Map::ByNumber)],
+        variants: vec![variant("Slide CK OS102011MS2Q", slide, Map::ByKey)],
     });
 }
 
@@ -189,7 +189,7 @@ fn potentiometers(b: &mut Builder) {
         prefix: "RV",
         value: "10k".into(),
         symbol: Some("Potentiometer"),
-        variants: vec![variant("Trimmer Bourns 3386P", name, Map::ByNumber)],
+        variants: vec![variant("Trimmer Bourns 3386P", name, Map::ByKey)],
     });
 }
 
@@ -216,7 +216,7 @@ fn mounting_holes(b: &mut Builder) {
             prefix: "H",
             value: "MountingHole".into(),
             symbol: None,
-            variants: vec![variant("Plated pad", pad_name, Map::ByNumber), variant("Plain hole", plain, Map::ByNumber)],
+            variants: vec![variant("Plated pad", pad_name, Map::ByKey), variant("Plain hole", plain, Map::ByKey)],
         });
     }
     let name = "Fiducial_1mm_Mask2mm";
@@ -235,7 +235,7 @@ fn mounting_holes(b: &mut Builder) {
         prefix: "FID",
         value: "Fiducial".into(),
         symbol: None,
-        variants: vec![variant("Ø1 mm", name, Map::ByNumber)],
+        variants: vec![variant("Ø1 mm", name, Map::ByKey)],
     });
 }
 

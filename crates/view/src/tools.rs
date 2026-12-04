@@ -305,13 +305,12 @@ impl Placer {
             Tool::Pin => Ghost::Pin(Pin {
                 id: Id::new(),
                 name: s.name.clone(),
-                number: String::new(),
                 pos: p,
                 direction: s.rotation,
                 length: s.pin_length,
                 kind: s.pin_kind,
                 show_name: true,
-                show_number: true,
+                show_pad: true,
             }),
             Tool::Pad => Ghost::Pad(Pad {
                 back: false,
@@ -361,8 +360,9 @@ fn next_name(c: &Content) -> String {
 pub fn add(doc: &mut Document, item: Item, ghost: Ghost, layer: FootprintLayer) -> Result<Elem, String> {
     update_item(doc, item, None, |c| {
         Ok(match (c, ghost) {
-            (Content::Symbol(s), Ghost::Pin(pin)) => {
+            (Content::Symbol(s), Ghost::Pin(mut pin)) => {
                 let id = pin.id;
+                pin.name = s.unique_pin_name(&pin.name);
                 s.pins.insert(pin);
                 Elem::Pin(id)
             }

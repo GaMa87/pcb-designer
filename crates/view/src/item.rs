@@ -338,8 +338,8 @@ pub fn copy_elems(content: &Content, elems: &[Elem], anchor: Point) -> Option<Cl
     (!clip.is_empty()).then(|| Clip::new(anchor, clip))
 }
 
-/// Add a clip's elements to the item, moved so the clip's anchor lands on `at`. Pins and
-/// pads get the next free numbers (pin names stay). Returns the new elements; an error if
+/// Add a clip's elements to the item, moved so the clip's anchor lands on `at`. Pins get
+/// the next free names ([`Symbol::unique_pin_name`]), pads the next free numbers. Returns the new elements; an error if
 /// the clip is of another kind.
 pub fn paste_elems(content: &mut Content, clip: &Clip, at: Point) -> Result<Vec<Elem>, String> {
     let mut added = Vec::new();
@@ -348,9 +348,7 @@ pub fn paste_elems(content: &mut Content, clip: &Clip, at: Point) -> Result<Vec<
             for pin in pins {
                 let mut pin = pin.clone();
                 pin.id = Id::new();
-                if !pin.number.is_empty() {
-                    pin.number = next_number(s.pins.iter().map(|p| p.number.as_str()));
-                }
+                pin.name = s.unique_pin_name(&pin.name);
                 added.push(Elem::Pin(pin.id));
                 s.pins.insert(pin);
             }
@@ -853,10 +851,10 @@ fn draw_pin(l: &Layers, pin: &Pin, p: &mut Painter, color: Option<Color>) {
         t.rotation = rotation;
         p.text(l.names, &t, color.unwrap_or(pal().sch_body), &|s| s.to_string(), false);
     }
-    // Along the pin: the number, or the hidden name (dimmed) so it can be identified.
-    let along =
-        if !pin.number.is_empty() { Some(pin.number.clone()) } else { (!pin.show_name).then(|| pin.name.clone()) };
-    if let Some(text) = along {
+    // Along the pin: a hidden name (dimmed) so it can be identified. Pads are shown on
+    // placed components only (a symbol serves several footprints).
+    if !pin.show_name {
+        let text = pin.name.clone();
         let mid = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2);
         let pos = if horizontal { mid + Point::new(0, 250_000) } else { mid - Point::new(250_000, 0) };
         let mut t = Text::new(text, pos, 1_000_000).aligned(HAlign::Center, VAlign::Bottom);

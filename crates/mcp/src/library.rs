@@ -6,10 +6,10 @@
 //!
 //! * objects are found by id or name; a found object is updated, otherwise added;
 //! * fields left out keep their value (new objects get defaults);
-//! * ids are optional: pins keep theirs when matched by number (or name), pads by name,
+//! * ids are optional: pins keep theirs when matched by name, pads by name,
 //!   part variants by name, so parts and projects using them stay valid;
 //! * parts name their symbols and footprints, and connections name pads and pins
-//!   (pad name ↔ pin number); without connections, pads map to pins by number.
+//!   (pad name ↔ pin name); without connections, pads map to the pins of their name.
 //!
 //! An edit is one undo step of the library and all-or-nothing: it is refused if it would
 //! leave dangling references (a part using a deleted footprint, an unknown pad).
@@ -559,7 +559,7 @@ fn part_report(lib: &Library, part: &Part) -> Value {
             for (u, unit) in part.units.iter().enumerate() {
                 for pin in lib.symbols.get(unit.symbol).into_iter().flat_map(|s| s.pins.iter()) {
                     if !used.contains(&(u as u32, pin.id)) {
-                        pins_without_pad.push(format!("{} {}", pin.number, pin.name).trim().to_string());
+                        pins_without_pad.push(pin.name.clone());
                     }
                 }
             }
@@ -657,19 +657,17 @@ fn symbol(work: &Library, map: Map<String, Value>) -> Result<Symbol, String> {
     }
     .map_err(|e| e.to_string())?;
     let mut m = overlay(base, map);
-    // Pins: keep ids of pins with the same number (or name), default length 2.54 mm.
-    let pin_key = |p: &Value| match str_field(p, "number") {
-        Some(n) if !n.is_empty() => format!("#{n}"),
-        _ => str_field(p, "name").unwrap_or_default().to_string(),
-    };
-    let old_pins: Vec<(String, Id)> = old
-        .map(|s| {
-            s.pins
-                .iter()
-                .map(|p| (if p.number.is_empty() { p.name.clone() } else { format!("#{}", p.number) }, p.id))
-                .collect()
-        })
-        .unwrap_or_default();
+    // Pins: keep ids of pins with the same name, default length 2.54 mm.
+    if let Some(Value::Array(pins)) = m.get("pins")
+        && pins.iter().any(|p| p.get("number").is_some())
+    {
+        return Err("pins have no \"number\": a placed component shows the pads its variant connects \
+                    to each pin; give pins unique names"
+            .into());
+    }
+    let pin_key = |p: &Value| str_field(p, "name").unwrap_or_default().to_string();
+    let old_pins: Vec<(String, Id)> =
+        old.map(|s| s.pins.iter().map(|p| (p.name.clone(), p.id)).collect()).unwrap_or_default();
     fill_ids(m.get_mut("pins"), &old_pins, pin_key);
     if let Some(Value::Array(pins)) = m.get_mut("pins") {
         for p in pins.iter_mut().filter_map(Value::as_object_mut) {
@@ -810,20 +808,20 @@ fn variant(work: &Library, part: &Part, old: Option<&Part>, v: &Value, what: &st
     let id = variant_id(&name);
     let what = format!("{what} variant {name:?}");
     let connections = match v.get("connections") {
-        None | Some(Value::Null) => work.map_by_name(&part.units, fp.id),
-        Some(Value::String(s)) if s == "by_number" || s == "by_name" => work.map_by_name(&part.units, fp.id),
+        None | Some(Value::Null) => work.map_by_name(&part.units, fp.id).connections,
+        Some(Value::String(s)) if s == "by_name" => work.map_by_name(&part.units, fp.id).connections,
         Some(Value::String(s)) if s == "in_order" => work.map_in_order(&part.units, fp.id),
         Some(Value::Array(cs)) => cs.iter().map(|c| connection(work, part, fp, c, &what)).collect::<Result<_, _>>()?,
         Some(_) => {
             return Err(format!(
-                "{what}: connections is \"by_number\" (default), \"in_order\" or a list of {{\"pad\", \"pin\"}}"
+                "{what}: connections is \"by_name\" (default), \"in_order\" or a list of {{\"pad\", \"pin\"}}"
             ));
         }
     };
     Ok(PartVariant { id, name, footprint: Some(fp.id), connections })
 }
 
-/// `{"pad": PAD NAME or id, "pin": PIN NUMBER, NAME or id, "unit"?: NAME or index}`.
+/// `{"pad": PAD NAME or id, "pin": PIN NAME or id, "unit"?: NAME or index}`.
 fn connection(work: &Library, part: &Part, fp: &Footprint, c: &Value, what: &str) -> Result<PadConnection, String> {
     let as_text = |v: Option<&Value>| match v {
         Some(Value::String(s)) => Some(s.clone()),
@@ -851,9 +849,8 @@ fn connection(work: &Library, part: &Part, fp: &Footprint, c: &Value, what: &str
     let find =
         |m: &dyn Fn(&Pin) -> bool| symbols.iter().find_map(|(u, s)| s.pins.iter().find(|p| m(p)).map(|p| (*u, p.id)));
     let (unit, pin) = find(&|p| Some(p.id) == pin_id)
-        .or_else(|| find(&|p| !p.number.is_empty() && p.number == pin_spec))
         .or_else(|| find(&|p| p.name == pin_spec))
-        .ok_or_else(|| format!("{what}: no pin {pin_spec:?} (number or name) in the part's symbols"))?;
+        .ok_or_else(|| format!("{what}: no pin {pin_spec:?} (name or id) in the part's symbols"))?;
     Ok(PadConnection { pad: pad.id, unit: unit as u32, pin })
 }
 

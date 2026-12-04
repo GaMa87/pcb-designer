@@ -318,7 +318,7 @@ pub struct SimulateParams {
     #[serde(default)]
     pub analysis: Option<String>,
     /// Signals: net names ("OUT" or "V(OUT)"), a net to another ("V(OUT,IN)"), pin
-    /// currents ("R1.1" or "I(R1.1)", reference and pin number or name) and a part's
+    /// currents ("R1.1" or "I(D1.K)", reference and pin name) and a part's
     /// power ("P(R1)", positive: it takes power). Default: the analysis' probes, else its named
     /// nets (up to 8). Currents not probed are measured for this run only.
     #[serde(default)]
@@ -556,7 +556,8 @@ impl PcbTools {
     }
 
     #[tool(description = "Import KiCad symbols and footprints into an open library. Each symbol \
-        becomes a part with one variant per footprint (pads mapped to pins by number; power \
+        becomes a part with one variant per footprint (pads mapped to pins by KiCad's pin \
+        numbers; unnamed pins are named by their number; power \
         symbols like GND are skipped, use power labels; symbols with hidden power pins are refused). Returns the new part ids (for \
         import_parts), the chosen footprints and conversion notes. Re-importing updates \
         the library objects in place. In headless mode the parts are also added to the \
@@ -868,10 +869,11 @@ impl PcbTools {
         (\"type\": lib_symbol, lib_footprint or lib_part), with conveniences:\n\
         - Matched by id or name: a match is updated, otherwise added. Fields left out keep \
         their value (new items get defaults). Ids are optional everywhere: pins keep theirs \
-        by number (or name), pads by name, variants by name.\n\
+        by name, pads by name, variants by name.\n\
         - All three take an optional category: plain text that groups items in library trees         (e.g. \"Passives\", \"Connectors\"; footprints \"SMD\" or \"Through hole\"). Parts and         symbols share categories; list_libraries shows the ones in use.\n\
-        - lib_symbol: name, pins, graphics, texts. Pin: name, number (datasheet pin \
-        number), pos (the outer end, where wires connect; put it on the 2.54 mm grid), \
+        - lib_symbol: name, pins, graphics, texts. Pin: name (unique in the symbol; pins \
+        have no numbers: a placed component shows the pads its variant connects to the pin), \
+        show_name, show_pad (default true), pos (the outer end, where wires connect; put it on the 2.54 mm grid), \
         direction (degrees from pos toward the body: 0 for a pin on the left side, 180 \
         right, 270 top, 90 bottom), length (default 2.54 mm), kind (input, output, \
         bidirectional, tri_state, passive, power_in, power_out, open_collector, \
@@ -895,8 +897,9 @@ impl PcbTools {
         [{\"footprint\": FOOTPRINT NAME, \"name\"?, \"connections\"?}] (one per package; one \
         without footprint, e.g. {\"name\": \"No footprint\"}, keeps components using it off the board: \
         logos, power flags). \
-        Without connections, pads connect to pins with the same number (else name); or \
-        \"in_order\"; or a list of {\"pad\": PAD NAME, \"pin\": PIN NUMBER or NAME, \"unit\"?}.\n\
+        Without connections (or \"by_name\"), each pad connects to the pin of its name when \
+        exactly one pin has it; or \"in_order\"; or a list of {\"pad\": PAD NAME, \"pin\": PIN NAME, \
+        \"unit\"?} (a pin may have several pads).\n\
         Coordinates and sizes in nm (1 mm = 1000000). Returns what changed and each variant's \
         mapping (unconnected pads, pins without a pad). Check with render_library_item, then \
         save_library.")]
@@ -912,7 +915,7 @@ impl PcbTools {
     }
 
     #[tool(description = "PNG of a library symbol or footprint as the editor draws it (pins with \
-        names and numbers; pads with their names, silkscreen, fabrication and courtyard \
+        their names; pads with their names, silkscreen, fabrication and courtyard \
         layers). Use it to check a new symbol or footprint.")]
     async fn render_library_item(
         &self,

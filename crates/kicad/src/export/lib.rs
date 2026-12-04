@@ -84,7 +84,7 @@ pub type PinNumbers = HashMap<(u32, Id), Vec<String>>;
 
 /// KiCad pin numbers of a variant, per (unit, pin): the pad names the pin connects to
 /// (the first is the visible pin, the others are stacked under it). A pin without pads
-/// keeps its number unless a pad has that name.
+/// is numbered by its name unless a pad has that name.
 pub fn pin_numbers(library: &Library, part: &Part, variant: &PartVariant) -> PinNumbers {
     let fp = variant.footprint.and_then(|f| library.footprints.get(f));
     let pad_names: HashMap<Id, &str> =
@@ -105,7 +105,7 @@ pub fn pin_numbers(library: &Library, part: &Part, variant: &PartVariant) -> Pin
             if out.contains_key(&key) {
                 continue;
             }
-            let base = if pin.key().is_empty() { "~".to_string() } else { pin.key().to_string() };
+            let base = if pin.name.is_empty() { "~".to_string() } else { pin.name.clone() };
             let mut number = base.clone();
             let mut n = 2;
             while !used.insert(number.clone()) {
@@ -266,8 +266,16 @@ pub fn symbol(d: &SymbolDef, report: &mut Report) -> X {
     let units: Vec<&Symbol> = part.units.iter().filter_map(|u| library.symbols.get(u.symbol)).collect();
     let pins = || units.iter().flat_map(|s| s.pins.iter());
     let names_shown = pins().any(|p| p.show_name);
-    let numbers_shown = pins().any(|p| p.show_number);
-    if pins().any(|p| !p.show_name && p.name != p.number) && names_shown {
+    let numbers_shown = pins().any(|p| p.show_pad);
+    // A hidden name equal to the pin's number says nothing more (a resistor's 1 and 2).
+    let hidden_name_says_more = part.units.iter().enumerate().any(|(u, unit)| {
+        library.symbols.get(unit.symbol).is_some_and(|s| {
+            s.pins
+                .iter()
+                .any(|p| !p.show_name && numbers.get(&(u as u32, p.id)).is_none_or(|n| n.first() != Some(&p.name)))
+        })
+    });
+    if hidden_name_says_more && names_shown {
         report.note("pin names hidden on single pins are shown in KiCad (it hides them per symbol)");
     }
     let mut s = l("symbol").str(&d.name);
@@ -324,7 +332,7 @@ pub fn symbol(d: &SymbolDef, report: &mut Report) -> X {
             );
         }
         for pin in sym.pins.iter() {
-            let nums = numbers.get(&(u as u32, pin.id)).cloned().unwrap_or_else(|| vec![pin.key().to_string()]);
+            let nums = numbers.get(&(u as u32, pin.id)).cloned().unwrap_or_else(|| vec![pin.name.clone()]);
             let quarter = (pin.direction.degrees() / 90.0).round() * 90.0;
             if (quarter - pin.direction.degrees()).abs() > 1e-6 {
                 report.skip("pins at angles other than multiples of 90° (turned to the nearest)");

@@ -37,6 +37,9 @@ pub struct KiSymbol {
     pub hidden_power_pins: Vec<String>,
     /// One symbol per unit.
     pub units: Vec<Symbol>,
+    /// KiCad's pin numbers (our pins have none): (unit, pin, number), in symbol order.
+    /// A pin has several when KiCad stacks pins of one name on one spot.
+    pub numbers: Vec<(u32, Id, String)>,
     pub unit_names: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -116,6 +119,7 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
     let unit_count = subs.iter().map(|s| s.0).max().unwrap_or(0).max(1);
 
     let mut units = Vec::new();
+    let mut numbers = Vec::new();
     let mut unit_names = Vec::new();
     let mut hidden_power_pins = Vec::new();
     for u in 1..=unit_count {
@@ -136,6 +140,8 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
             pins: Store::default(),
         };
         let mut seen: BTreeMap<(String, String), usize> = BTreeMap::new();
+        // Pins by (name, position): a repeat on the same spot is stacked onto the first.
+        let mut stacked: BTreeMap<(String, Coord, Coord), Id> = BTreeMap::new();
         for &(su, _, sub) in subs.iter().filter(|s| s.0 == 0 || s.0 == u) {
             for item in sub.lists() {
                 match item.head() {
@@ -144,19 +150,38 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
                         if su == 0 && u != 1 {
                             continue;
                         }
-                        if let Some(mut pin) = convert_pin(item, names_hidden, numbers_hidden) {
+                        if let Some((mut pin, number)) = convert_pin(item, names_hidden, numbers_hidden) {
+                            let unit = u - 1;
+                            let at = (pin.name.clone(), pin.pos.x, pin.pos.y);
+                            if let Some(&id) = stacked.get(&at) {
+                                numbers.push((unit, id, number));
+                                continue;
+                            }
                             if item.flag("hide") {
                                 if pin.kind == PinKind::PowerIn {
                                     hidden_power_pins.push(pin.name.clone());
                                 } else {
-                                    warnings.push(format!("hidden pin {} ({}) is shown", pin.number, pin.name));
+                                    warnings.push(format!("hidden pin {number} ({}) is shown", pin.name));
                                 }
                             }
-                            let k = (pin.number.clone(), pin.name.clone());
+                            let k = (number.clone(), pin.name.clone());
                             let n = seen.entry(k).or_default();
                             *n += 1;
                             pin.id =
-                                kid(&["kicad-pin", lib, &name, &u.to_string(), &pin.number, &pin.name, &n.to_string()]);
+                                kid(&["kicad-pin", lib, &name, &u.to_string(), &number, &pin.name, &n.to_string()]);
+                            stacked.insert(at, pin.id);
+                            // Names are unique within a symbol: a repeat elsewhere gets
+                            // the number appended (GND_10).
+                            if sym.pins.iter().any(|p| p.name == pin.name) {
+                                let base = format!("{}_{number}", pin.name);
+                                pin.name = base.clone();
+                                let mut i = 2;
+                                while sym.pins.iter().any(|p| p.name == pin.name) {
+                                    pin.name = format!("{base}_{i}");
+                                    i += 1;
+                                }
+                            }
+                            numbers.push((unit, pin.id, number));
                             sym.pins.insert(pin);
                         }
                     }
@@ -202,6 +227,7 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
         power,
         hidden_power_pins,
         units,
+        numbers,
         unit_names,
         warnings,
     }
@@ -216,7 +242,8 @@ fn unit_letter(i: usize) -> String {
     }
 }
 
-fn convert_pin(n: &Node, names_hidden: bool, numbers_hidden: bool) -> Option<Pin> {
+/// A pin (its id set by the caller) and its number.
+fn convert_pin(n: &Node, names_hidden: bool, numbers_hidden: bool) -> Option<(Pin, String)> {
     let at = n.child("at")?;
     let pos = point(at.num(0)?, at.num(1)?, false);
     let raw_name = n.child("name").and_then(|c| c.arg(0)).unwrap_or("");
@@ -234,17 +261,17 @@ fn convert_pin(n: &Node, names_hidden: bool, numbers_hidden: bool) -> Option<Pin
         "no_connect" => PinKind::NotConnected,
         _ => PinKind::Passive,
     };
-    Some(Pin {
+    let pin = Pin {
         id: Id::from_u128(0), // set by the caller
         name,
-        number,
         pos,
         direction: Angle::deg(at.num(2).unwrap_or(0.0)),
         length: nm(n.child("length").and_then(|l| l.num(0)).unwrap_or(2.54)),
         kind,
         show_name: has_name && !names_hidden,
-        show_number: !numbers_hidden,
-    })
+        show_pad: !numbers_hidden,
+    };
+    Some((pin, number))
 }
 
 fn width_of(n: &Node) -> Coord {
@@ -395,15 +422,19 @@ mod tests {
         // The De Morgan body of unit 2 is skipped.
         assert_eq!(s.units[1].pins.len(), 3);
         assert!(s.warnings.iter().any(|w| w.contains("De Morgan")));
-        let out = s.units[0].pins.iter().find(|p| p.number == "1").unwrap();
+        let numbered = |n: &str| {
+            let (u, id, _) = s.numbers.iter().find(|(_, _, x)| x == n).unwrap();
+            s.units[*u as usize].pins.get(*id).unwrap()
+        };
+        let out = numbered("1");
         assert_eq!(out.name, "1");
         assert!(!out.show_name);
         assert_eq!(out.pos, Point::new(7_620_000, 0));
         assert_eq!(out.direction.degrees(), 180.0);
         assert_eq!(out.kind, PinKind::Output);
-        let plus = s.units[0].pins.iter().find(|p| p.number == "3").unwrap();
+        let plus = numbered("3");
         assert_eq!(plus.name, "+");
-        assert!(plus.show_name && plus.show_number);
+        assert!(plus.show_name && plus.show_pad);
         assert_eq!(s.units[2].pins.iter().filter(|p| p.kind == PinKind::PowerIn).count(), 2);
         // Filled triangle body, reference and value texts.
         assert!(matches!(&s.units[0].graphics[0], Shape::Polygon { points, fill: true, .. } if points.len() == 3));
@@ -434,6 +465,26 @@ mod tests {
     }
 
     #[test]
+    fn repeated_pin_names() {
+        const SYM: &str = r##"(kicad_symbol_lib (version 20211014) (generator kicad_symbol_editor)
+  (symbol "REG" (in_bom yes) (on_board yes)
+    (property "Reference" "U" (id 0) (at 0 0 0) (effects (font (size 1.27 1.27))))
+    (symbol "REG_1_1"
+      (pin power_in line (at 0 -7.62 90) (length 2.54) (name "GND" (effects (font (size 1.27 1.27)))) (number "2" (effects (font (size 1.27 1.27)))))
+      (pin passive line (at 0 -7.62 90) (length 2.54) hide (name "GND" (effects (font (size 1.27 1.27)))) (number "5" (effects (font (size 1.27 1.27)))))
+      (pin power_in line (at 2.54 -7.62 90) (length 2.54) (name "GND" (effects (font (size 1.27 1.27)))) (number "4" (effects (font (size 1.27 1.27)))))))
+)"##;
+        let s = load(SYM, "REG");
+        let names: Vec<&str> = s.units[0].pins.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["GND", "GND_4"], "stacked pins merge, others get their number");
+        let first = s.units[0].pins.iter().next().unwrap().id;
+        let on_first: Vec<&str> =
+            s.numbers.iter().filter(|(_, id, _)| *id == first).map(|(_, _, n)| n.as_str()).collect();
+        assert_eq!(on_first, ["2", "5"]);
+        assert!(s.warnings.is_empty(), "the hidden stacked pin isn't shown: {:?}", s.warnings);
+    }
+
+    #[test]
     fn derived_and_power_symbols() {
         let d = load(KICAD6, "LM2904");
         let base = load(KICAD6, "LM358");
@@ -456,7 +507,10 @@ mod tests {
         assert_eq!(s.datasheet, "");
         assert_eq!(s.description, "Resistor");
         assert_eq!(s.keywords, "R res resistor");
-        assert!(u.pins.iter().all(|p| !p.show_name && !p.show_number && p.number == p.name));
+        assert!(u.pins.iter().all(|p| !p.show_name && !p.show_pad));
+        let names: Vec<(&str, &str)> =
+            s.numbers.iter().map(|(_, id, n)| (u.pins.get(*id).unwrap().name.as_str(), n.as_str())).collect();
+        assert_eq!(names, [("1", "1"), ("2", "2")], "unnamed pins are named by their number");
         assert!(matches!(u.graphics[0], Shape::Rect { width: 254_000, fill: false, .. }));
         assert!(matches!(u.graphics[1], Shape::Arc { width: DEFAULT_LINE, .. }));
         assert!(matches!(u.graphics[2], Shape::Circle { fill: true, .. }));

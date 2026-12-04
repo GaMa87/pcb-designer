@@ -156,7 +156,7 @@ impl LibraryDoc {
                 id: Id::new(),
                 name: fp_name.unwrap_or_else(|| "Default".into()),
                 footprint: Some(footprint),
-                connections: self.library().map_by_name(&units, footprint),
+                connections: self.library().map_by_name(&units, footprint).connections,
             }],
             units,
             properties: Default::default(),

@@ -59,10 +59,10 @@ pub fn merge(file: &Library) -> Library {
 
 /// How a variant's pads connect to the symbol's pins.
 pub(super) enum Map<'a> {
-    /// Each pad to the pin numbered as the pad's name (pads without such a pin stay
-    /// unconnected).
-    ByNumber,
-    /// (pad name, pin number) pairs; a pad name may repeat (a tab and its pin).
+    /// Each pad to the pin made with the pad's name as its key ([`sym::Sym::pin`]; pads
+    /// without such a pin stay unconnected).
+    ByKey,
+    /// (pad name, pin key) pairs; a pad name may repeat (a tab and its pin).
     Pairs(&'a [(&'a str, &'a str)]),
 }
 
@@ -134,8 +134,10 @@ impl Builder {
             let id = *self.symbols.get(name).unwrap_or_else(|| panic!("no symbol {name}"));
             self.lib.symbols.get(id).unwrap().clone()
         });
-        let pin_of = |number: &str| -> Option<Id> {
-            symbol.as_ref().and_then(|s| s.pins.iter().find(|p| p.key() == number)).map(|p| p.id)
+        let pin_of = |key: &str| -> Option<Id> {
+            let s = symbol.as_ref()?;
+            let id = sym::pin_id(&s.name, key);
+            s.pins.contains(id).then_some(id)
         };
         let variants = spec
             .variants
@@ -144,16 +146,15 @@ impl Builder {
                 let fid = *self.footprints.get(&v.footprint).unwrap_or_else(|| panic!("no footprint {}", v.footprint));
                 let fp = self.lib.footprints.get(fid).unwrap();
                 let connections = match &v.map {
-                    Map::ByNumber => fp
+                    Map::ByKey => fp
                         .pads
                         .iter()
                         .filter_map(|pad| pin_of(&pad.name).map(|pin| PadConnection { pad: pad.id, unit: 0, pin }))
                         .collect(),
                     Map::Pairs(pairs) => {
                         let mut out = Vec::new();
-                        for &(pad_name, number) in pairs.iter() {
-                            let pin =
-                                pin_of(number).unwrap_or_else(|| panic!("{} {}: no pin {number}", spec.name, v.name));
+                        for &(pad_name, key) in pairs.iter() {
+                            let pin = pin_of(key).unwrap_or_else(|| panic!("{} {}: no pin {key}", spec.name, v.name));
                             let pads: Vec<_> = fp.pads.iter().filter(|p| p.name == pad_name).collect();
                             assert!(!pads.is_empty(), "{} {}: no pad {pad_name}", spec.name, v.name);
                             out.extend(pads.iter().map(|p| PadConnection { pad: p.id, unit: 0, pin }));

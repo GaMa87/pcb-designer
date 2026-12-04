@@ -1711,15 +1711,17 @@ fn draw_symbol_graphics(
         p.line(l.pins, a, b, WIRE_WIDTH, pal().sch_pin);
         let d = b - a;
         let horizontal = d.x.abs() >= d.y.abs();
-        if pin.show_number
+        if pin.show_pad
             && let Some((v, fp)) = pads
         {
-            let pads: Vec<&str> = v
+            let mut pads: Vec<&str> = v
                 .connections
                 .iter()
                 .filter(|c| c.unit == unit && c.pin == pin.id)
                 .filter_map(|c| fp.pads.get(c.pad).map(|pad| pad.name.as_str()))
                 .collect();
+            pads.sort_by(|a, b| natural_cmp(a, b));
+            pads.dedup();
             if !pads.is_empty() {
                 let mid = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2);
                 let (pos, rotation) = if horizontal {

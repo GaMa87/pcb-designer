@@ -70,7 +70,7 @@ fn build_part_from_scratch_then_update_project() {
 
     // Map pins to pads by name.
     let mut part = lib.library().parts.get(part_id).unwrap().clone();
-    part.variants[0].connections = lib.library().map_by_name(&part.units, fp_id);
+    part.variants[0].connections = lib.library().map_by_name(&part.units, fp_id).connections;
     assert_eq!(part.variants[0].connections.len(), 3);
     lib.update_part(part).unwrap();
     assert_eq!(lib.library().validate(), Vec::<String>::new());
@@ -214,7 +214,9 @@ fn natural_order_mapping() {
     placer.settings.name = "1".into();
     placer.click(&mut lib.doc, &mut view, Point::mm(0.0, 0.0)).unwrap();
     let l = lib.library();
-    assert!(l.map_by_name(&part.units, fp).is_empty());
+    let by_name = l.map_by_name(&part.units, fp);
+    assert!(by_name.connections.is_empty());
+    assert_eq!(by_name.unmatched, ["10", "2", "1"]);
     let map = l.map_in_order(&part.units, fp);
     let pad_name = |id| l.footprints.get(fp).unwrap().pads.get(id).unwrap().name.clone();
     let pin_name = |id| l.symbols.get(sym).unwrap().pins.get(id).unwrap().name.clone();

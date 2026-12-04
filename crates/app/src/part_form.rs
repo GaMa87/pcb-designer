@@ -98,6 +98,23 @@ fn caption_row(ui: &mut egui::Ui, caption: &str, selector: impl FnOnce(&mut egui
     });
 }
 
+/// What "Map by name" left unconnected: pads whose name several pins have, or none.
+fn map_report(ambiguous: &[String], unmatched: &[String]) -> String {
+    let list = |names: &[String]| {
+        let mut names = names.to_vec();
+        names.sort_by(|a, b| natural_cmp(a, b));
+        names.join(", ")
+    };
+    let mut parts = Vec::new();
+    if !ambiguous.is_empty() {
+        parts.push(format!("several pins have the name of pad {}", list(ambiguous)));
+    }
+    if !unmatched.is_empty() {
+        parts.push(format!("no pin has the name of pad {}", list(unmatched)));
+    }
+    if parts.is_empty() { String::new() } else { format!("Not connected: {}.", parts.join("; ")) }
+}
+
 /// Pin choices of a part: (unit, pin id, label).
 fn pin_options(lib: &Library, part: &Part) -> Vec<(Option<(u32, Id)>, String)> {
     let multi = part.units.len() > 1;
@@ -107,12 +124,7 @@ fn pin_options(lib: &Library, part: &Part) -> Vec<(Option<(u32, Id)>, String)> {
         let mut pins: Vec<&Pin> = sym.pins.iter().collect();
         pins.sort_by(|a, b| natural_cmp(&a.name, &b.name));
         for pin in pins {
-            let pin_label = match pin.number.as_str() {
-                "" => pin.name.clone(),
-                n if n == pin.name => pin.name.clone(),
-                n => format!("{n} {}", pin.name),
-            };
-            let label = if multi { format!("{}: {pin_label}", unit.name) } else { pin_label };
+            let label = if multi { format!("{}: {}", unit.name, pin.name) } else { pin.name.clone() };
             out.push((Some((u as u32, pin.id)), label));
         }
     }
@@ -269,7 +281,8 @@ impl PartForm {
                                 variant.name = auto_name(f);
                             }
                             variant.footprint = f;
-                            variant.connections = f.map_or(Vec::new(), |f| lib_ref.map_by_name(&part.units, f));
+                            variant.connections =
+                                f.map_or(Vec::new(), |f| lib_ref.map_by_name(&part.units, f).connections);
                         }
                         if ui.add_enabled(variant.footprint.is_some(), egui::Button::new("Edit footprint")).clicked()
                             && let Some(f) = variant.footprint
@@ -294,7 +307,7 @@ impl PartForm {
                 id: Id::new(),
                 name: auto_name(fp),
                 footprint: fp,
-                connections: fp.map_or(Vec::new(), |f| lib_ref.map_by_name(&part.units, f)),
+                connections: fp.map_or(Vec::new(), |f| lib_ref.map_by_name(&part.units, f).connections),
             });
         }
 
@@ -379,15 +392,19 @@ fn mapping_ui(
     let mut pads: Vec<&Pad> = fp.pads.iter().collect();
     pads.sort_by(|a, b| natural_cmp(&a.name, &b.name));
     let connected = variant.connections.len();
+    // What the last "Map by name" left unconnected.
+    let report_key = egui::Id::unique(("map_by_name", variant.id));
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("{connected} of {} pads connected", pads.len())).color(theme::text_dim()));
         {
             if ui
                 .button("Map by name")
-                .on_hover_text("Pad \"1\" to pin number 1 (or a pin named \"1\"), pad \"GND\" to pin \"GND\"")
+                .on_hover_text("Each pad to the pin of its name: pad \"GND\" to pin \"GND\", pad \"1\" to pin \"1\"")
                 .clicked()
             {
-                variant.connections = lib.map_by_name(units, id);
+                let m = lib.map_by_name(units, id);
+                variant.connections = m.connections;
+                ui.data_mut(|d| d.insert_temp(report_key, map_report(&m.ambiguous, &m.unmatched)));
             }
             if ui.button("Map in order").on_hover_text("Pins in drawing order to pads 1, 2, 3, …").clicked() {
                 variant.connections = lib.map_in_order(units, id);
@@ -397,6 +414,9 @@ fn mapping_ui(
             }
         }
     });
+    if let Some(report) = ui.data(|d| d.get_temp::<String>(report_key)).filter(|r| !r.is_empty()) {
+        hint(ui, &report);
+    }
     if pads.is_empty() {
         hint(ui, "The footprint has no pads yet.");
         return;

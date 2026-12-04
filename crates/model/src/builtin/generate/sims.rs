@@ -117,7 +117,7 @@ Iq in gnd {{iq}}
 }
 
 /// The model of each generated part, by name.
-/// A model: the device, its pins by number or name (empty: the symbol's order), parameters.
+/// A model: the device, its pins by key ([`super::sym::Sym::pin`]) or name (empty: the symbol's order), parameters.
 type ModelSpec = (SimDevice, &'static [&'static str], &'static [(&'static str, &'static str)]);
 
 fn model_of(name: &str) -> Option<ModelSpec> {
@@ -163,7 +163,7 @@ pub(super) fn add(b: &mut Builder) {
             .iter()
             .map(|key| {
                 let pin = symbol
-                    .and_then(|s| s.pins.iter().find(|p| p.key() == *key || p.name == *key))
+                    .and_then(|s| s.pins.iter().find(|p| p.id == super::sym::pin_id(&s.name, key) || p.name == *key))
                     .unwrap_or_else(|| panic!("{}: no pin {key}", part.name));
                 SimPin { unit: 0, pin: pin.id }
             })

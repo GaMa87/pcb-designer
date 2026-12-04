@@ -66,3 +66,22 @@ fn projects_saved_by_releases_load_without_losing_anything() {
         }
     }
 }
+
+/// The migrations keep embedded parts up to date with their library: an unedited part's
+/// content still hashes to the hash stored when it was imported.
+#[test]
+fn migrated_parts_keep_their_content_hash() {
+    for dir in saved_projects() {
+        let project = io::load_project(&dir).unwrap_or_else(|e| panic!("{e}"));
+        for part in project.library.parts.iter() {
+            let Some(source) = &part.source else { continue };
+            assert_eq!(
+                project.library.content_hash(part.id).as_ref(),
+                Some(&source.content_hash),
+                "{}: part {}",
+                dir.display(),
+                part.name
+            );
+        }
+    }
+}

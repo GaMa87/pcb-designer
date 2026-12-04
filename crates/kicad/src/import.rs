@@ -146,10 +146,8 @@ pub fn make_part(sym: &KiSymbol, footprints: &[KiFootprint]) -> Part {
 /// split into pieces); they all connect to that pin.
 pub(crate) fn connect(sym: &KiSymbol, fp: &Footprint) -> Vec<PadConnection> {
     let mut by_number: BTreeMap<&str, (u32, Id)> = BTreeMap::new();
-    for (u, unit) in sym.units.iter().enumerate() {
-        for pin in unit.pins.iter() {
-            by_number.entry(pin.key()).or_insert((u as u32, pin.id));
-        }
+    for (unit, pin, number) in &sym.numbers {
+        by_number.entry(number.as_str()).or_insert((*unit, *pin));
     }
     let mut out = Vec::new();
     for pad in fp.pads.iter() {
@@ -162,7 +160,7 @@ pub(crate) fn connect(sym: &KiSymbol, fp: &Footprint) -> Vec<PadConnection> {
 
 /// Distinct pin numbers of a symbol (all units), sorted.
 pub fn pin_numbers(sym: &KiSymbol) -> Vec<&str> {
-    let mut keys: Vec<&str> = sym.units.iter().flat_map(|u| u.pins.iter().map(|p| p.key())).collect();
+    let mut keys: Vec<&str> = sym.numbers.iter().map(|(_, _, n)| n.as_str()).collect();
     keys.sort_unstable();
     keys.dedup();
     keys

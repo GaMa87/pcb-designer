@@ -34,7 +34,7 @@ fn simulation_fields_of_a_project() {
     let report = imported.report.lines().join("\n");
     let c = |r: &str| p.schematic.component_by_refdes(r).unwrap_or_else(|| panic!("{r} missing"));
     let model = |r: &str| p.library.parts.get(c(r).part).unwrap().sim.clone();
-    let pin_numbers = |r: &str| -> Vec<String> {
+    let pin_names = |r: &str| -> Vec<String> {
         let part = p.library.parts.get(c(r).part).unwrap();
         part.sim
             .as_ref()
@@ -43,7 +43,7 @@ fn simulation_fields_of_a_project() {
             .iter()
             .map(|sp| {
                 let sym = p.library.symbols.get(part.units[sp.unit as usize].symbol).unwrap();
-                sym.pins.get(sp.pin).unwrap().number.clone()
+                sym.pins.get(sp.pin).unwrap().name.clone()
             })
             .collect()
     };
@@ -53,7 +53,7 @@ fn simulation_fields_of_a_project() {
     assert_eq!(c("R1").value, "1k");
     // Sim.Device R with Sim.Pins swapped.
     assert_eq!(model("R2").unwrap().device, SimDevice::Resistor);
-    assert_eq!(pin_numbers("R2"), ["2", "1"]);
+    assert_eq!(pin_names("R2"), ["2", "1"]);
     // A sine source from Sim.Type / Sim.Params; its value shows the waveform.
     let v1 = c("V1");
     assert_eq!(model("V1").unwrap().device, SimDevice::VoltageSource);
@@ -71,7 +71,7 @@ fn simulation_fields_of_a_project() {
     let SimDevice::Primitive { kind, model: card } = &d.device else { panic!("{d:?}") };
     assert_eq!(*kind, PrimitiveKind::Diode);
     assert!(card.contains("1N4148"), "{card}");
-    assert_eq!(pin_numbers("D1"), ["2", "1"]);
+    assert_eq!(pin_names("D1"), ["A", "K"]);
     // Two diodes of one symbol with different models: two parts.
     assert_ne!(c("D1").part, c("D2").part);
     assert_ne!(p.library.parts.get(c("D1").part).unwrap().name, p.library.parts.get(c("D2").part).unwrap().name);
@@ -90,20 +90,20 @@ fn simulation_fields_of_a_project() {
     let SimDevice::Subckt { text } = &u3.device else { panic!("{u3:?}") };
     assert!(text.contains("A1 [p1 p2] p3 NAND1"), "{text}");
     assert!(text.contains("rise_delay=2e-9") && text.contains("fall_delay=1n"), "{text}");
-    assert_eq!(pin_numbers("U3"), ["1", "2", "3"]);
+    assert_eq!(pin_names("U3"), ["A", "B", "Y"]);
     // A potentiometer: the built-in model, so the schematic's slider sets its position.
     let rv1 = model("RV1").unwrap();
     assert_eq!(rv1.control(), Some(SimControl::Position));
     assert_eq!(rv1.params["r"], "${VALUE}");
     assert_eq!(c("RV1").value, "10k");
     assert_eq!(c("RV1").sim.params["pos"], "0.3");
-    assert_eq!(pin_numbers("RV1"), ["1", "2", "3"]);
+    assert_eq!(pin_names("RV1"), ["A", "B", "Y"]);
     // Controlled switches: ngspice's S and W (through a 0 V source) in a subcircuit.
     let s1 = model("S1").unwrap();
     let SimDevice::Subckt { text } = &s1.device else { panic!("{s1:?}") };
     assert!(text.contains("S1 nop non cp cn KSW"), "{text}");
     assert!(text.contains("SW(vt=2.5 vh=0.1 ron=1 roff=1e6)"), "{text}");
-    assert_eq!(pin_numbers("S1"), ["1", "2", "3", "4"]);
+    assert_eq!(pin_names("S1"), ["1", "2", "3", "4"]);
     let s2 = model("S2").unwrap();
     let SimDevice::Subckt { text } = &s2.device else { panic!("{s2:?}") };
     assert!(text.contains("Vc cp cn 0\nW1 nop non Vc KCSW"), "{text}");

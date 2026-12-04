@@ -87,18 +87,14 @@ impl Choice {
     }
 }
 
-/// A pin of a part as the pin combos show it: "3 IN+" (with the unit: "A: 3 IN+").
+/// A pin of a part as the pin combos show it: "IN+" (with the unit: "A: IN+").
 fn pin_label(lib: &Library, part: &Part, p: SimPin) -> String {
     let Some(pin) =
         part.units.get(p.unit as usize).and_then(|u| lib.symbols.get(u.symbol)).and_then(|s| s.pins.get(p.pin))
     else {
         return "?".into();
     };
-    let l = match pin.number.as_str() {
-        "" => pin.name.clone(),
-        n if n == pin.name => pin.name.clone(),
-        n => format!("{n} {}", pin.name),
-    };
+    let l = pin.name.clone();
     if part.units.len() > 1 { format!("{}: {l}", part.units[p.unit as usize].name) } else { l }
 }
 
@@ -219,7 +215,7 @@ fn pins_ui(ui: &mut egui::Ui, lib: &Library, part: &Part, m: &mut SimModel) {
     for (u, unit) in part.units.iter().enumerate() {
         let Some(sym) = lib.symbols.get(unit.symbol) else { continue };
         let mut pins: Vec<&Pin> = sym.pins.iter().collect();
-        pins.sort_by(|a, b| natural_cmp(a.key(), b.key()));
+        pins.sort_by(|a, b| natural_cmp(&a.name, &b.name));
         for pin in pins {
             let sp = SimPin { unit: u as u32, pin: pin.id };
             options.push((Some(sp), pin_label(lib, part, sp)));

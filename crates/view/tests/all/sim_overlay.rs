@@ -34,7 +34,7 @@ fn wires_probe_their_net_and_pin_bodies_their_current() {
     let middle = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2);
     let target = probe_target(p, conn, view, middle, tol, false).unwrap();
     assert_eq!(target, ProbeTarget::Pin { symbol: r1.id, pin: pin.id });
-    assert_eq!(target.describe(p), format!("Current into R1 pin {}", pin.key()));
+    assert_eq!(target.describe(p), format!("Current into R1 pin {}", pin.name));
     assert!(!matches!(probe_target(p, conn, view, a, tol, false), Some(ProbeTarget::Pin { .. })));
     assert_eq!(pin_positions(p, r1.id).iter().find(|q| q.0 == pin.id).unwrap().2, a);
 

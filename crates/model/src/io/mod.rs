@@ -51,7 +51,11 @@ impl FileKind {
 
     /// Version written by this build.
     pub fn current_version(self) -> u32 {
-        1
+        match self {
+            // 2: pins without numbers (`migrations::pins_without_numbers`).
+            FileKind::Library => 2,
+            _ => 1,
+        }
     }
 }
 
@@ -70,7 +74,10 @@ pub struct Migration {
 }
 
 /// All known migrations, oldest first.
-pub const MIGRATIONS: &[Migration] = &[];
+pub const MIGRATIONS: &[Migration] =
+    &[Migration { kind: FileKind::Library, from: 1, apply: migrations::pins_without_numbers }];
+
+mod migrations;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
@@ -578,7 +585,8 @@ mod tests {
             obj.insert("name".into(), title);
             Ok(())
         }
-        let migrations = [Migration { kind: FileKind::Library, from: 0, apply: rename_title }];
+        let mut migrations = vec![Migration { kind: FileKind::Library, from: 0, apply: rename_title }];
+        migrations.extend(MIGRATIONS.iter().map(|m| Migration { kind: m.kind, from: m.from, apply: m.apply }));
         let old = r#"{"format": "pcb-designer/library", "version": 0, "title": "Old lib"}"#;
         let lib: Library = from_file_str(old, FileKind::Library, &migrations, Path::new("old")).unwrap();
         assert_eq!(lib.name, "Old lib");

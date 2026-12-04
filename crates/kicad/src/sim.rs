@@ -455,12 +455,9 @@ fn to_spice(text: &str) -> String {
 /// A symbol's pins: (unit, pin, number), each number once.
 fn symbol_pins(sym: &KiSymbol) -> Vec<(u32, Id, String)> {
     let mut out: Vec<(u32, Id, String)> = Vec::new();
-    for (u, s) in sym.units.iter().enumerate() {
-        for p in s.pins.iter() {
-            let n = p.key().to_string();
-            if !out.iter().any(|(_, _, x)| *x == n) {
-                out.push((u as u32, p.id, n));
-            }
+    for (u, p, n) in &sym.numbers {
+        if !out.iter().any(|(_, _, x)| x == n) {
+            out.push((*u, *p, n.clone()));
         }
     }
     out

@@ -86,7 +86,7 @@ fn resistors(b: &mut Builder) {
     f.keep([-2.64, -1.37, 0.1, 1.37]);
     b.footprint(f.finish());
     v.push(("Axial DIN0207, standing 2.54 mm".into(), standing.into()));
-    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect();
+    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect();
     b.part(PartSpec {
         name: "Resistor".into(),
         category: "Passives",
@@ -110,7 +110,7 @@ fn capacitors(b: &mut Builder) {
         b.footprint(f.finish());
         v.push((format!("Disc, {pitch} mm"), name));
     }
-    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect();
+    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect();
     b.part(PartSpec {
         name: "Capacitor".into(),
         category: "Passives",
@@ -173,7 +173,7 @@ fn polarized(b: &mut Builder) {
         b.footprint(f.finish());
         v.push((format!("Radial Ø{d}, {pitch} mm"), name));
     }
-    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect();
+    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect();
     b.part(PartSpec {
         name: "Capacitor_Polarized".into(),
         category: "Passives",
@@ -204,7 +204,7 @@ fn inductors(b: &mut Builder) {
         b.footprint(two_pad(&name, &description, c, pw, ph, s, s, false).finish());
         v.push((format!("Power, {s} × {s} mm"), name));
     }
-    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect();
+    let variants = v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect();
     b.part(PartSpec {
         name: "Inductor".into(),
         category: "Passives",
@@ -226,7 +226,7 @@ fn beads_and_fuses(b: &mut Builder) {
         prefix: "FB",
         value: "600R@100MHz".into(),
         symbol: Some("FerriteBead"),
-        variants: v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect(),
+        variants: v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect(),
     });
     b.symbol(sym::fuse());
     let v = chip_variants(b, "Chip_", &["1206", "0603", "1812"]);
@@ -237,6 +237,6 @@ fn beads_and_fuses(b: &mut Builder) {
         prefix: "F",
         value: "500mA".into(),
         symbol: Some("Fuse"),
-        variants: v.into_iter().map(|(n, f)| variant(n, f, Map::ByNumber)).collect(),
+        variants: v.into_iter().map(|(n, f)| variant(n, f, Map::ByKey)).collect(),
     });
 }

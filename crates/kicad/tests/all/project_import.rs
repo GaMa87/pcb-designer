@@ -81,7 +81,7 @@ fn hierarchical_routed_project() {
     assert_eq!(p.board.vias.len(), 2);
 
     // The zone takes our name of its net, keeps its hole and settings, and fills.
-    let r3_net = conn.nets.iter().find(|n| n.pins.iter().any(|x| x.refdes == "R3" && x.pin_number == "1")).unwrap();
+    let r3_net = conn.nets.iter().find(|n| n.pins.iter().any(|x| x.refdes == "R3" && x.key() == "1")).unwrap();
     let zone = p.board.zones.iter().next().unwrap();
     assert_eq!(zone.net, r3_net.name);
     assert_eq!((zone.layer, zone.holes.len(), zone.connection), (LayerId::BOTTOM_COPPER, 1, ZoneConnection::Solid));
@@ -189,7 +189,7 @@ fn our_nets(p: &Project) -> Vec<BTreeSet<String>> {
     let conn = editor_core::connectivity::Connectivity::build(p);
     conn.nets
         .iter()
-        .map(|n| n.pins.iter().map(|np| format!("{}.{}", np.refdes, np.pin_number)).collect::<BTreeSet<_>>())
+        .map(|n| n.pins.iter().map(|np| np.label()).collect::<BTreeSet<_>>())
         .filter(|s| s.len() >= 2)
         .collect()
 }

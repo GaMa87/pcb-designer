@@ -61,12 +61,12 @@ impl ProbeTarget {
     }
 }
 
-/// The reference of a pin's part and the pin's number (else name).
+/// The reference of a pin's part and the pin's name.
 pub fn pin_name(project: &Project, symbol: Id, pin: Id) -> Option<(String, String)> {
     let inst = project.schematic.symbols.get(symbol)?;
     let c = project.schematic.components.get(inst.component)?;
     let p = symbol_of_instance(project, inst)?.pins.get(pin)?;
-    Some((c.refdes.clone(), p.key().to_string()))
+    Some((c.refdes.clone(), p.name.clone()))
 }
 
 /// The outer and inner end of a placed pin.

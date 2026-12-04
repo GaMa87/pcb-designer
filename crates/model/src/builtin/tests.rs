@@ -5,7 +5,7 @@ use crate::geom::Shape;
 use crate::library::*;
 use crate::units::{Coord, mm};
 
-/// The pad name each pin of `part`'s variant `variant` connects to, by pin number/name.
+/// The pad name each pin of `part`'s variant `variant` connects to, by pin name.
 fn pinout(lib: &Library, part: Id, variant: &str) -> Vec<(String, String)> {
     let part = lib.parts.get(part).unwrap();
     let v = part.variants.iter().find(|v| v.name == variant).unwrap_or_else(|| panic!("no variant {variant}"));
@@ -16,7 +16,7 @@ fn pinout(lib: &Library, part: Id, variant: &str) -> Vec<(String, String)> {
         .map(|c| {
             let sym = lib.symbols.get(part.units[c.unit as usize].symbol).unwrap();
             let pin = sym.pins.get(c.pin).unwrap();
-            (pin.key().to_string(), fp.pads.get(c.pad).unwrap().name.clone())
+            (pin.name.clone(), fp.pads.get(c.pad).unwrap().name.clone())
         })
         .collect();
     out.sort();
@@ -126,7 +126,7 @@ fn symbol_pins_are_on_the_grid() {
     let lib = generate::library();
     for s in lib.symbols.iter() {
         for p in s.pins.iter() {
-            assert!(p.pos.x % mm(2.54) == 0 && p.pos.y % mm(2.54) == 0, "{} pin {}: {:?}", s.name, p.key(), p.pos);
+            assert!(p.pos.x % mm(2.54) == 0 && p.pos.y % mm(2.54) == 0, "{} pin {}: {:?}", s.name, p.name, p.pos);
         }
     }
 }
@@ -175,12 +175,10 @@ fn every_part_simulates() {
 fn polarities() {
     let lib = builtin_library();
     for v in ["0603", "0402", "1206", "THT Ø5 mm"] {
-        assert_eq!(pinout(&lib, PART_LED, v), pairs(&[("1", "1"), ("2", "2")]), "LED {v}: pad 1 is the cathode");
+        assert_eq!(pinout(&lib, PART_LED, v), pairs(&[("K", "1"), ("A", "2")]), "LED {v}: pad 1 is the cathode");
     }
-    let led = lib.symbols.iter().find(|s| s.name == "LED").unwrap();
-    assert_eq!(led.pins.iter().find(|p| p.number == "1").unwrap().name, "K");
     let cp = gid("part/Capacitor_Polarized");
-    assert_eq!(pinout(&lib, cp, "Tantalum A (3216)"), pairs(&[("1", "1"), ("2", "2")]));
+    assert_eq!(pinout(&lib, cp, "Tantalum A (3216)"), pairs(&[("+", "1"), ("-", "2")]));
 }
 
 #[test]
@@ -258,4 +256,25 @@ fn categories() {
     }
     assert_eq!(lib.parts.get(PART_RESISTOR).unwrap().category, "Passives");
     assert_eq!(lib.parts.get(PART_74HC00).unwrap().category, "Logic");
+}
+
+#[test]
+fn gate_units_share_a_symbol() {
+    let lib = builtin_library();
+    for name in ["74HC00", "74HC08", "74HC74"] {
+        let part = lib.parts.iter().find(|p| p.name == name).unwrap();
+        assert_eq!(part.units[0].symbol, part.units[1].symbol, "{name}");
+    }
+    let hc00 = lib.parts.iter().find(|p| p.name == "74HC00").unwrap();
+    let v = hc00.variants.iter().find(|v| v.name.starts_with("DIP")).unwrap();
+    let fp = lib.footprints.get(v.footprint.unwrap()).unwrap();
+    let sym = lib.symbols.get(hc00.units[1].symbol).unwrap();
+    let mut b: Vec<(String, String)> = v
+        .connections
+        .iter()
+        .filter(|c| c.unit == 1)
+        .map(|c| (sym.pins.get(c.pin).unwrap().name.clone(), fp.pads.get(c.pad).unwrap().name.clone()))
+        .collect();
+    b.sort();
+    assert_eq!(b, pairs(&[("A", "4"), ("B", "5"), ("Y", "6")]), "unit B's pins are on its own pads");
 }

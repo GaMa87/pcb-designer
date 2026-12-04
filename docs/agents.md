@@ -97,7 +97,7 @@ Library tools let an agent make parts nobody has, e.g. from a datasheet:
 | `list_libraries` | The project's libraries, the Project Library first (kind `project`) |
 | `create_library`, `open_library`, `remove_library` | Add libraries to the project (they open in a tab) or remove them |
 | `get_library_items` | Symbols, footprints and parts of a library |
-| `edit_library` | Adds or changes symbols, footprints and parts (ids optional, references by name, pads mapped to pins by number) |
+| `edit_library` | Adds or changes symbols, footprints and parts (ids optional, references by name, pads mapped to the pins of their name) |
 | `render_library_item` | A PNG of a symbol or footprint |
 | `save_library` | Saves a library file |
 

@@ -149,7 +149,7 @@ fn all_symbols_convert_into_valid_parts() {
         for (u, unit) in p.units.iter().enumerate() {
             for pin in lib.symbols.get(unit.symbol).unwrap().pins.iter() {
                 if !v.connections.iter().any(|c| c.unit == u as u32 && c.pin == pin.id) {
-                    missing.push(pin.key().to_string());
+                    missing.push(pin.name.clone());
                 }
             }
         }

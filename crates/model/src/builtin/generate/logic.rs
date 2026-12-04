@@ -39,6 +39,19 @@ impl Gate {
         }
     }
 
+    /// The name of its symbol, shared by the gates of all parts.
+    fn symbol(self) -> &'static str {
+        match self {
+            Gate::Nand => "NAND gate",
+            Gate::Nor => "NOR gate",
+            Gate::And => "AND gate",
+            Gate::Or => "OR gate",
+            Gate::Xor => "XOR gate",
+            Gate::Inverter => "Inverter",
+            Gate::SchmittInverter => "Schmitt inverter",
+        }
+    }
+
     fn inverted(self) -> bool {
         matches!(self, Gate::Nand | Gate::Nor | Gate::Inverter | Gate::SchmittInverter)
     }
@@ -56,8 +69,8 @@ impl Gate {
     }
 }
 
-/// A gate part: name, gate, what it is, each gate's pins (inputs then output, by
-/// number), VCC and GND pins, package pin count.
+/// A gate part: name, gate, what it is, each gate's pads (inputs then output), VCC and
+/// GND pads.
 struct Gates {
     name: &'static str,
     gate: Gate,
@@ -97,27 +110,26 @@ const UNITS: [&str; 7] = ["A", "B", "C", "D", "E", "F", "G"];
 
 pub(super) fn add(b: &mut Builder) {
     for g in GATES {
-        let mut units: Vec<Symbol> = g
-            .pins
-            .iter()
-            .enumerate()
-            .map(|(i, pins)| gate_symbol(&format!("{} {}", g.name, UNITS[i]), g.gate, pins))
-            .collect();
-        units.push(power_symbol(&format!("{} {}", g.name, UNITS[g.pins.len()]), g.vcc, g.gnd));
+        let gate = gate_symbol(g.gate);
+        let mut units: Vec<(Symbol, Vec<&str>)> = g.pins.iter().map(|pins| (gate.clone(), pins.to_vec())).collect();
+        units.push((power_symbol(), vec![g.vcc, g.gnd]));
         let model = gates_model(&format!("HC{}", &g.name[4..]), g.gate, g.pins.len());
         let last = UNITS[g.pins.len() - 1];
         let description = format!("{}: gates A to {last}, power {}", g.what, UNITS[g.pins.len()]);
         part(b, g.name, description, units, 14, model);
     }
-    let mut units = vec![flip_flop_symbol("74HC74 A", ["1", "2", "3", "4", "5", "6"])];
-    units.push(flip_flop_symbol("74HC74 B", ["13", "12", "11", "10", "9", "8"]));
-    units.push(power_symbol("74HC74 C", "14", "7"));
+    let units = vec![
+        (flip_flop_symbol(), vec!["1", "2", "3", "4", "5", "6"]),
+        (flip_flop_symbol(), vec!["13", "12", "11", "10", "9", "8"]),
+        (power_symbol(), vec!["14", "7"]),
+    ];
     let description = "Dual D flip-flop with preset and clear (active low): flip-flops A and B, power C".into();
     part(b, "74HC74", description, units, 14, flip_flops_model());
     let description = "8-bit shift register with output latches and 3-state outputs (clear and output \
                        enable active low)"
         .into();
-    part(b, "74HC595", description, vec![shift_register_symbol()], 16, shift_register_model());
+    let pads = SHIFT_REGISTER.iter().map(|p| p.0).collect();
+    part(b, "74HC595", description, vec![(shift_register_symbol(), pads)], 16, shift_register_model());
 }
 
 /// The 74HC00's model: four NANDs, ports in its symbols' order (1A 1B 1Y … 4Y VCC GND).
@@ -125,13 +137,15 @@ pub fn hc00_model() -> SimModel {
     SimModel::new(SimDevice::Subckt { text: gates_model("HC00", Gate::Nand, 4) })
 }
 
-/// Adds a part of `units` (pins in model port order) in DIP and SOIC packages of `n`
-/// pins, its pads joined to the pins of their number.
-fn part(b: &mut Builder, name: &str, description: String, units: Vec<Symbol>, n: usize, model: String) {
+/// Adds a part of `units` (pins in model port order; with the pad of each of the
+/// symbol's pins, in its order) in DIP and SOIC packages of `n` pins. Units may share a
+/// symbol.
+fn part(b: &mut Builder, name: &str, description: String, units: Vec<(Symbol, Vec<&str>)>, n: usize, model: String) {
     let mut ids = Vec::new();
-    for (i, mut s) in units.into_iter().enumerate() {
+    for (i, (mut s, pads)) in units.into_iter().enumerate() {
+        assert_eq!(s.pins.len(), pads.len(), "{name}: a pad for each pin");
         s.category = "Logic".into();
-        ids.push((UNITS[i], s.id));
+        ids.push((UNITS[i], s.id, s.pins.iter().map(|p| p.id).zip(pads).collect::<Vec<_>>()));
         b.symbol(s);
     }
     let soic = if n == 16 { "SOIC-16_3.9x9.9mm_P1.27mm" } else { "SOIC-14_3.9x8.7mm_P1.27mm" };
@@ -144,9 +158,9 @@ fn part(b: &mut Builder, name: &str, description: String, units: Vec<Symbol>, n:
                 .pads
                 .iter()
                 .filter_map(|pad| {
-                    ids.iter().enumerate().find_map(|(u, (_, sid))| {
-                        let pin = b.lib.symbols.get(*sid)?.pins.iter().find(|p| p.number == pad.name)?;
-                        Some(PadConnection { pad: pad.id, unit: u as u32, pin: pin.id })
+                    ids.iter().enumerate().find_map(|(u, (_, _, pins))| {
+                        let (pin, _) = pins.iter().find(|(_, p)| *p == pad.name)?;
+                        Some(PadConnection { pad: pad.id, unit: u as u32, pin: *pin })
                     })
                 })
                 .collect();
@@ -165,7 +179,7 @@ fn part(b: &mut Builder, name: &str, description: String, units: Vec<Symbol>, n:
         description,
         prefix: "U".into(),
         default_value: name.into(),
-        units: ids.iter().map(|(u, id)| PartUnit { name: (*u).into(), symbol: *id }).collect(),
+        units: ids.iter().map(|(u, id, _)| PartUnit { name: (*u).into(), symbol: *id }).collect(),
         variants,
         properties: Default::default(),
         sim: Some(SimModel::new(SimDevice::Subckt { text: model })),
@@ -199,12 +213,12 @@ fn back_x(cx: f64, y: f64) -> f64 {
 fn pin_kind(p: &mut Pin, kind: PinKind) {
     p.kind = kind;
     p.show_name = true;
-    p.show_number = true;
+    p.show_pad = true;
 }
 
 /// A gate in the distinctive shape: inputs left (A at the top), output Y right.
-fn gate_symbol(name: &str, gate: Gate, pins: &[&str]) -> Symbol {
-    let mut s = Sym::new(name);
+fn gate_symbol(gate: Gate) -> Symbol {
+    let mut s = Sym::new(gate.symbol());
     let back = match gate {
         Gate::Or | Gate::Nor | Gate::Xor => Some(if gate == Gate::Xor { BACK_X - 0.76 } else { BACK_X }),
         _ => None,
@@ -212,7 +226,8 @@ fn gate_symbol(name: &str, gate: Gate, pins: &[&str]) -> Symbol {
     let ys: &[f64] = if gate.inputs() == 1 { &[0.0] } else { &[G, -G] };
     for (i, &y) in ys.iter().enumerate() {
         let end = back.map_or(-BODY, |cx| back_x(cx, y));
-        let pin = s.pin(pins[i], ["A", "B"][i], -3.0 * G, y, 0.0, end + 3.0 * G);
+        let name = ["A", "B"][i];
+        let pin = s.pin(name, name, -3.0 * G, y, 0.0, end + 3.0 * G);
         pin_kind(pin, PinKind::Input);
         // The shape says what the pins are (names would cross the XOR's curves).
         pin.show_name = false;
@@ -251,7 +266,7 @@ fn gate_symbol(name: &str, gate: Gate, pins: &[&str]) -> Symbol {
     } else {
         BODY
     };
-    let pin = s.pin(pins[gate.inputs()], "Y", 3.0 * G, 0.0, 180.0, 3.0 * G - out_end);
+    let pin = s.pin("Y", "Y", 3.0 * G, 0.0, 180.0, 3.0 * G - out_end);
     pin_kind(pin, PinKind::Output);
     pin.show_name = false;
     s.ref_value(BODY + 0.5, -BODY - 0.5);
@@ -259,32 +274,53 @@ fn gate_symbol(name: &str, gate: Gate, pins: &[&str]) -> Symbol {
 }
 
 /// The power unit: VCC at the top, GND at the bottom.
-fn power_symbol(name: &str, vcc: &str, gnd: &str) -> Symbol {
-    let mut s = Sym::new(name);
+fn power_symbol() -> Symbol {
+    let mut s = Sym::new("Logic power");
     s.rect(-G, -BODY, G, BODY, true);
-    pin_kind(s.pin(vcc, "VCC", 0.0, 2.0 * G, 270.0, G / 2.0), PinKind::PowerIn);
-    pin_kind(s.pin(gnd, "GND", 0.0, -2.0 * G, 90.0, G / 2.0), PinKind::PowerIn);
+    pin_kind(s.pin("VCC", "VCC", 0.0, 2.0 * G, 270.0, G / 2.0), PinKind::PowerIn);
+    pin_kind(s.pin("GND", "GND", 0.0, -2.0 * G, 90.0, G / 2.0), PinKind::PowerIn);
     s.ref_value_right(BODY, 0.0);
     s.finish()
 }
 
 /// A D flip-flop: D and CLK left, ~PRE top, ~CLR bottom, Q and ~Q right (`~`: active
-/// low). `pins`: CLR, D, CLK, PRE, Q, ~Q (the model's port order).
-fn flip_flop_symbol(name: &str, pins: [&str; 6]) -> Symbol {
-    let mut s = Sym::new(name);
+/// low). Pins: ~CLR, D, CLK, ~PRE, Q, ~Q (the model's port order).
+fn flip_flop_symbol() -> Symbol {
+    let mut s = Sym::new("D flip-flop");
     // Taller than wide: ~PRE and ~CLR read down and up into the middle.
     let (w, h) = (2.0 * G, 3.0 * G);
     s.rect(-w, -h, w, h, true);
-    pin_kind(s.pin(pins[0], "~CLR", 0.0, -h - G, 90.0, G), PinKind::Input);
-    pin_kind(s.pin(pins[1], "D", -3.0 * G, G, 0.0, G), PinKind::Input);
-    pin_kind(s.pin(pins[2], "CLK", -3.0 * G, -G, 0.0, G), PinKind::Input);
-    pin_kind(s.pin(pins[3], "~PRE", 0.0, h + G, 270.0, G), PinKind::Input);
-    pin_kind(s.pin(pins[4], "Q", 3.0 * G, G, 180.0, G), PinKind::Output);
-    pin_kind(s.pin(pins[5], "~Q", 3.0 * G, -G, 180.0, G), PinKind::Output);
+    pin_kind(s.pin("~CLR", "~CLR", 0.0, -h - G, 90.0, G), PinKind::Input);
+    pin_kind(s.pin("D", "D", -3.0 * G, G, 0.0, G), PinKind::Input);
+    pin_kind(s.pin("CLK", "CLK", -3.0 * G, -G, 0.0, G), PinKind::Input);
+    pin_kind(s.pin("~PRE", "~PRE", 0.0, h + G, 270.0, G), PinKind::Input);
+    pin_kind(s.pin("Q", "Q", 3.0 * G, G, 180.0, G), PinKind::Output);
+    pin_kind(s.pin("~Q", "~Q", 3.0 * G, -G, 180.0, G), PinKind::Output);
     s.text("${REF}", -w, h + 0.5, HAlign::Right, VAlign::Bottom);
     s.text("${VALUE}", -w, -h - 0.5, HAlign::Right, VAlign::Top);
     s.finish()
 }
+
+/// The 74HC595's pins in symbol order: pad (also the pin's id key), name, and the
+/// inputs' height in grid units.
+const SHIFT_REGISTER: [(&str, &str, f64); 16] = [
+    ("14", "SER", 4.0),
+    ("11", "SRCLK", 2.0),
+    ("10", "~SRCLR", 1.0),
+    ("12", "RCLK", -1.0),
+    ("13", "~OE", -3.0),
+    ("15", "QA", 0.0),
+    ("1", "QB", 0.0),
+    ("2", "QC", 0.0),
+    ("3", "QD", 0.0),
+    ("4", "QE", 0.0),
+    ("5", "QF", 0.0),
+    ("6", "QG", 0.0),
+    ("7", "QH", 0.0),
+    ("9", "QH'", 0.0),
+    ("16", "VCC", 0.0),
+    ("8", "GND", 0.0),
+];
 
 /// The 74HC595: inputs left, QA…QH and QH' right, VCC top, GND bottom (`~`: active
 /// low).
@@ -292,20 +328,17 @@ fn shift_register_symbol() -> Symbol {
     let mut s = Sym::new("74HC595");
     let (w, h) = (3.0 * G, 5.0 * G);
     s.rect(-w, -h, w, h, true);
-    for (num, name, y) in
-        [("14", "SER", 4.0), ("11", "SRCLK", 2.0), ("10", "~SRCLR", 1.0), ("12", "RCLK", -1.0), ("13", "~OE", -3.0)]
-    {
-        pin_kind(s.pin(num, name, -w - G, y * G, 0.0, G), PinKind::Input);
+    for &(pad, name, y) in &SHIFT_REGISTER[..5] {
+        pin_kind(s.pin(pad, name, -w - G, y * G, 0.0, G), PinKind::Input);
     }
-    let outs =
-        [("15", "QA"), ("1", "QB"), ("2", "QC"), ("3", "QD"), ("4", "QE"), ("5", "QF"), ("6", "QG"), ("7", "QH")];
-    for (i, (num, name)) in outs.into_iter().enumerate() {
-        pin_kind(s.pin(num, name, w + G, 4.0 * G - i as f64 * G, 180.0, G), PinKind::TriState);
+    for (i, &(pad, name, _)) in SHIFT_REGISTER[5..13].iter().enumerate() {
+        pin_kind(s.pin(pad, name, w + G, 4.0 * G - i as f64 * G, 180.0, G), PinKind::TriState);
     }
-    pin_kind(s.pin("9", "QH'", w + G, -4.0 * G, 180.0, G), PinKind::Output);
-    pin_kind(s.pin("16", "VCC", 0.0, h + G, 270.0, G), PinKind::PowerIn);
-    pin_kind(s.pin("8", "GND", 0.0, -h - G, 90.0, G), PinKind::PowerIn);
-    // Both above: the pin numbers sit left of VCC's pin and right of GND's.
+    let [qh, vcc, gnd] = [13, 14, 15].map(|i| SHIFT_REGISTER[i]);
+    pin_kind(s.pin(qh.0, qh.1, w + G, -4.0 * G, 180.0, G), PinKind::Output);
+    pin_kind(s.pin(vcc.0, vcc.1, 0.0, h + G, 270.0, G), PinKind::PowerIn);
+    pin_kind(s.pin(gnd.0, gnd.1, 0.0, -h - G, 90.0, G), PinKind::PowerIn);
+    // Both above: the pad names sit left of VCC's pin and right of GND's.
     s.text("${REF}", -w, h + 0.5, HAlign::Left, VAlign::Bottom);
     s.text("${VALUE}", w, h + 0.5, HAlign::Right, VAlign::Bottom);
     s.finish()

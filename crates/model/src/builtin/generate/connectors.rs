@@ -146,23 +146,23 @@ pub(super) fn add(b: &mut Builder) {
         let name = format!("Conn_01x{n:02}");
         b.symbol(sym::connector(&name, n, 1));
         let mut variants: Vec<Variant> = vec![
-            variant("Pin header", pin_row(b, n, 1, Style::Header), Map::ByNumber),
-            variant("Pin header, right angle", pin_row(b, n, 1, Style::RightAngle), Map::ByNumber),
-            variant("Pin socket", pin_row(b, n, 1, Style::Socket), Map::ByNumber),
+            variant("Pin header", pin_row(b, n, 1, Style::Header), Map::ByKey),
+            variant("Pin header, right angle", pin_row(b, n, 1, Style::RightAngle), Map::ByKey),
+            variant("Pin socket", pin_row(b, n, 1, Style::Socket), Map::ByKey),
         ];
         if n >= 2 {
-            variants.push(variant("Pin header SMD", pin_row(b, n, 1, Style::Smd), Map::ByNumber));
+            variants.push(variant("Pin header SMD", pin_row(b, n, 1, Style::Smd), Map::ByKey));
         }
         if (2..=8).contains(&n) {
-            variants.push(variant("JST PH", jst(b, "PH", n), Map::ByNumber));
-            variants.push(variant("JST XH", jst(b, "XH", n), Map::ByNumber));
+            variants.push(variant("JST PH", jst(b, "PH", n), Map::ByKey));
+            variants.push(variant("JST XH", jst(b, "XH", n), Map::ByKey));
         }
         if (2..=6).contains(&n) {
-            variants.push(variant("JST SH", jst(b, "SH", n), Map::ByNumber));
+            variants.push(variant("JST SH", jst(b, "SH", n), Map::ByKey));
         }
         if (2..=4).contains(&n) {
-            variants.push(variant("Screw terminal 5.00 mm", terminal(b, n, 5.0), Map::ByNumber));
-            variants.push(variant("Screw terminal 3.50 mm", terminal(b, n, 3.5), Map::ByNumber));
+            variants.push(variant("Screw terminal 5.00 mm", terminal(b, n, 5.0), Map::ByKey));
+            variants.push(variant("Screw terminal 3.50 mm", terminal(b, n, 3.5), Map::ByKey));
         }
         let pins = if n == 1 { "1 pin".to_string() } else { format!("{n} pins") };
         b.part(PartSpec {
@@ -179,10 +179,10 @@ pub(super) fn add(b: &mut Builder) {
         let name = format!("Conn_02x{rows:02}");
         b.symbol(sym::connector(&name, rows, 2));
         let variants = vec![
-            variant("Pin header", pin_row(b, rows, 2, Style::Header), Map::ByNumber),
-            variant("Pin header, right angle", pin_row(b, rows, 2, Style::RightAngle), Map::ByNumber),
-            variant("Pin socket", pin_row(b, rows, 2, Style::Socket), Map::ByNumber),
-            variant("Pin header SMD", pin_row(b, rows, 2, Style::Smd), Map::ByNumber),
+            variant("Pin header", pin_row(b, rows, 2, Style::Header), Map::ByKey),
+            variant("Pin header, right angle", pin_row(b, rows, 2, Style::RightAngle), Map::ByKey),
+            variant("Pin socket", pin_row(b, rows, 2, Style::Socket), Map::ByKey),
+            variant("Pin header SMD", pin_row(b, rows, 2, Style::Smd), Map::ByKey),
         ];
         b.part(PartSpec {
             name: name.clone(),

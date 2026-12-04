@@ -36,9 +36,23 @@ things to do **later**.
   component, `PlacePart` refuses them (and `PlaceBoardPart` normal parts). Every variant
   needs a footprint. A placed part can't change kind (`check_kind_kept`, in `Update` and
   `UpdateParts`).
-- Library: `Symbol` (named pins, `Pin::number`, `key()` = number or name), `Footprint`
-  (pads by number), `Part` = units (one symbol each) + at least one variant (footprint +
-  pad → `(unit, pin)` map; several pads may share a pin). A variant without footprint
+- Library: `Symbol` (pins with names unique in the symbol, `Library::issues` flags
+  repeats; **no pin numbers**), `Footprint` (pads by name, "1"), `Part` = units (one
+  symbol each; units may share one) + at least one variant (footprint + pad →
+  `(unit, pin)` map; several pads may share a pin). A placed component draws, along each
+  pin, the pads its variant connects to it (natural order, comma-joined) when the pin's
+  `show_pad` is on; the symbol editor draws none (a symbol serves several footprints),
+  only a hidden name dimmed. New, pasted and renamed pins get a free name
+  (`Symbol::unique_pin_name`: GND → GND_2, A9 → A10). `map_by_name` connects a pad to the
+  one pin of its name, reporting ambiguous and unmatched pads.
+- Library format 2 (`io/migrations.rs`, `pins_without_numbers`): pins lost `number`
+  (`show_number` became `show_pad`). Names: empty or `~` take the number, a repeat takes
+  `NAME_NUMBER`; repeats on the same spot (KiCad's stacked pins) merge into the first,
+  their pad connections and sim pins moving along (a current probe on a merged pin is
+  lost: the schematic file isn't migrated with the library). An embedded part whose
+  stored content hash still matched gets the hash of its migrated content (computed on
+  the JSON, whose field order is the types'), so it stays "up to date": the library
+  migrates the same way. `saved_files` checks this. A variant without footprint
   (`PartVariant::no_footprint`, "No footprint") has no connections; components using it
   are off the board (power flags, logos, KiCad's "exclude from board"). Off-board is a
   choice the part offers, never a free per-component switch.
@@ -306,7 +320,9 @@ things to do **later**.
 - **Findings review** (`model::checks`): every problem has an `ErcRule` and every DRC
   violation a `ViolationKind`, each with a default `Severity` (Error, Warning, Ignore).
   Their identity is a key `finding_key(rule code, parts)`: an FNV hash of the sorted
-  object ids, pins as `pin:{symbol}/{number}` (`pin_part`), nets for shorts
+  object ids, pins as `pin:{symbol}/{key}` (`pin_part`; `NetPin::key` is the first pad,
+  else the pin name: pins had numbers until 0.9 and saved exclusions hold them, which
+  were the pads' names), nets for shorts
   (`short_key`), so it survives moves and edits. Settings live in the project:
   `Schematic::erc` (severities, matrix, exclusions) and `Board::drc` (severities,
   exclusions), both storing only changes from the defaults, and change through
@@ -1438,7 +1454,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   from sub-symbols, `extends` merged, power symbols skipped (they are power labels
   here), symbols with hidden `power_in` pins refused (KiCad joins those implicitly to the
   global net of the pin name; none in KiCad's current libraries), other hidden pins shown
-  with a warning, footprints y-flipped; `B.*` items and `B.Cu`-only pads become `back`
+  with a warning, footprints y-flipped; pins keep KiCad's numbers beside the symbol
+  (`KiSymbol::numbers`, for pad mapping and `Sim.Pins`), unnamed (`~`) pins take their
+  number as name, stacked pins (same name and spot) merge into one with several numbers,
+  other repeated names become `NAME_NUMBER`; `B.*` items and `B.Cu`-only pads become `back`
   ones, a pad's mask/paste come from its layer list, its `solder_mask_margin` /
   `solder_paste_margin` become `mask_margin` / `paste_margin` (a footprint-level value
   fills pads without their own; a paste ratio is warned about and dropped). A symbol requested without footprints gets a "No footprint" variant
@@ -1621,7 +1640,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`generate::logic`): `74HC02`, `04`, `08`, `14`, `32`, `86` (a unit per gate plus a
   power unit, distinctive-shape symbols with pin names hidden, as on the hand-made
   74HC00's gates) and `74HC74` (two
-  flip-flop units plus power), `74HC595` (one unit), in DIP and SOIC. Active-low pins
+  flip-flop units plus power), `74HC595` (one unit), in DIP and SOIC. Units of one kind
+  share a symbol (`NAND gate`, `Logic power`, `D flip-flop`; the hand-made 74HC00 and
+  LM358 share theirs): pins have no numbers, so the units' symbols are identical. Active-low pins
   are named with `~` (`~CLR`, `~OE`): there's no overbar markup, and a bubble on a
   shortened pin pushes the pin's name onto the body edge.
   - Categories: `PartSpec::category`, also set on the part's symbol. Footprints are "SMD"
@@ -1635,9 +1656,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
     symbols; IPC-7351B nominal lands for standard packages, vendor-specific ones say
     "generic land pattern, check the datasheet"). Generated ids are FNV hashes of names
     (`gid("part/Resistor")`, `fp/NAME/pad/I`, `sym/NAME/pin/N`) in their own range
-    (`is_generated`), so renaming gives new ids. Pins have numbers; `Map::ByNumber`
-    connects pads to the pin of their name, `Map::Pairs` for package-specific pinouts
-    (a pad name may repeat: SOT-223's tab is pad "2" too).
+    (`is_generated`), so renaming gives new ids. `Sym::pin` takes a key besides the name
+    (the pad it maps to in the usual package, or the name), which makes the id
+    (`sym::pin_id`); `Map::ByKey` connects pads to the pin keyed with their name,
+    `Map::Pairs` (pad name, key) for package-specific pinouts (a pad name may repeat:
+    SOT-223's tab is pad "2" too). Logic parts list each unit's pads in pin order.
   - `cargo run -p model --example gen_builtin` rewrites the generated items and keeps the
     others; `bundled_library_is_up_to_date` fails until it's run. Tests also check pad
     spacing, courtyards, silkscreen off copper and symbol pins on the 2.54 mm grid.

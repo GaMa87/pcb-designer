@@ -34,8 +34,6 @@ pub struct NetPin {
     pub unit: u32,
     pub refdes: String,
     pub pin_name: String,
-    /// Pin number (pin name if the pin has no number).
-    pub pin_number: String,
     pub kind: PinKind,
     /// Footprint pads of this pin in the component's variant.
     pub pads: Vec<String>,
@@ -43,9 +41,25 @@ pub struct NetPin {
 }
 
 impl NetPin {
-    /// "R1.1": reference and first pad (or pin number when unmapped).
+    /// "R1.1": reference and first pad (or pin name when unmapped).
     pub fn label(&self) -> String {
-        format!("{}.{}", self.refdes, self.pads.first().unwrap_or(&self.pin_number))
+        format!("{}.{}", self.refdes, self.key())
+    }
+
+    /// The first pad, or the pin name when the pin has none: what messages and finding
+    /// keys ([`pin_part`]) name the pin by. (Pins had numbers until 0.9, and keys of
+    /// excluded findings saved then hold them; they were the pads' names.)
+    pub fn key(&self) -> &str {
+        self.pads.first().unwrap_or(&self.pin_name)
+    }
+
+    /// "R1-3", with the pin name when it says more: "U1-14 (VCC)".
+    pub fn text(&self) -> String {
+        if self.pin_name == self.key() {
+            format!("{}-{}", self.refdes, self.key())
+        } else {
+            format!("{}-{} ({})", self.refdes, self.key(), self.pin_name)
+        }
     }
 }
 
@@ -114,9 +128,9 @@ pub fn object_part(o: ObjectId) -> String {
     serde_json::to_string(&o).unwrap_or_default()
 }
 
-/// A pin as part of a finding key: its symbol and number.
-pub fn pin_part(symbol: Id, number: &str) -> String {
-    format!("pin:{symbol}/{number}")
+/// A pin as part of a finding key: its symbol and [`NetPin::key`].
+pub fn pin_part(symbol: Id, key: &str) -> String {
+    format!("pin:{symbol}/{key}")
 }
 
 /// Connectivity of a whole schematic.
@@ -252,7 +266,6 @@ impl Connectivity {
                     unit: inst.unit,
                     refdes: c.refdes.clone(),
                     pin_name: pin.name.clone(),
-                    pin_number: pin.key().to_string(),
                     kind: pin.kind,
                     pads,
                     pos,
@@ -488,7 +501,7 @@ impl Connectivity {
             }
             if net.pins.len() > 1 {
                 net.pins.sort_by(|a, b| {
-                    natural_cmp(&a.refdes, &b.refdes).then_with(|| natural_cmp(pin_key(a), pin_key(b)))
+                    natural_cmp(&a.refdes, &b.refdes).then_with(|| natural_cmp(NetPin::key(a), NetPin::key(b)))
                 });
             }
             if net.pins.len() == 1
@@ -500,18 +513,13 @@ impl Connectivity {
             {
                 let p = &net.pins[0];
                 if !intentional.contains(&(p.symbol, p.pin)) {
-                    let name = if p.pin_name.is_empty() || p.pin_name == p.pin_number {
-                        String::new()
-                    } else {
-                        format!(" ({})", p.pin_name)
-                    };
                     let problem = Problem::new(
                         ErcRule::UnconnectedPin,
-                        format!("Unconnected pin {}-{}{name}", p.refdes, p.pin_number),
+                        format!("Unconnected pin {}", p.text()),
                         vec![ObjectId::Symbol(p.symbol)],
                         Some(p.pos),
                     )
-                    .keyed(&[pin_part(p.symbol, &p.pin_number)]);
+                    .keyed(&[pin_part(p.symbol, p.key())]);
                     unconnected.push(((p.symbol, p.pin, p.pos), problem.key.clone()));
                     problems.push(problem);
                 }
@@ -555,7 +563,7 @@ impl Connectivity {
                 net.name = name.clone();
                 net.named = true;
             } else if let Some(p) = net.pins.first() {
-                net.name = format!("Net-({}-{})", p.refdes, pin_key(p));
+                net.name = format!("Net-({}-{})", p.refdes, NetPin::key(p));
             }
             nets.push(net);
         }
@@ -853,8 +861,4 @@ impl Connectivity {
         }
         out
     }
-}
-
-fn pin_key(p: &NetPin) -> &str {
-    p.pads.first().unwrap_or(&p.pin_number)
 }

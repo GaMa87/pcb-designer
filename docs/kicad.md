@@ -16,6 +16,10 @@ from KiCad's libraries.
 - The lists work with the keyboard: ↑/↓ (also from the search field) select and preview,
   Enter or a double click adds a result or toggles a footprint (Space too), Esc returns
   to the search field.
+- Pins have names only here ([Pins and pads](libraries.md#part-editors)): KiCad's pin
+  numbers connect them to the footprint's pads. Unnamed pins are named by their number,
+  pins of one name stacked on one spot become one pin with several pads, and other
+  repeated names get the number appended (GND_10).
 - Power symbols aren't imported: they are power ports here. Symbols with hidden power pins
   (older parts that connect VCC and GND implicitly) are refused; KiCad's current libraries
   have none.

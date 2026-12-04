@@ -67,7 +67,7 @@ fn diodes(b: &mut Builder) {
     ];
     for (name, symbol, description, value, first) in kinds {
         b.symbol(symbol());
-        let mut variants: Vec<_> = packages.iter().map(|(pkg, fp)| variant(*pkg, fp.clone(), Map::ByNumber)).collect();
+        let mut variants: Vec<_> = packages.iter().map(|(pkg, fp)| variant(*pkg, fp.clone(), Map::ByKey)).collect();
         let at = packages.iter().position(|(p, _)| *p == first).unwrap();
         let v = variants.remove(at);
         variants.insert(0, v);
@@ -87,7 +87,7 @@ fn leds(b: &mut Builder) {
     b.symbol(sym::led());
     let mut variants = Vec::new();
     for size in ["0603", "0402", "0805", "1206"] {
-        variants.push(variant(size, chip(b, "LED_", size, true), Map::ByNumber));
+        variants.push(variant(size, chip(b, "LED_", size, true), Map::ByKey));
     }
     for d in [3.0, 5.0] {
         let name = format!("LED_D{d:.1}mm");
@@ -110,7 +110,7 @@ fn leds(b: &mut Builder) {
         f.silk(Shape::line(Point::mm(x, -r / 2.0), Point::mm(x, r / 2.0), w));
         f.keep([-r, -r, r, r]);
         b.footprint(f.finish());
-        variants.push(variant(format!("THT Ø{d} mm"), name, Map::ByNumber));
+        variants.push(variant(format!("THT Ø{d} mm"), name, Map::ByKey));
     }
     b.part(PartSpec {
         name: "LED".into(),
