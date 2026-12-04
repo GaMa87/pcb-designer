@@ -1,9 +1,6 @@
 //! 74HC logic: gates (a unit per gate plus a power unit), the 74HC74 dual D flip-flop
 //! and the 74HC595 shift register, with XSPICE digital simulation models.
 //!
-//! The hand-made 74HC00 keeps its symbols; [`hc00_model`] gives it the same kind of
-//! model (`merge` sets it).
-//!
 //! Models: each input is divided by VCC and switches at half of it (Schmitt inputs at
 //! 0.6 and 0.4 VCC), into an `adc_bridge`; XSPICE gates and flip-flops do the logic, with
 //! typical 5 V delays (they don't change with the supply); a `dac_bridge` and a
@@ -84,6 +81,7 @@ const QUAD: &[&[&str]] = &[&["1", "2", "3"], &["4", "5", "6"], &["9", "10", "8"]
 const HEX: &[&[&str]] = &[&["1", "2"], &["3", "4"], &["5", "6"], &["9", "8"], &["11", "10"], &["13", "12"]];
 
 const GATES: &[Gates] = &[
+    Gates { name: "74HC00", gate: Gate::Nand, what: "Quad 2-input NAND gate", pins: QUAD, vcc: "14", gnd: "7" },
     Gates {
         name: "74HC02",
         gate: Gate::Nor,
@@ -130,11 +128,6 @@ pub(super) fn add(b: &mut Builder) {
         .into();
     let pads = SHIFT_REGISTER.iter().map(|p| p.0).collect();
     part(b, "74HC595", description, vec![(shift_register_symbol(), pads)], 16, shift_register_model());
-}
-
-/// The 74HC00's model: four NANDs, ports in its symbols' order (1A 1B 1Y … 4Y VCC GND).
-pub fn hc00_model() -> SimModel {
-    SimModel::new(SimDevice::Subckt { text: gates_model("HC00", Gate::Nand, 4) })
 }
 
 /// Adds a part of `units` (pins in model port order; with the pad of each of the
@@ -276,9 +269,11 @@ fn gate_symbol(gate: Gate) -> Symbol {
 /// The power unit: VCC at the top, GND at the bottom.
 fn power_symbol() -> Symbol {
     let mut s = Sym::new("Logic power");
-    s.rect(-G, -BODY, G, BODY, true);
-    pin_kind(s.pin("VCC", "VCC", 0.0, 2.0 * G, 270.0, G / 2.0), PinKind::PowerIn);
-    pin_kind(s.pin("GND", "GND", 0.0, -2.0 * G, 90.0, G / 2.0), PinKind::PowerIn);
+    // Tall enough that the names (read along the pins) keep apart.
+    let h = 2.5 * G;
+    s.rect(-G, -h, G, h, true);
+    pin_kind(s.pin("VCC", "VCC", 0.0, h + G / 2.0, 270.0, G / 2.0), PinKind::PowerIn);
+    pin_kind(s.pin("GND", "GND", 0.0, -h - G / 2.0, 90.0, G / 2.0), PinKind::PowerIn);
     s.ref_value_right(BODY, 0.0);
     s.finish()
 }

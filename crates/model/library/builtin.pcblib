@@ -16260,6 +16260,160 @@
       ]
     },
     {
+      "id": "5ce10000-0000-4000-9000-b12871dd08e5",
+      "name": "NAND gate",
+      "category": "Logic",
+      "graphics": [
+        {
+          "type": "polygon",
+          "points": [
+            [0, 3810000],
+            [-3810000, 3810000],
+            [-3810000, -3810000],
+            [0, -3810000],
+            [0, -3810000],
+            [497305, -3777405],
+            [986101, -3680177],
+            [1458024, -3519981],
+            [1905000, -3299557],
+            [2319381, -3022676],
+            [2694077, -2694077],
+            [3022676, -2319381],
+            [3299557, -1905000],
+            [3519981, -1458024],
+            [3680177, -986101],
+            [3777405, -497305],
+            [3810000, 0],
+            [3777405, 497305],
+            [3680177, 986101],
+            [3519981, 1458024],
+            [3299557, 1905000],
+            [3022676, 2319381],
+            [2694077, 2694077],
+            [2319381, 3022676],
+            [1905000, 3299557],
+            [1458024, 3519981],
+            [986101, 3680177],
+            [497305, 3777405],
+            [0, 3810000]
+          ],
+          "width": 254000,
+          "fill": true
+        },
+        {
+          "type": "circle",
+          "center": [4445000, 0],
+          "radius": 635000,
+          "width": 254000,
+          "fill": false
+        }
+      ],
+      "texts": [
+        {
+          "text": "${REF}",
+          "pos": [0, 4310000],
+          "size": 1270000,
+          "rotation": 0.0,
+          "halign": "center",
+          "valign": "bottom"
+        },
+        {
+          "text": "${VALUE}",
+          "pos": [0, -4310000],
+          "size": 1270000,
+          "rotation": 0.0,
+          "halign": "center",
+          "valign": "top"
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-164cf86ca77d",
+          "name": "A",
+          "pos": [-7620000, 2540000],
+          "direction": 0.0,
+          "length": 3810000,
+          "kind": "input",
+          "show_name": false,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-134cf86ca264",
+          "name": "B",
+          "pos": [-7620000, -2540000],
+          "direction": 0.0,
+          "length": 3810000,
+          "kind": "input",
+          "show_name": false,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-1e4cf86cb515",
+          "name": "Y",
+          "pos": [7620000, 0],
+          "direction": 180.0,
+          "length": 2540000,
+          "kind": "output",
+          "show_name": false,
+          "show_pad": true
+        }
+      ]
+    },
+    {
+      "id": "5ce10000-0000-4000-9000-c0320f7673d8",
+      "name": "Logic power",
+      "category": "Logic",
+      "graphics": [
+        {
+          "type": "rect",
+          "a": [-2540000, -6350000],
+          "b": [2540000, 6350000],
+          "width": 254000,
+          "fill": true
+        }
+      ],
+      "texts": [
+        {
+          "text": "${REF}",
+          "pos": [3810000, 600000],
+          "size": 1270000,
+          "rotation": 0.0,
+          "halign": "left",
+          "valign": "bottom"
+        },
+        {
+          "text": "${VALUE}",
+          "pos": [3810000, -600000],
+          "size": 1270000,
+          "rotation": 0.0,
+          "halign": "left",
+          "valign": "top"
+        }
+      ],
+      "pins": [
+        {
+          "id": "5ce10000-0000-4000-9000-2c1ad0cc56c3",
+          "name": "VCC",
+          "pos": [0, 7620000],
+          "direction": 270.0,
+          "length": 1270000,
+          "kind": "power_in",
+          "show_name": true,
+          "show_pad": true
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-741b1a7f13a0",
+          "name": "GND",
+          "pos": [0, -7620000],
+          "direction": 90.0,
+          "length": 1270000,
+          "kind": "power_in",
+          "show_name": true,
+          "show_pad": true
+        }
+      ]
+    },
+    {
       "id": "5ce10000-0000-4000-9000-bddb3ba759f3",
       "name": "NOR gate",
       "category": "Logic",
@@ -16353,60 +16507,6 @@
           "length": 2540000,
           "kind": "output",
           "show_name": false,
-          "show_pad": true
-        }
-      ]
-    },
-    {
-      "id": "5ce10000-0000-4000-9000-c0320f7673d8",
-      "name": "Logic power",
-      "category": "Logic",
-      "graphics": [
-        {
-          "type": "rect",
-          "a": [-2540000, -3810000],
-          "b": [2540000, 3810000],
-          "width": 254000,
-          "fill": true
-        }
-      ],
-      "texts": [
-        {
-          "text": "${REF}",
-          "pos": [3810000, 600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "bottom"
-        },
-        {
-          "text": "${VALUE}",
-          "pos": [3810000, -600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "top"
-        }
-      ],
-      "pins": [
-        {
-          "id": "5ce10000-0000-4000-9000-2c1ad0cc56c3",
-          "name": "VCC",
-          "pos": [0, 5080000],
-          "direction": 270.0,
-          "length": 1270000,
-          "kind": "power_in",
-          "show_name": true,
-          "show_pad": true
-        },
-        {
-          "id": "5ce10000-0000-4000-9000-741b1a7f13a0",
-          "name": "GND",
-          "pos": [0, -5080000],
-          "direction": 90.0,
-          "length": 1270000,
-          "kind": "power_in",
-          "show_name": true,
           "show_pad": true
         }
       ]
@@ -17507,150 +17607,6 @@
         {
           "id": "5b25eea3-dac6-40a3-8d3e-5d54e6331284",
           "name": "V-",
-          "pos": [0, -5080000],
-          "direction": 90.0,
-          "length": 1270000,
-          "kind": "power_in",
-          "show_name": true,
-          "show_pad": true
-        }
-      ]
-    },
-    {
-      "id": "db460dfc-9c92-4665-aab7-e70ec99da084",
-      "name": "74HC00 gate",
-      "category": "Logic",
-      "graphics": [
-        {
-          "type": "polygon",
-          "points": [
-            [0, -3810000],
-            [-3810000, -3810000],
-            [-3810000, 3810000],
-            [0, 3810000],
-            [743294, 3736792],
-            [1458024, 3519981],
-            [2116723, 3167899],
-            [2694077, 2694077],
-            [3167899, 2116723],
-            [3519981, 1458024],
-            [3736792, 743294],
-            [3810000, 0],
-            [3736792, -743294],
-            [3519981, -1458024],
-            [3167899, -2116723],
-            [2694077, -2694077],
-            [2116723, -3167899],
-            [1458024, -3519981],
-            [743294, -3736792]
-          ],
-          "width": 254000,
-          "fill": true
-        },
-        {
-          "type": "circle",
-          "center": [4445000, 0],
-          "radius": 635000,
-          "width": 254000,
-          "fill": false
-        }
-      ],
-      "texts": [
-        {
-          "text": "${REF}",
-          "pos": [0, 4310000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "bottom"
-        },
-        {
-          "text": "${VALUE}",
-          "pos": [0, -4310000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "center",
-          "valign": "top"
-        }
-      ],
-      "pins": [
-        {
-          "id": "8ebedc82-6c65-432c-9348-21183cddaa49",
-          "name": "A",
-          "pos": [-7620000, 2540000],
-          "direction": 0.0,
-          "length": 3810000,
-          "kind": "input",
-          "show_name": false,
-          "show_pad": true
-        },
-        {
-          "id": "1641dc39-a0d7-4108-b5dd-e07c7673eb27",
-          "name": "B",
-          "pos": [-7620000, -2540000],
-          "direction": 0.0,
-          "length": 3810000,
-          "kind": "input",
-          "show_name": false,
-          "show_pad": true
-        },
-        {
-          "id": "52115f50-d174-421f-9504-83f1f0173831",
-          "name": "Y",
-          "pos": [7620000, 0],
-          "direction": 180.0,
-          "length": 2540000,
-          "kind": "output",
-          "show_name": false,
-          "show_pad": true
-        }
-      ]
-    },
-    {
-      "id": "c3ffd7d3-2211-44b4-a9f8-906577047d12",
-      "name": "74HC00 power",
-      "category": "Logic",
-      "graphics": [
-        {
-          "type": "rect",
-          "a": [-2540000, -3810000],
-          "b": [2540000, 3810000],
-          "width": 254000,
-          "fill": true
-        }
-      ],
-      "texts": [
-        {
-          "text": "${REF}",
-          "pos": [3810000, 600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "bottom"
-        },
-        {
-          "text": "${VALUE}",
-          "pos": [3810000, -600000],
-          "size": 1270000,
-          "rotation": 0.0,
-          "halign": "left",
-          "valign": "top"
-        }
-      ],
-      "pins": [
-        {
-          "id": "825c6988-3bb2-4d79-8153-b0d51e050821",
-          "name": "VCC",
-          "pos": [0, 5080000],
-          "direction": 270.0,
-          "length": 1270000,
-          "kind": "power_in",
-          "show_name": true,
-          "show_pad": true
-        },
-        {
-          "id": "0da04a82-7c69-4ae2-8973-004a7fd970db",
-          "name": "GND",
           "pos": [0, -5080000],
           "direction": 90.0,
           "length": 1270000,
@@ -176971,6 +176927,198 @@
       }
     },
     {
+      "id": "5ce10000-0000-4000-9000-22e7e259951f",
+      "name": "74HC00",
+      "category": "Logic",
+      "description": "Quad 2-input NAND gate: gates A to D, power E",
+      "prefix": "U",
+      "default_value": "74HC00",
+      "units": [
+        {
+          "name": "A",
+          "symbol": "5ce10000-0000-4000-9000-b12871dd08e5"
+        },
+        {
+          "name": "B",
+          "symbol": "5ce10000-0000-4000-9000-b12871dd08e5"
+        },
+        {
+          "name": "C",
+          "symbol": "5ce10000-0000-4000-9000-b12871dd08e5"
+        },
+        {
+          "name": "D",
+          "symbol": "5ce10000-0000-4000-9000-b12871dd08e5"
+        },
+        {
+          "name": "E",
+          "symbol": "5ce10000-0000-4000-9000-c0320f7673d8"
+        }
+      ],
+      "variants": [
+        {
+          "id": "5ce10000-0000-4000-9000-38ad98287877",
+          "name": "DIP-14",
+          "footprint": "5ce10000-0000-4000-9000-af3fab8a5388",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-a590ef9fa8dd",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a490ef9fa72a",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a390ef9fa577",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a290ef9fa3c4",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a190ef9fa211",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-a090ef9fa05e",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9f90ef9f9eab",
+              "unit": 4,
+              "pin": "5ce10000-0000-4000-9000-741b1a7f13a0"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9e90ef9f9cf8",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9d90ef9f9b45",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9c90ef9f9992",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-bc472c48f12e",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-bd472c48f2e1",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-ba472c48edc8",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-bb472c48ef7b",
+              "unit": 4,
+              "pin": "5ce10000-0000-4000-9000-2c1ad0cc56c3"
+            }
+          ]
+        },
+        {
+          "id": "5ce10000-0000-4000-9000-21256163d98e",
+          "name": "SOIC-14",
+          "footprint": "5ce10000-0000-4000-9000-498d8e441fa3",
+          "connections": [
+            {
+              "pad": "5ce10000-0000-4000-9000-92dbd4961b96",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-93dbd4961d49",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-90dbd4961830",
+              "unit": 0,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-91dbd49619e3",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-96dbd4962262",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-97dbd4962415",
+              "unit": 1,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-94dbd4961efc",
+              "unit": 4,
+              "pin": "5ce10000-0000-4000-9000-741b1a7f13a0"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-95dbd49620af",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9adbd496292e",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-9bdbd4962ae1",
+              "unit": 2,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-b78a3b14149b",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-1e4cf86cb515"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-b68a3b1412e8",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-164cf86ca77d"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-b98a3b141801",
+              "unit": 3,
+              "pin": "5ce10000-0000-4000-9000-134cf86ca264"
+            },
+            {
+              "pad": "5ce10000-0000-4000-9000-b88a3b14164e",
+              "unit": 4,
+              "pin": "5ce10000-0000-4000-9000-2c1ad0cc56c3"
+            }
+          ]
+        }
+      ],
+      "sim": {
+        "device": {
+          "type": "subckt",
+          "text": "* HC00: 4 gates.\n* XSPICE digital: inputs switch at VCC/2, outputs follow VCC through 50 ohm, typical\n* 5 V delays. Supply current isn't modelled.\n.subckt HC00 a1 b1 y1 a2 b2 y2 a3 b3 y3 a4 b4 y4 vcc gnd\nCa1 a1 gnd 3.5p\nBa1 n_a1 0 V = v(a1,gnd)/max(v(vcc,gnd),1)\nAa1 [n_a1] [d_a1] hc_in\nCb1 b1 gnd 3.5p\nBb1 n_b1 0 V = v(b1,gnd)/max(v(vcc,gnd),1)\nAb1 [n_b1] [d_b1] hc_in\nAU1 [d_a1 d_b1] g1 hc_nand\nAy1 [g1] [m_y1] hc_out\nBy1 o_y1 gnd V = v(m_y1)*v(vcc,gnd)\nRy1 o_y1 y1 50\nCa2 a2 gnd 3.5p\nBa2 n_a2 0 V = v(a2,gnd)/max(v(vcc,gnd),1)\nAa2 [n_a2] [d_a2] hc_in\nCb2 b2 gnd 3.5p\nBb2 n_b2 0 V = v(b2,gnd)/max(v(vcc,gnd),1)\nAb2 [n_b2] [d_b2] hc_in\nAU2 [d_a2 d_b2] g2 hc_nand\nAy2 [g2] [m_y2] hc_out\nBy2 o_y2 gnd V = v(m_y2)*v(vcc,gnd)\nRy2 o_y2 y2 50\nCa3 a3 gnd 3.5p\nBa3 n_a3 0 V = v(a3,gnd)/max(v(vcc,gnd),1)\nAa3 [n_a3] [d_a3] hc_in\nCb3 b3 gnd 3.5p\nBb3 n_b3 0 V = v(b3,gnd)/max(v(vcc,gnd),1)\nAb3 [n_b3] [d_b3] hc_in\nAU3 [d_a3 d_b3] g3 hc_nand\nAy3 [g3] [m_y3] hc_out\nBy3 o_y3 gnd V = v(m_y3)*v(vcc,gnd)\nRy3 o_y3 y3 50\nCa4 a4 gnd 3.5p\nBa4 n_a4 0 V = v(a4,gnd)/max(v(vcc,gnd),1)\nAa4 [n_a4] [d_a4] hc_in\nCb4 b4 gnd 3.5p\nBb4 n_b4 0 V = v(b4,gnd)/max(v(vcc,gnd),1)\nAb4 [n_b4] [d_b4] hc_in\nAU4 [d_a4 d_b4] g4 hc_nand\nAy4 [g4] [m_y4] hc_out\nBy4 o_y4 gnd V = v(m_y4)*v(vcc,gnd)\nRy4 o_y4 y4 50\nRq vcc gnd 1meg\n.model hc_in adc_bridge(in_low=0.5 in_high=0.5)\n.model hc_nand d_nand(rise_delay=8n fall_delay=8n)\n.model hc_out dac_bridge(out_low=0 out_high=1 out_undef=0.5 t_rise=4n t_fall=4n)\n.ends HC00"
+        }
+      }
+    },
+    {
       "id": "5ce10000-0000-4000-9000-24e7e2599885",
       "name": "74HC02",
       "category": "Logic",
@@ -178855,198 +179003,6 @@
         "device": {
           "type": "subckt",
           "text": "* LM358: two op amps, output swings to V- and to 1.5 V below V+.\n.subckt LM358 inp_a inn_a out_a inp_b inn_b out_b vp vn\nXA inp_a inn_a out_a vp vn LM358_AMP\nXB inp_b inn_b out_b vp vn LM358_AMP\n.ends LM358\n* Generic op amp: open-loop gain aol, one pole at gbw/aol, slew rate sr (V/s),\n* output within vhi of V+ and vlo of V-, quiescent current iq.\n.subckt LM358_AMP inp inn out vp vn params: aol=1e5 gbw=1meg sr=0.3meg vhi=1.5 vlo=0.02 iq=0.35m\nRin inp inn 10meg\n.param imax={sr*1m/(6.2831853*gbw)}\nBg 0 int I = imax * tanh(v(inp,inn) * 1m / imax)\nRp int 0 {aol/1m}\nCp int 0 {1m/(6.2831853*gbw)}\nDhi int vp DCLAMP\nDlo vn int DCLAMP\nBo o 0 V = min(max(v(int), v(vn)+vlo), v(vp)-vhi)\nRo o out 50\nIq vp vn {iq}\n.model DCLAMP D(IS=1e-12)\n.ends LM358_AMP"
-        }
-      }
-    },
-    {
-      "id": "5ce10000-0000-4000-8000-000000000900",
-      "name": "74HC00",
-      "category": "Logic",
-      "description": "Quad 2-input NAND gate: gates A to D, power E",
-      "prefix": "U",
-      "default_value": "74HC00",
-      "units": [
-        {
-          "name": "A",
-          "symbol": "db460dfc-9c92-4665-aab7-e70ec99da084"
-        },
-        {
-          "name": "B",
-          "symbol": "db460dfc-9c92-4665-aab7-e70ec99da084"
-        },
-        {
-          "name": "C",
-          "symbol": "db460dfc-9c92-4665-aab7-e70ec99da084"
-        },
-        {
-          "name": "D",
-          "symbol": "db460dfc-9c92-4665-aab7-e70ec99da084"
-        },
-        {
-          "name": "E",
-          "symbol": "c3ffd7d3-2211-44b4-a9f8-906577047d12"
-        }
-      ],
-      "variants": [
-        {
-          "id": "7347cc51-516b-4a0e-9ab6-5da646821032",
-          "name": "DIP-14",
-          "footprint": "5ce10000-0000-4000-9000-af3fab8a5388",
-          "connections": [
-            {
-              "pad": "5ce10000-0000-4000-9000-a590ef9fa8dd",
-              "unit": 0,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-a490ef9fa72a",
-              "unit": 0,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-a390ef9fa577",
-              "unit": 0,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-a290ef9fa3c4",
-              "unit": 1,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-a190ef9fa211",
-              "unit": 1,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-a090ef9fa05e",
-              "unit": 1,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9f90ef9f9eab",
-              "unit": 4,
-              "pin": "0da04a82-7c69-4ae2-8973-004a7fd970db"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9e90ef9f9cf8",
-              "unit": 2,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9d90ef9f9b45",
-              "unit": 2,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9c90ef9f9992",
-              "unit": 2,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-bc472c48f12e",
-              "unit": 3,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-bd472c48f2e1",
-              "unit": 3,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-ba472c48edc8",
-              "unit": 3,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-bb472c48ef7b",
-              "unit": 4,
-              "pin": "825c6988-3bb2-4d79-8153-b0d51e050821"
-            }
-          ]
-        },
-        {
-          "id": "7ceb180e-7bfc-49d7-b872-14d92280c0c4",
-          "name": "SOIC-14",
-          "footprint": "5ce10000-0000-4000-9000-498d8e441fa3",
-          "connections": [
-            {
-              "pad": "5ce10000-0000-4000-9000-92dbd4961b96",
-              "unit": 0,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-93dbd4961d49",
-              "unit": 0,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-90dbd4961830",
-              "unit": 0,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-91dbd49619e3",
-              "unit": 1,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-96dbd4962262",
-              "unit": 1,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-97dbd4962415",
-              "unit": 1,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-94dbd4961efc",
-              "unit": 4,
-              "pin": "0da04a82-7c69-4ae2-8973-004a7fd970db"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-95dbd49620af",
-              "unit": 2,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9adbd496292e",
-              "unit": 2,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-9bdbd4962ae1",
-              "unit": 2,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-b78a3b14149b",
-              "unit": 3,
-              "pin": "52115f50-d174-421f-9504-83f1f0173831"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-b68a3b1412e8",
-              "unit": 3,
-              "pin": "8ebedc82-6c65-432c-9348-21183cddaa49"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-b98a3b141801",
-              "unit": 3,
-              "pin": "1641dc39-a0d7-4108-b5dd-e07c7673eb27"
-            },
-            {
-              "pad": "5ce10000-0000-4000-9000-b88a3b14164e",
-              "unit": 4,
-              "pin": "825c6988-3bb2-4d79-8153-b0d51e050821"
-            }
-          ]
-        }
-      ],
-      "sim": {
-        "device": {
-          "type": "subckt",
-          "text": "* HC00: 4 gates.\n* XSPICE digital: inputs switch at VCC/2, outputs follow VCC through 50 ohm, typical\n* 5 V delays. Supply current isn't modelled.\n.subckt HC00 a1 b1 y1 a2 b2 y2 a3 b3 y3 a4 b4 y4 vcc gnd\nCa1 a1 gnd 3.5p\nBa1 n_a1 0 V = v(a1,gnd)/max(v(vcc,gnd),1)\nAa1 [n_a1] [d_a1] hc_in\nCb1 b1 gnd 3.5p\nBb1 n_b1 0 V = v(b1,gnd)/max(v(vcc,gnd),1)\nAb1 [n_b1] [d_b1] hc_in\nAU1 [d_a1 d_b1] g1 hc_nand\nAy1 [g1] [m_y1] hc_out\nBy1 o_y1 gnd V = v(m_y1)*v(vcc,gnd)\nRy1 o_y1 y1 50\nCa2 a2 gnd 3.5p\nBa2 n_a2 0 V = v(a2,gnd)/max(v(vcc,gnd),1)\nAa2 [n_a2] [d_a2] hc_in\nCb2 b2 gnd 3.5p\nBb2 n_b2 0 V = v(b2,gnd)/max(v(vcc,gnd),1)\nAb2 [n_b2] [d_b2] hc_in\nAU2 [d_a2 d_b2] g2 hc_nand\nAy2 [g2] [m_y2] hc_out\nBy2 o_y2 gnd V = v(m_y2)*v(vcc,gnd)\nRy2 o_y2 y2 50\nCa3 a3 gnd 3.5p\nBa3 n_a3 0 V = v(a3,gnd)/max(v(vcc,gnd),1)\nAa3 [n_a3] [d_a3] hc_in\nCb3 b3 gnd 3.5p\nBb3 n_b3 0 V = v(b3,gnd)/max(v(vcc,gnd),1)\nAb3 [n_b3] [d_b3] hc_in\nAU3 [d_a3 d_b3] g3 hc_nand\nAy3 [g3] [m_y3] hc_out\nBy3 o_y3 gnd V = v(m_y3)*v(vcc,gnd)\nRy3 o_y3 y3 50\nCa4 a4 gnd 3.5p\nBa4 n_a4 0 V = v(a4,gnd)/max(v(vcc,gnd),1)\nAa4 [n_a4] [d_a4] hc_in\nCb4 b4 gnd 3.5p\nBb4 n_b4 0 V = v(b4,gnd)/max(v(vcc,gnd),1)\nAb4 [n_b4] [d_b4] hc_in\nAU4 [d_a4 d_b4] g4 hc_nand\nAy4 [g4] [m_y4] hc_out\nBy4 o_y4 gnd V = v(m_y4)*v(vcc,gnd)\nRy4 o_y4 y4 50\nRq vcc gnd 1meg\n.model hc_in adc_bridge(in_low=0.5 in_high=0.5)\n.model hc_nand d_nand(rise_delay=8n fall_delay=8n)\n.model hc_out dac_bridge(out_low=0 out_high=1 out_undef=0.5 t_rise=4n t_fall=4n)\n.ends HC00"
         }
       }
     },

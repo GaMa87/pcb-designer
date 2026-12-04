@@ -60,9 +60,9 @@ pub const PART_ISOURCE: Id = gid("part/ISource");
 pub const PART_RESISTOR_SIM: Id = gid("part/Resistor_Sim");
 pub const PART_CAPACITOR_SIM: Id = gid("part/Capacitor_Sim");
 pub const PART_INDUCTOR_SIM: Id = gid("part/Inductor_Sim");
+pub const PART_74HC00: Id = gid("part/74HC00");
 /// Hand-made.
 pub const PART_OPAMP: Id = bid(0x700);
-pub const PART_74HC00: Id = bid(0x900);
 
 /// The bundled file, in the source tree (what `gen_builtin` rewrites).
 pub const FILE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/library/builtin.pcblib");

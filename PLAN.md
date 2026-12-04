@@ -852,8 +852,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   file; changing one means setting it again on the part (a one-off program or the app),
   then `gen_builtin`. `every_part_simulates` checks every part has a model with real
   pins.
-- **Logic models** (`builtin::generate::logic`, the 74HC parts; `merge` gives the
-  hand-made 74HC00 the same `hc00_model`): XSPICE digital inside a subcircuit, so every
+- **Logic models** (`builtin::generate::logic`, the 74HC parts): XSPICE digital inside a subcircuit, so every
   pin stays an analog net. An input: `v(pin)/v(vcc)` from a B-source into an
   `adc_bridge` at 0.5 (Schmitt inputs: ±0.1 shifted by their own state, fed back
   through a fast `dac_bridge`); the gates, `d_dff`s; an output: `dac_bridge` 0…1 times
@@ -1636,13 +1635,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (headers, socket; odd pins left), `Crystal`, `Crystal_GND24`, `TestPoint`, `SW_Push`,
   `SW_SPST` / `SW_SPDT` (slide switch CK OS102011MS2Q), `Potentiometer` (Bourns 3386P),
   board parts `MountingHole_M2`…`M4` (plated / plain) and `Fiducial`; hand-made `OpAmp`,
-  `LM358`, `74HC00`, `AMS1117-3.3`, `AP2112K-3.3`, `LM7805`; generated logic
-  (`generate::logic`): `74HC02`, `04`, `08`, `14`, `32`, `86` (a unit per gate plus a
-  power unit, distinctive-shape symbols with pin names hidden, as on the hand-made
-  74HC00's gates) and `74HC74` (two
+  `LM358`, `AMS1117-3.3`, `AP2112K-3.3`, `LM7805`; generated logic
+  (`generate::logic`): `74HC00`, `02`, `04`, `08`, `14`, `32`, `86` (a unit per gate
+  plus a power unit, distinctive-shape symbols with pin names hidden; the 74HC00 was
+  hand-made until 0.9, so projects with that one don't find it in the library any more)
+  and `74HC74` (two
   flip-flop units plus power), `74HC595` (one unit), in DIP and SOIC. Units of one kind
-  share a symbol (`NAND gate`, `Logic power`, `D flip-flop`; the hand-made 74HC00 and
-  LM358 share theirs): pins have no numbers, so the units' symbols are identical. Active-low pins
+  share a symbol (`NAND gate`, `Logic power`, `D flip-flop`; the hand-made LM358 shares
+  its amplifier): pins have no numbers, so the units' symbols are identical. Active-low pins
   are named with `~` (`~CLR`, `~OE`): there's no overbar markup, and a bubble on a
   shortened pin pushes the pin's name onto the body edge.
   - Categories: `PartSpec::category`, also set on the part's symbol. Footprints are "SMD"

@@ -50,10 +50,6 @@ pub fn merge(file: &Library) -> Library {
     for p in file.parts.iter().filter(|p| !is_generated(p.id)) {
         out.parts.insert(p.clone());
     }
-    // The hand-made 74HC00 has the generated logic parts' kind of model.
-    if let Some(p) = out.parts.get_mut(super::PART_74HC00) {
-        p.sim = Some(logic::hc00_model());
-    }
     out
 }
 
