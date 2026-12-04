@@ -42,7 +42,7 @@ things to do **later**.
   `(unit, pin)` map; several pads may share a pin). A placed component draws, along each
   pin, the pads its variant connects to it (natural order, comma-joined) when the pin's
   `show_pad` is on; the symbol editor draws none (a symbol serves several footprints),
-  only a hidden name dimmed. New, pasted and renamed pins get a free name
+  and draws a hidden name in its usual place at half opacity. New, pasted and renamed pins get a free name
   (`Symbol::unique_pin_name`: GND → GND_2, A9 → A10). `map_by_name` connects a pad to the
   one pin of its name, reporting ambiguous and unmatched pads.
 - Library format 2 (`io/migrations.rs`, `pins_without_numbers`): pins lost `number`

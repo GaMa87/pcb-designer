@@ -842,25 +842,16 @@ fn draw_pin(l: &Layers, pin: &Pin, p: &mut Painter, color: Option<Color>) {
     let d = b - a;
     let horizontal = d.x.abs() >= d.y.abs();
     let rotation = if horizontal { Angle::ZERO } else { Angle::DEG90 };
-    if pin.show_name {
-        let inward = if horizontal { d.x > 0 } else { d.y > 0 };
-        let step =
-            if horizontal { Point::new(d.x.signum() * 500_000, 0) } else { Point::new(0, d.y.signum() * 500_000) };
-        let mut t = Text::new(pin.name.clone(), b + step, 1_270_000)
-            .aligned(if inward { HAlign::Left } else { HAlign::Right }, VAlign::Center);
-        t.rotation = rotation;
-        p.text(l.names, &t, color.unwrap_or(pal().sch_body), &|s| s.to_string(), false);
-    }
-    // Along the pin: a hidden name (dimmed) so it can be identified. Pads are shown on
-    // placed components only (a symbol serves several footprints).
-    if !pin.show_name {
-        let text = pin.name.clone();
-        let mid = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2);
-        let pos = if horizontal { mid + Point::new(0, 250_000) } else { mid - Point::new(250_000, 0) };
-        let mut t = Text::new(text, pos, 1_000_000).aligned(HAlign::Center, VAlign::Bottom);
-        t.rotation = rotation;
-        p.text(l.names, &t, color.unwrap_or(pal().sch_pin_text), &|s| s.to_string(), false);
-    }
+    // The name where it shows; a hidden one faded, so the pin can still be identified.
+    // (Pads are shown on placed components only: a symbol serves several footprints.)
+    let inward = if horizontal { d.x > 0 } else { d.y > 0 };
+    let step = if horizontal { Point::new(d.x.signum() * 500_000, 0) } else { Point::new(0, d.y.signum() * 500_000) };
+    let mut t = Text::new(pin.name.clone(), b + step, 1_270_000)
+        .aligned(if inward { HAlign::Left } else { HAlign::Right }, VAlign::Center);
+    t.rotation = rotation;
+    let name = color.unwrap_or(pal().sch_body);
+    let name = if pin.show_name { name } else { name.with_alpha(name.0[3] / 2) };
+    p.text(l.names, &t, name, &|s| s.to_string(), false);
 }
 
 fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
