@@ -395,6 +395,12 @@ pub fn entries_menu_ui(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Cmd> {
 pub fn bar_ui(ui: &mut egui::Ui, menus: &[Menu]) -> (Option<Cmd>, egui::Rect) {
     let mut picked = None;
     let mut buttons = egui::Rect::NOTHING;
+    // The bar sits on the window background, where the widgets' hover shade (made for
+    // panels) hardly shows in the light theme. The menus themselves keep the global style
+    // (their popups take it from the context).
+    let w = &mut ui.visuals_mut().widgets;
+    w.hovered.weak_bg_fill = crate::theme::caption_hover();
+    w.open.weak_bg_fill = crate::theme::caption_hover();
     egui::MenuBar::new().ui(ui, |ui| {
         for m in menus {
             let r = ui.menu_button(&m.title, |ui| entries_ui(ui, &m.entries, &mut picked));

@@ -67,7 +67,8 @@ pub fn border() -> Color32 {
     if dark() { Color32::from_rgb(0x2a, 0x2e, 0x36) } else { Color32::from_rgb(0xc4, 0xc8, 0xd0) }
 }
 
-/// Windows: a hovered window button (minimize, maximize) in our title strip.
+/// A hovered button on the window background: the menu bar's menus, and on Windows the
+/// window buttons (minimize, maximize) in our title strip.
 pub fn caption_hover() -> Color32 {
     if dark() { Color32::from_white_alpha(0x1a) } else { Color32::from_black_alpha(0x12) }
 }
