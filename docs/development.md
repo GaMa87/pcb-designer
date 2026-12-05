@@ -27,6 +27,14 @@ The simulation tests run against ngspice (in the test process and in worker proc
 and skip without it (with `REQUIRE_NGSPICE` set, as in CI, they fail instead). Build the version the app bundles once with
 `scripts/build-ngspice.sh` (a C compiler, make, bison, flex and patch; on Windows in an
 MSYS2 UCRT64 shell): it goes to `target/ngspice/`, where tests and `cargo run` find it.
+On Windows the shell needs Rust from the Windows PATH, and the build takes about 20
+minutes; from PowerShell:
+
+```powershell
+$env:MSYSTEM='UCRT64'; $env:CHERE_INVOKING='1'; $env:MSYS2_PATH_TYPE='inherit'
+C:\msys64\usr\bin\bash.exe -lc scripts/build-ngspice.sh
+```
+
 Without it, an installed libngspice is used. Tests that render
 offscreen skip without a GPU adapter (on Linux, Mesa's `mesa-vulkan-drivers` provides a
 software one).

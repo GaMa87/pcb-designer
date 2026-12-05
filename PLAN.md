@@ -792,7 +792,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`bundled_library`: beside the executable, or in development
   `target/ngspice/<triple>/lib` upwards from it, the triple from `sim/build.rs`), then
   the usual places (Homebrew, Linux `libngspice.so.0`, Spice64's `ngspice.dll`,
-  KiCad's bundled one).
+  KiCad's bundled one). Windows loads it with `LOAD_WITH_ALTERED_SEARCH_PATH` (absolute
+  path; `shared::open`): the default search order skips the DLL's own folder, so the
+  MinGW runtime DLLs beside `target/ngspice/…/lib/ngspice.dll` weren't found in
+  development (`LoadLibraryExW failed`) unless that folder was on PATH.
 - **Bundled ngspice:** `scripts/build-ngspice.sh` builds the release pinned in
   `scripts/ngspice.env` (checksum as Homebrew's) with our patches
   (`scripts/ngspice-patches`) into `target/ngspice/<triple>/` (about 85 s, 5.6 MB):

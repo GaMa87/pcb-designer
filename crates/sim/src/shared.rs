@@ -333,6 +333,28 @@ const PLACES: &[&str] = &[
     "/Applications/KiCad/KiCad.app/Contents/Frameworks/libngspice.0.dylib",
 ];
 
+/// Loads a library. On Windows its dependencies are looked for in its own folder first
+/// (`LOAD_WITH_ALTERED_SEARCH_PATH`, which needs an absolute path): the MinGW runtime DLLs
+/// beside `target/ngspice/…/lib/ngspice.dll` in development, or beside another
+/// installation's. The default search order only looks beside the executable and on PATH.
+///
+/// # Safety
+/// Loading runs the library's initialisers.
+unsafe fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
+    #[cfg(windows)]
+    {
+        use libloading::os::windows::{LOAD_WITH_ALTERED_SEARCH_PATH, Library};
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.into());
+        // SAFETY: as the caller's.
+        unsafe { Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH).map(Into::into) }
+    }
+    #[cfg(not(windows))]
+    // SAFETY: as the caller's.
+    unsafe {
+        libloading::Library::new(path)
+    }
+}
+
 impl Libngspice {
     /// ngspice asked to exit (a `quit`, or it gave up): no library runs any more in this
     /// process, whichever path was loaded (one instance per process).
@@ -384,7 +406,7 @@ impl Libngspice {
         // Safety: loading runs the library's initialisers; libngspice has none that
         // matter. The symbols' types are those of sharedspice.h.
         let api = unsafe {
-            let lib = libloading::Library::new(path).map_err(fail)?;
+            let lib = open(path).map_err(fail)?;
             let init = *lib.get::<Init>(b"ngSpice_Init\0").map_err(fail)?;
             let command = *lib.get::<CommandFn>(b"ngSpice_Command\0").map_err(fail)?;
             let circ = *lib.get::<Circ>(b"ngSpice_Circ\0").map_err(fail)?;
