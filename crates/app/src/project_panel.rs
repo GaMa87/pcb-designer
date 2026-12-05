@@ -673,8 +673,10 @@ pub fn open_file(path: &Path) -> std::io::Result<()> {
     let mut c = Command::new("open");
     #[cfg(target_os = "windows")]
     let mut c = {
+        use std::os::windows::process::CommandExt;
         let mut c = Command::new("cmd");
-        c.args(["/C", "start", ""]);
+        // CREATE_NO_WINDOW: no console window flashing up for `cmd`.
+        c.args(["/C", "start", ""]).creation_flags(0x0800_0000);
         c
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]

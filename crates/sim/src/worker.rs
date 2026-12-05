@@ -58,6 +58,10 @@ impl PartialEq for Worker {
     }
 }
 
+/// `CREATE_NO_WINDOW`, a Windows process creation flag.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 impl Worker {
     pub fn new(command: WorkerCommand, library: PathBuf) -> Worker {
         Worker { command, library, version: Arc::default() }
@@ -69,12 +73,12 @@ impl Worker {
         if let Some(e) = extra {
             cmd.arg(e);
         }
-        cmd.arg(&self.library)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| SimError::NotFound(format!("can't start {}: {e}", self.command.program.display())))
+        cmd.arg(&self.library).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // The app has no console on Windows (a GUI program): a console child would open a
+        // window of its own.
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, CREATE_NO_WINDOW);
+        cmd.spawn().map_err(|e| SimError::NotFound(format!("can't start {}: {e}", self.command.program.display())))
     }
 
     /// "ngspice-47", asked of a worker once.

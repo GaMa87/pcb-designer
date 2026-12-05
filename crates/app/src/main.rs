@@ -50,6 +50,10 @@
 // Desktop-only code (command line, files, MCP server) is unused in the browser build;
 // the desktop build still checks for dead code.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+// A release build on Windows is a GUI program: started from Explorer it opens no console
+// window. Run from a terminal it attaches to that one for its output
+// (`desktop::attach_console`); debug builds keep their own console.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod about;
 mod activity_ui;

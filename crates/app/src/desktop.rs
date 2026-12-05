@@ -4,12 +4,30 @@ use crate::app::{self, Options, Startup};
 use crate::{agent, icons, keymap, settings};
 use view::demo::Example;
 
+/// A Windows GUI program (the release build, see `main.rs`) has no console: run from a
+/// terminal, it writes into that terminal's. Handles a parent passed in (pipes, as for
+/// `--mcp-stdio`, or a redirected file) are kept.
+#[cfg(windows)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
+    // SAFETY: plain Win32 calls without pointers.
+    unsafe {
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_console() {}
+
 pub fn main() -> eframe::Result {
     // A simulation worker process (sim::worker), started by this app: nothing else.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--sim-worker") {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
         std::process::exit(sim::worker::worker_main(&args));
     }
+    attach_console();
     env_logger::init();
     let mut opts = Options::new(Startup::Empty);
     let mut vsync = true;

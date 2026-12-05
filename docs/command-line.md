@@ -46,5 +46,10 @@ pcb-designer export-kicad PROJECT_DIR OUT_DIR
 - `export-kicad` writes a project as a [KiCad project](kicad.md#exporting-to-kicad) into
   `OUT_DIR` and prints the report.
 
+On Windows the app opens no console window of its own, so a terminal doesn't wait for it:
+the prompt comes back at once and the output follows. To wait for a command to finish,
+pipe its output (`pcb-designer export-gerber my-board | more`, or `| Out-Host` in
+PowerShell) or start it with `start /wait` in cmd.
+
 Options for development (screenshots, scripted input, stress boards) are in
 [AGENTS.md](https://github.com/fabmax/pcb-designer/blob/main/AGENTS.md#seeing-the-app).
