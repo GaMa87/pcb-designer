@@ -543,6 +543,8 @@ pub struct PcbApp {
     pointer_filter: crate::pointer_filter::PointerFilter,
     #[cfg(target_os = "macos")]
     title_bar: title_bar::TitleBar,
+    #[cfg(windows)]
+    title_bar: crate::win_title_bar::TitleBar,
 }
 
 impl PcbApp {
@@ -674,8 +676,8 @@ impl PcbApp {
             #[cfg(target_os = "macos")]
             native_menu: crate::native_menu::NativeMenu::new(&cc.egui_ctx),
             pointer_filter: Default::default(),
-            #[cfg(target_os = "macos")]
-            title_bar: title_bar::TitleBar::default(),
+            #[cfg(any(target_os = "macos", windows))]
+            title_bar: Default::default(),
         };
         match opts.script.as_deref().map(Script::parse) {
             Some(Ok(mut s)) => {
@@ -3523,7 +3525,15 @@ impl PcbApp {
             panel.frame(margin(0)).exact_size(f32::from(gap)).show(ui, |_| {});
         } else {
             let menus = self.menus(false);
-            if let Some(cmd) = panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus)).inner {
+            // Windows: the menus in our own title strip (`win_title_bar.rs`).
+            #[cfg(windows)]
+            let picked = {
+                let (name, edited) = (self.project_name(), self.doc().is_modified());
+                self.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
+            };
+            #[cfg(not(windows))]
+            let picked = panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner;
+            if let Some(cmd) = picked {
                 self.run_menu_cmd(ui.ctx(), cmd);
             }
         }

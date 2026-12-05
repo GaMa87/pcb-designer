@@ -19,7 +19,7 @@ things to do **later**.
 | MCP | In the app (Streamable HTTP on 127.0.0.1, opt-in) and headless over stdio. Every tool goes through editor-core commands |
 | Simulation | ngspice 47, built from source and bundled: its shared library in the app (live traces), worker processes of our own for sweeps and isolation. Design in "Simulation (`sim`)" |
 | Routing | Push and shove after KiCad's PNS router (hulls, lines walked round a pusher's hull, a shove stack, spring-back by recomputing from the board at the last click). Design in "Connectivity, copper, zones, DRC" (Router, Shove) |
-| Platforms | macOS first. macOS-only chrome (native menu, title strip) is `cfg`'d; Windows/Linux keep the egui menu bar and system title bar. On Windows the release build is a GUI program (`windows_subsystem`, so Explorer opens no console); run from a terminal it attaches to that console when it was given no std handles (`desktop::attach_console`), and pipes passed in (`--mcp-stdio`) stay as they are. The terminal doesn't wait for a GUI program. Debug builds keep the console subsystem. Console children (ngspice workers, `cmd /C start`) are spawned with `CREATE_NO_WINDOW`, else each would open a window |
+| Platforms | macOS first. macOS-only chrome (native menu, title strip) is `cfg`'d; Windows has its own title strip with the egui menus in it (`win_title_bar.rs`); Linux keeps the egui menu bar and the system title bar. On Windows the release build is a GUI program (`windows_subsystem`, so Explorer opens no console); run from a terminal it attaches to that console when it was given no std handles (`desktop::attach_console`), and pipes passed in (`--mcp-stdio`) stay as they are. The terminal doesn't wait for a GUI program. Debug builds keep the console subsystem. Console children (ngspice workers, `cmd /C start`) are spawned with `CREATE_NO_WINDOW`, else each would open a window |
 | Web | Experimental browser build of the app (wasm, WebGPU only), on the `web` branch. Desktop has priority: nothing may get worse there for the web. Design in "Web (browser build)" |
 | CI | GitHub Actions. `ci.yml`: fmt and clippy (`-D warnings`) on Linux, on the latest stable Rust (update locally with `rustup update` when its new lints fire), `cargo test --workspace` on macOS, Linux and Windows (`--no-fail-fast`) for pushes to main and pull requests (on Linux with Mesa's software Vulkan for offscreen rendering). `.github/actions/ngspice` builds the bundled ngspice with `scripts/build-ngspice.sh` on every OS (Windows in MSYS2 UCRT64, its `lib/` put on `PATH` for the MinGW runtime DLLs), cached by the script, version and patches, so the simulation tests run everywhere (`REQUIRE_NGSPICE` turns their skip without ngspice, `sim::skip_without_ngspice`, into a failure); it comes after `rust-cache`, whose post step cleans `target/` after this cache is saved. `release.yml` (manual, or a `v*` tag, which also publishes a GitHub Release): the ad-hoc signed `.app` for Apple Silicon (`bundle-macos.sh`: ngspice in `Contents/Frameworks` and `PlugIns/ngspice`, each signed before the app), and a `pcb-designer/` folder for Linux (`lib/libngspice.so.0`, `lib/ngspice/*.cm`; the binary's debug info stripped: the release profile's line tables would make it 4× the size; symbols stay) and Windows x86_64 (`ngspice.dll` and MinGW's runtime DLLs beside the exe, `ngspice\*.cm`), each with ngspice's COPYING. Linux system packages are in `.github/actions/linux-deps`. Dependabot (`.github/dependabot.yml`) opens weekly update PRs: egui's family with wgpu, winit and muda in one, other minor/patch crates in one, majors alone, actions in one. Cargo counts 0.x → 0.y as minor, so a breaking 0.x bump can hold up the grouped PR: split it off then. Tests that need a GPU adapter skip without one |
 
@@ -1957,6 +1957,27 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   or a window appearance change swaps our visuals for egui's defaults. Gotcha: winit
   delivers a click on an unfocused window as press, release, release; in one frame egui
   saw a double-click and zoomed. `pointer_filter.rs` drops releases without a press.
+- **Windows window** (`win_title_bar.rs`): our strip (icon, the egui menus, the project
+  name with a dot when unsaved, min/max/close) in place of the system title bar, with the
+  native frame kept (shadow, rounded corners, resize borders outside the window, Snap).
+  A `SetWindowSubclass` over winit's window procedure, installed on the first frame:
+  `WM_NCCALCSIZE` lets the default proc compute the frame, then puts the top back (inset by
+  the frame height when maximized: the window then reaches past the screen's edge);
+  `WM_NCHITTEST` answers from the `Layout` the strip publishes each frame (physical
+  pixels of the client area; pure, unit-tested): the top frame height resizes (not when
+  maximized), the window buttons are `HTMINBUTTON`/`HTMAXBUTTON`/`HTCLOSE` (Snap layouts
+  need `HTMAXBUTTON`), the menu buttons `HTCLIENT`, the rest `HTCAPTION` (drag,
+  double-click, system menu by Windows), everything `HTCLIENT` while an egui popup is
+  open (so a click closes it). Gotchas: mouse input on the window buttons comes as
+  `WM_NC*` messages egui never sees, so the subclass tracks hover (`TrackMouseEvent`
+  with `TME_NONCLIENT` for the leave) and the press, repaints through a stored
+  `egui::Context`, and posts `WM_SYSCOMMAND` on release; it swallows the button
+  down/double-click messages, as Windows' default handling would draw classic buttons.
+  egui's `MenuBar` takes the full width: `menu::bar_ui` returns its buttons' extent for
+  the hit test. The title bar turning into client area grows the client by its height:
+  `install` shrinks the window (or its restored placement when maximized) by that much,
+  so the saved size stays the size. `SetTheme` follows the app theme (DWM border, system
+  menu). Not tested on Windows 10 (DWM draws no top border there for this layout).
 - **App icon:** `cargo run -p render --example app_icon -- crates/app/assets/icon.png`
   (committed; deterministic). Drawn on black and white to recover alpha; the squircle is
   two offset triangle fans so their hairline gaps cover each other. Used as the window

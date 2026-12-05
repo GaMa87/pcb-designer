@@ -118,6 +118,8 @@ mod web;
 mod web_store;
 #[cfg(any(target_arch = "wasm32", test))]
 mod wheel;
+#[cfg(windows)]
+mod win_title_bar;
 mod workspace;
 
 #[cfg(not(target_arch = "wasm32"))]

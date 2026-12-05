@@ -8,6 +8,15 @@ any name holding a `project.pcbproj` and the design's JSON files (`library.json`
 `schematic.json`, `board.json`), plus the SVG files of its images in `images/`. **File → Open** (⌘O) opens one, ⌘S saves it; Save As
 asks for a new folder (or an existing project's).
 
+## Title bar and menus
+
+The menus are in the system menu bar on macOS. On Windows they sit in the window's title
+bar, next to the app icon, with the project's name in the middle (a dot marks unsaved
+changes) and the window buttons on the right: drag the empty part of the bar to move the
+window, double-click it to maximize, right-click it for the window menu, and hover the
+maximize button for Windows 11's snap layouts. On Linux the menus are in a bar below the
+system's title bar.
+
 ## Tool bars
 
 Each editor has its tools in a bar at the top left of the canvas; hovering a button shows

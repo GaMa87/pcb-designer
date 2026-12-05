@@ -390,14 +390,18 @@ pub fn entries_menu_ui(ui: &mut egui::Ui, entries: &[Entry]) -> Option<Cmd> {
 }
 
 /// Draws the menus as an egui menu bar. Returns the picked command.
-pub fn bar_ui(ui: &mut egui::Ui, menus: &[Menu]) -> Option<Cmd> {
+/// The menu bar: the command picked, and the area of its menu buttons (the bar itself
+/// takes the full width).
+pub fn bar_ui(ui: &mut egui::Ui, menus: &[Menu]) -> (Option<Cmd>, egui::Rect) {
     let mut picked = None;
+    let mut buttons = egui::Rect::NOTHING;
     egui::MenuBar::new().ui(ui, |ui| {
         for m in menus {
-            ui.menu_button(&m.title, |ui| entries_ui(ui, &m.entries, &mut picked));
+            let r = ui.menu_button(&m.title, |ui| entries_ui(ui, &m.entries, &mut picked));
+            buttons = buttons.union(r.response.rect);
         }
     });
-    picked
+    (picked, buttons)
 }
 
 fn entries_ui(ui: &mut egui::Ui, entries: &[Entry], picked: &mut Option<Cmd>) {

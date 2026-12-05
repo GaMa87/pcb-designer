@@ -67,6 +67,20 @@ pub fn border() -> Color32 {
     if dark() { Color32::from_rgb(0x2a, 0x2e, 0x36) } else { Color32::from_rgb(0xc4, 0xc8, 0xd0) }
 }
 
+/// Windows: a hovered window button (minimize, maximize) in our title strip.
+pub fn caption_hover() -> Color32 {
+    if dark() { Color32::from_white_alpha(0x1a) } else { Color32::from_black_alpha(0x12) }
+}
+
+/// Windows: a pressed window button.
+pub fn caption_pressed() -> Color32 {
+    if dark() { Color32::from_white_alpha(0x10) } else { Color32::from_black_alpha(0x0c) }
+}
+
+/// Windows: the close button hovered and pressed (Windows 11's red, in both themes).
+pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
+pub const CLOSE_PRESSED: Color32 = Color32::from_rgb(0xb2, 0x27, 0x1a);
+
 /// Gap between panels (points).
 pub const GAP: i8 = 6;
 /// Corner radius of panels and tab groups.
@@ -308,10 +322,11 @@ pub fn visuals() -> Visuals {
     v
 }
 
-/// macOS: the window's appearance (native buttons, edge highlight) follows the app theme,
-/// since our title strip replaces the system's.
+/// macOS and Windows: the window's appearance (native buttons and edge highlight on macOS,
+/// the frame's border and the system menu on Windows) follows the app theme, since our
+/// title strip replaces the system's.
 pub fn apply_to_window(ctx: &egui::Context) {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", windows)) {
         let t = if dark() { egui::SystemTheme::Dark } else { egui::SystemTheme::Light };
         ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(t));
     }
