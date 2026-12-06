@@ -17,6 +17,15 @@ window, double-click it to maximize, right-click it for the window menu, and hov
 maximize button for Windows 11's snap layouts. On Linux the menus are in a bar below the
 system's title bar.
 
+## Several windows
+
+A window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
+opens another one with a new project; on macOS the Dock icon's menu has **New Window**
+too. Each window is a separate instance of the app, so a crash in one leaves the others
+running. Settings changed in one window are saved without undoing what another window
+saved; a window applies them at its next start. With the MCP server on in several
+windows, each finds its own port (see [Agents](agents.md)).
+
 ## Tool bars
 
 Each editor has its tools in a bar at the top left of the canvas; hovering a button shows
@@ -120,8 +129,9 @@ once; each page has a **Reset to defaults**.
   are not. Reset forgets them.
 - **Agent access:** start or stop the MCP server, its port, starting it on launch, and the
   commands and config to connect a client.
-- **Libraries:** the most library tabs open at once (1–50, 10 by default), and where
-  KiCad's libraries are downloaded to.
+- **Libraries:** the most library tabs open at once (1–50, 10 by default), KiCad's
+  libraries (download, updates, more folders), the library cache folder, and whether LCSC
+  parts are offered.
 - **Simulation:** run simulations in the app or in a separate process; another ngspice
   library (empty: the one that comes with the app); shows what's in use with its version.
 

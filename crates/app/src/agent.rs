@@ -73,12 +73,17 @@ fn truncated(mut text: String, max: usize) -> String {
     text
 }
 
+/// How many ports after the configured one [`Agent::start`] tries.
+const PORT_TRIES: u16 = 20;
+
 /// Server state owned by the app.
 pub struct Agent {
     server: Option<(McpServer, Receiver<Call>)>,
     pub port: u16,
     pub offscreen: Option<Offscreen>,
     pub error: Option<String>,
+    /// The port was taken (another instance of the app): which one is used instead.
+    pub note: Option<String>,
     /// Calls of this session, oldest first.
     pub activity: std::collections::VecDeque<ActivityEntry>,
     /// Calls answered later, by their entry's `seq`: their answers pass through here so the
@@ -94,6 +99,7 @@ impl Agent {
             port,
             offscreen: None,
             error: None,
+            note: None,
             activity: Default::default(),
             pending: Vec::new(),
             next_seq: 0,
@@ -112,14 +118,30 @@ impl Agent {
         if self.server.is_some() {
             return;
         }
-        let ctx = ctx.clone();
-        match McpServer::start(self.port, Arc::new(move || ctx.request_repaint())) {
-            Ok(s) => {
-                self.error = None;
-                self.server = Some(s);
+        let wake: mcp::server::Waker = {
+            let ctx = ctx.clone();
+            Arc::new(move || ctx.request_repaint())
+        };
+        self.note = None;
+        // A port taken (another instance of the app runs a server): the next free one.
+        let mut first_error = None;
+        for port in (self.port..=self.port.saturating_add(PORT_TRIES)).filter(|&p| p != 0) {
+            match McpServer::start(port, wake.clone()) {
+                Ok(s) => {
+                    self.error = None;
+                    if port != self.port {
+                        self.note = Some(format!(
+                            "Port {} is in use (another PCB Designer window?), so this window uses {port}.",
+                            self.port
+                        ));
+                    }
+                    self.server = Some(s);
+                    return;
+                }
+                Err(e) => _ = first_error.get_or_insert(e),
             }
-            Err(e) => self.error = Some(e),
         }
+        self.error = first_error;
     }
 
     pub fn stop(&mut self) {
@@ -336,6 +358,19 @@ impl Host for AppHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_taken_port_moves_the_server_to_the_next() {
+        // Another app holds the port.
+        let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let mut agent = Agent::new(port);
+        agent.start(&egui::Context::default());
+        let url = agent.url().expect("running");
+        assert!(!url.contains(&format!(":{port}/")), "{url}");
+        assert!(agent.note.as_deref().is_some_and(|n| n.contains(&port.to_string())));
+        assert_eq!(agent.error, None);
+    }
 
     #[test]
     fn tool_names_and_truncation() {

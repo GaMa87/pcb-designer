@@ -465,6 +465,9 @@ pub struct PcbApp {
     allow_close: bool,
     keymap: Keymap,
     settings: Settings,
+    /// The settings as this app last loaded or saved them: a save writes only what
+    /// changed since (other running instances save theirs too).
+    settings_base: Settings,
     settings_win: SettingsWindow,
     /// The port `--mcp` / `--mcp-port` gave (over the settings' one, for this run).
     mcp_port: Option<u16>,
@@ -550,6 +553,7 @@ impl PcbApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: Options) -> Self {
         crate::settings::migrate_library_cache();
         let mut settings = Settings::load();
+        let mut settings_base = settings.clone();
         settings.dock.normalize();
         view::style::set_theme(settings.theme);
         for e in view::style::Editor::ALL {
@@ -573,7 +577,7 @@ impl PcbApp {
             Startup::Open(path) => match Document::open(&path) {
                 Ok(doc) => {
                     settings.add_recent(doc.path.as_deref().unwrap_or(&path));
-                    let _ = settings.save();
+                    let _ = settings.save_changes(&mut settings_base);
                     doc
                 }
                 Err(e) => {
@@ -652,6 +656,7 @@ impl PcbApp {
             allow_close: false,
             keymap,
             settings,
+            settings_base,
             settings_win: SettingsWindow::default(),
             mcp_port: opts.mcp,
             tools_changed: None,
@@ -1289,6 +1294,14 @@ impl PcbApp {
         }
     }
 
+    /// Another instance of the app, with a new project.
+    fn new_window(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = crate::desktop::spawn_window() {
+            self.set_status(format!("No new window: {e}"));
+        }
+    }
+
     fn open(&mut self) {
         if !self.confirm_discard(Self::open) {
             return;
@@ -1549,7 +1562,7 @@ impl PcbApp {
         if self.screenshot.is_some() || self.script.is_some() {
             return;
         }
-        if let Err(e) = self.settings.save() {
+        if let Err(e) = self.settings.save_changes(&mut self.settings_base) {
             self.set_status(format!("Settings not saved: {e}"));
         }
     }
@@ -3299,6 +3312,7 @@ impl PcbApp {
         }
         let key_action = match action {
             Action::New => return self.new_document(),
+            Action::NewWindow => return self.new_window(),
             Action::Settings => {
                 self.settings_win.show(None, &mut self.settings);
                 return;
@@ -3431,7 +3445,12 @@ impl PcbApp {
     fn lib_action(&mut self, tab: u64, action: Action) -> bool {
         let Some(key) = self.lib_of_tab(tab).map(|l| l.key) else { return false };
         match action {
-            Action::New | Action::Open | Action::Settings | Action::ExportGerber | Action::ExportSchematicPdf => {
+            Action::New
+            | Action::NewWindow
+            | Action::Open
+            | Action::Settings
+            | Action::ExportGerber
+            | Action::ExportSchematicPdf => {
                 return false;
             }
             Action::Save | Action::SaveAs => {
@@ -3495,6 +3514,7 @@ impl PcbApp {
             Action::ToolMeasure => tool_msg(&mut l, Tool::Measure),
             Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => None,
             Action::New
+            | Action::NewWindow
             | Action::Open
             | Action::Save
             | Action::SaveAs
@@ -3710,6 +3730,7 @@ impl PcbApp {
         let status = AgentStatus {
             url: self.agent.url(),
             error: self.agent.error.clone(),
+            note: self.agent.note.clone(),
             headless_command: self.headless_command(),
         };
         let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status, &mut self.kicad);

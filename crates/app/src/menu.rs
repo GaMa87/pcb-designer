@@ -177,8 +177,11 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
     recent.extend([Entry::Separator, item("Clear list", Cmd::ClearRecent)]);
     let (save, save_as) =
         if s.library_focus { ("Save library", "Save library as…") } else { ("Save project", "Save project as…") };
-    let mut file = vec![
-        action("New project", Action::New, true),
+    let mut file = vec![action("New project", Action::New, true)];
+    if Action::NewWindow.available() {
+        file.push(action("New window", Action::NewWindow, true));
+    }
+    file.extend([
         action("Open project…", Action::Open, true),
         Entry::Sub { label: "Open recent".into(), enabled: !s.recent.is_empty(), entries: recent },
         Entry::Sub {
@@ -198,7 +201,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
         action("Export Gerber files", Action::ExportGerber, true),
         action("Export schematic PDF", Action::ExportSchematicPdf, true),
         item("Export KiCad project…", Cmd::ExportKicadProject),
-    ];
+    ]);
     // A page isn't quit (the browser closes it).
     if !s.native && !cfg!(target_arch = "wasm32") {
         file.extend([Entry::Separator, item("Quit", Cmd::Quit)]);

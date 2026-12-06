@@ -21,6 +21,22 @@ fn attach_console() {
 #[cfg(not(windows))]
 fn attach_console() {}
 
+/// Start another instance of the app (File → New window), with a new project and its
+/// window offset from this one's. Directly started, so macOS doesn't bring this
+/// instance forward instead.
+pub fn spawn_window() -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?).arg(NEW_WINDOW).spawn()?;
+    // Reaped when it quits.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// The argument [`spawn_window`] starts the app with.
+const NEW_WINDOW: &str = "--new-window";
+
+/// How far a new window sits from the last closed one's place (points).
+const CASCADE: f32 = 32.0;
+
 pub fn main() -> eframe::Result {
     // A simulation worker process (sim::worker), started by this app: nothing else.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--sim-worker") {
@@ -32,6 +48,7 @@ pub fn main() -> eframe::Result {
     let mut opts = Options::new(Startup::Empty);
     let mut vsync = true;
     let mut stdio = false;
+    let mut cascade = false;
     let mut args = std::env::args().skip(1);
     if std::env::args().nth(1).as_deref() == Some("export-gerber") {
         let usage = || {
@@ -114,6 +131,7 @@ pub fn main() -> eframe::Result {
             "--mcp-stdio" => stdio = true,
             "--stress" => opts.startup = Startup::Stress(args.next().and_then(|v| v.parse().ok()).unwrap_or(2_000)),
             "--no-vsync" => vsync = false,
+            NEW_WINDOW => cascade = true,
             "--side-by-side" => opts.side_by_side = true,
             "--screenshot" => opts.screenshot = args.next(),
             "--frames" => opts.screenshot_frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(30),
@@ -177,7 +195,8 @@ pub fn main() -> eframe::Result {
     {
         viewport = viewport.with_inner_size([w.size[0].max(800.0), w.size[1].max(500.0)]);
         if let Some(pos) = w.pos {
-            viewport = viewport.with_position(pos);
+            let offset = if cascade { CASCADE } else { 0.0 };
+            viewport = viewport.with_position([pos[0] + offset, pos[1] + offset]);
         }
         viewport = viewport.with_maximized(w.maximized).with_fullscreen(w.fullscreen);
     }

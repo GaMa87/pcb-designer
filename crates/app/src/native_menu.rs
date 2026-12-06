@@ -30,6 +30,44 @@ pub struct NativeMenu {
     events: Receiver<MenuEvent>,
     /// Picked since the last sync: macOS toggles check items itself, so state is reset.
     stale: bool,
+    /// The Dock icon's menu (kept alive: AppKit gets its NSMenu).
+    _dock: muda::Menu,
+}
+
+/// Menu id of the Dock menu's New window.
+const DOCK_NEW_WINDOW: &str = "dock-new-window";
+
+/// The Dock icon's menu: New window. AppKit asks the application delegate for it
+/// (`applicationDockMenu:`); winit's delegate has no such method, so it is added to the
+/// delegate's class here.
+fn dock_menu() -> muda::Menu {
+    use std::sync::atomic::{AtomicPtr, Ordering};
+
+    use muda::ContextMenu;
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+
+    static MENU: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
+    extern "C-unwind" fn dock_menu(_this: *mut AnyObject, _sel: Sel, _app: *mut AnyObject) -> *mut AnyObject {
+        MENU.load(Ordering::Relaxed).cast()
+    }
+
+    let menu = muda::Menu::new();
+    let _ = menu.append(&MenuItem::with_id(DOCK_NEW_WINDOW, "New Window", true, None));
+    MENU.store(menu.ns_menu(), Ordering::Relaxed);
+    match AnyClass::get(c"WinitApplicationDelegate") {
+        // SAFETY: the function has the method's signature (`- (NSMenu *)applicationDockMenu:
+        // (NSApplication *)sender`, types "@@:@") and returns a menu `menu` keeps alive.
+        Some(class) => unsafe {
+            let imp: Imp = std::mem::transmute::<
+                extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> *mut AnyObject,
+                Imp,
+            >(dock_menu);
+            let class = class as *const AnyClass as *mut AnyClass;
+            objc2::ffi::class_addMethod(class, objc2::sel!(applicationDockMenu:), imp, c"@@:@".as_ptr());
+        },
+        None => log::warn!("no Dock menu: winit's application delegate class not found"),
+    }
+    menu
 }
 
 /// Picking a native entry.
@@ -54,6 +92,7 @@ impl NativeMenu {
             shown: Vec::new(),
             events,
             stale: false,
+            _dock: dock_menu(),
         }
     }
 
@@ -133,6 +172,10 @@ impl NativeMenu {
         let mut out = Vec::new();
         while let Ok(e) = self.events.try_recv() {
             self.stale = true;
+            if e.id.as_ref() == DOCK_NEW_WINDOW {
+                out.push(Picked::Cmd(Cmd::Action(crate::keymap::Action::NewWindow)));
+                continue;
+            }
             let Some(Some((cmd, shortcut))) = e.id.as_ref().parse::<usize>().ok().and_then(|i| self.cmds.get(i)) else {
                 continue;
             };

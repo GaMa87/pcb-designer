@@ -226,6 +226,8 @@ pub enum AgentCmd {
 pub struct AgentStatus {
     pub url: Option<String>,
     pub error: Option<String>,
+    /// Why the server listens on another port than the setting's.
+    pub note: Option<String>,
     pub headless_command: String,
 }
 
@@ -593,6 +595,9 @@ impl SettingsWindow {
         });
         if let Some(e) = &agent.error {
             ui.label(RichText::new(e).color(theme::warn()));
+        }
+        if let Some(n) = agent.note.as_ref().filter(|_| agent.url.is_some()) {
+            ui.label(RichText::new(n).color(theme::text_dim()));
         }
         rows.row(ui, "Port", Some("Listens on 127.0.0.1 only. --mcp-port overrides it for one run."), |ui| {
             let text = self.port_text.get_or_insert_with(|| settings.mcp.port.to_string());

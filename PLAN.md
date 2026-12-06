@@ -2127,8 +2127,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   worked on). `follow_visible_tabs` (every frame) drops focus from hidden tabs. `works_while_typing` for window-level actions.
 - **Settings** (`settings.rs`, `PCB_DESIGNER_CONFIG` overrides the folder): theme, unit,
   recent projects, changed key bindings, dock, window, MCP port and start-on-launch,
-  KiCad download folder, remembered tool settings, the Settings window's page and size,
+  library cache folder, remembered tool settings, the Settings window's page and size,
   the most library tabs.
+  Saves merge (`Settings::save_changes`, `PcbApp::settings_base`): each top-level field
+  this app changed since it loaded or last saved is written over the file's, the rest
+  is kept, and `recent` is merged, so several running instances don't undo each other.
+  Other instances' changes aren't applied live (only at the next start).
   One broken field makes the whole file fall back to defaults, which is why the tool
   settings are kept as untyped JSON values (`tools`, by family).
 - **Settings window** (`settings_ui.rs`): a category list with a search field, the page
@@ -2157,6 +2161,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   Edited with `color_edit` (app): a swatch with our own picker popup (egui's has a copy
   button whose glyph our fonts lack) and the hex code, editable (pasted codes apply while
   typing, `#` optional).
+- **Several windows:** one project per window and process. File → New window
+  (`Action::NewWindow`, Cmd+Shift+N) starts the executable again
+  (`desktop::spawn_window`, `--new-window`: an empty project, the saved window position
+  offset by `CASCADE`); a started process isn't redirected by LaunchServices, which
+  would focus a running app opened from Finder or the Dock. The Dock menu's New Window
+  (`native_menu::dock_menu`) adds `applicationDockMenu:` to winit's
+  `WinitApplicationDelegate` class at runtime (`class_addMethod`) and returns a muda
+  menu, whose item comes back through muda's events. Gotcha: that relies on winit's
+  delegate class name. A taken MCP port moves the server to the next free one (up to 20
+  tries, `Agent::note` says so). Recovery slots are per process already.
 - **Window** size, position, maximized and fullscreen are tracked every frame
   (`track_window`) and saved in `on_exit` (eframe persistence stays off). Scripted and
   screenshot runs keep 1600×1000 and never write settings or workspaces. A position on a

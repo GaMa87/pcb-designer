@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     New,
+    /// Another window: a second instance of the app with a new project (desktop).
+    NewWindow,
     Open,
     Save,
     SaveAs,
@@ -116,6 +118,7 @@ pub enum Context {
 impl Action {
     pub const ALL: &[Action] = &[
         Action::New,
+        Action::NewWindow,
         Action::Open,
         Action::Save,
         Action::SaveAs,
@@ -206,6 +209,7 @@ impl Action {
     pub fn label(self) -> &'static str {
         match self {
             Action::New => "New project",
+            Action::NewWindow => "New window",
             Action::Open => "Open project",
             Action::Save => "Save",
             Action::SaveAs => "Save as",
@@ -346,6 +350,9 @@ impl Action {
 
     /// Whether this build has the action (the Files panel is the browser's).
     pub fn available(self) -> bool {
+        if self == Action::NewWindow {
+            return !cfg!(target_arch = "wasm32");
+        }
         crate::dock::Panel::of_action(self).is_none_or(|p| p.available())
     }
 
@@ -366,6 +373,7 @@ impl Action {
         matches!(
             self,
             Action::New
+                | Action::NewWindow
                 | Action::Open
                 | Action::Save
                 | Action::SaveAs
@@ -504,6 +512,7 @@ impl Default for Keymap {
         use Shortcut as S;
         let bindings = [
             (Action::New, vec![S::cmd(Key::N)]),
+            (Action::NewWindow, vec![S::cmd_shift(Key::N)]),
             (Action::Open, vec![S::cmd(Key::O)]),
             (Action::Save, vec![S::cmd(Key::S)]),
             (Action::SaveAs, vec![S::cmd_shift(Key::S)]),

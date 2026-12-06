@@ -22,7 +22,8 @@ The server is off by default.
 The server only listens on 127.0.0.1 and rejects requests from web pages (browser
 `Origin`) and foreign `Host` names. While it is enabled, any local program can edit the
 open project, so only turn it on when you need it. **Settings → Agent access** sets the
-port and whether it starts on launch.
+port and whether it starts on launch. When another window of the app already uses the
+port, the server takes the next free one; Settings → Agent access shows which.
 
 ## Headless
 

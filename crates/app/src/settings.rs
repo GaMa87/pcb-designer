@@ -175,9 +175,58 @@ impl Settings {
         }
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    /// Save what changed since `base` (the settings as this app loaded or last saved
+    /// them), keeping what other running instances of the app saved meanwhile.
+    pub fn save_changes(&self, base: &mut Settings) -> Result<(), String> {
         let path = Self::path().ok_or("no configuration folder")?;
-        self.save_to(&path)
+        self.save_changes_to(base, &path)
+    }
+
+    /// [`save_changes`](Self::save_changes) to `path`. Each top-level setting is
+    /// written when this app changed it, else the file's is kept; the recent projects
+    /// are merged (the ones added here first, the ones removed here left out).
+    pub fn save_changes_to(&self, base: &mut Settings, path: &Path) -> Result<(), String> {
+        use serde_json::{Map, Value};
+        let object = |s: &Settings| match serde_json::to_value(s) {
+            Ok(Value::Object(m)) => m,
+            _ => Map::new(),
+        };
+        let (ours, before) = (object(self), object(base));
+        // Unreadable or missing: all of ours.
+        let on_disk = model::fs::read_to_string(path)
+            .ok()
+            .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
+            .map(|s| (object(&s), s.recent));
+        let merged = match on_disk {
+            None => self.clone(),
+            Some((mut disk, disk_recent)) => {
+                for key in ours.keys().chain(before.keys()) {
+                    if ours.get(key) != before.get(key) {
+                        match ours.get(key) {
+                            Some(v) => disk.insert(key.clone(), v.clone()),
+                            None => disk.remove(key),
+                        };
+                    }
+                }
+                let mut merged: Settings = serde_json::from_value(Value::Object(disk)).unwrap_or_else(|_| self.clone());
+                if self.recent != base.recent {
+                    let added = self.recent.iter().filter(|p| !base.recent.contains(p));
+                    let kept = disk_recent.iter().filter(|p| !base.recent.contains(p) || self.recent.contains(p));
+                    let mut recent: Vec<PathBuf> = Vec::new();
+                    for p in added.chain(kept).chain(&self.recent) {
+                        if !recent.contains(p) {
+                            recent.push(p.clone());
+                        }
+                    }
+                    recent.truncate(RECENT);
+                    merged.recent = recent;
+                }
+                merged
+            }
+        };
+        merged.save_to(path)?;
+        *base = self.clone();
+        Ok(())
     }
 
     pub fn save_to(&self, path: &Path) -> Result<(), String> {
@@ -280,6 +329,38 @@ mod tests {
         assert_eq!(s.lcsc_cache(), Some("/cache/lcsc".into()));
         let old = Settings { kicad_dir: Some("/old".into()), ..s };
         assert_eq!(old.kicad_dir(), Some("/old".into()), "the older setting still counts");
+    }
+
+    #[test]
+    fn two_running_apps_keep_each_others_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let (p1, p2, p3) = (dir.path().join("p1"), dir.path().join("p2"), dir.path().join("p3"));
+        Settings { recent: vec![p1.clone()], ..Default::default() }.save_to(&path).unwrap();
+        // Both start with the same file.
+        let mut a = Settings::load_from(&path);
+        let mut a_base = a.clone();
+        let mut b = Settings::load_from(&path);
+        let mut b_base = b.clone();
+
+        a.theme = Theme::Light;
+        a.add_recent(&p2);
+        a.save_changes_to(&mut a_base, &path).unwrap();
+        b.unit = Unit::Mil;
+        b.add_recent(&p3);
+        b.save_changes_to(&mut b_base, &path).unwrap();
+        let saved = Settings::load_from(&path);
+        assert_eq!((saved.theme, saved.unit), (Theme::Light, Unit::Mil));
+        assert_eq!(saved.recent, vec![p3.clone(), p2.clone(), p1.clone()]);
+
+        // A list cleared in one app keeps what the other added since.
+        a.recent.clear();
+        a.save_changes_to(&mut a_base, &path).unwrap();
+        assert_eq!(Settings::load_from(&path).recent, vec![p3]);
+        // Unchanged settings aren't written back: b's theme stays the file's.
+        b.crosshair = true;
+        b.save_changes_to(&mut b_base, &path).unwrap();
+        assert_eq!(Settings::load_from(&path).theme, Theme::Light);
     }
 
     #[test]
