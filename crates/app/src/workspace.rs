@@ -1,6 +1,8 @@
 //! The per-project workspace: the editor tabs and their splits, each view's camera and
 //! hidden layers, the library item tabs' cameras and recency, the routing layer, the
-//! simulation the Simulation panel shows and the Project panel's expanded nodes. Saved in the project folder as
+//! simulation the Simulation panel shows, the Project panel's expanded nodes, the panels
+//! (`dock`), the window's frame and the schematic and board tool settings. The settings
+//! keep the last used of the latter three, for projects that have none yet. Saved in the project folder as
 //! `.pcb-designer/workspace.json`; the folder ignores itself for git (a `.gitignore`
 //! with `*`). It is written on save, when the project closes and on quit, and is never
 //! part of the project's edits or undo.
@@ -120,6 +122,27 @@ pub struct Workspace {
     /// The Project panel's expanded nodes (`None`: never saved, the defaults).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree: Option<Vec<TreeRef>>,
+    /// The panels: which are open, where, their sizes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dock: Option<crate::dock::Dock>,
+    /// The window's frame, used when a window starts with the project.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<crate::settings::WindowState>,
+    /// Remembered tool settings of the [`PROJECT_TOOLS`] families
+    /// (`Settings::tools`' form).
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub tools: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// The tool settings a project keeps (track widths, layers… of its own); the library
+/// editors' stay app-wide (libraries are shared between projects).
+pub const PROJECT_TOOLS: [&str; 2] = ["schematic", "board"];
+
+/// The window frame saved with the project at `path` (a folder or its
+/// `project.pcbproj`).
+pub fn window_of(path: &Path) -> Option<crate::settings::WindowState> {
+    let dir = if model::fs::is_dir(path) { path } else { path.parent()? };
+    Workspace::load(dir)?.window
 }
 
 /// Where a project folder's workspace lives.
@@ -383,12 +406,22 @@ mod tests {
                 TreeRef::Category(LibRef::Project, crate::project_panel::Group::Parts, 42),
                 TreeRef::Item(LibRef::Builtin, ObjectId::LibPart(analysis)),
             ]),
+            dock: Some(crate::dock::Dock::default()),
+            window: Some(crate::settings::WindowState {
+                pos: Some([10.0, 20.0]),
+                size: [1300.0, 900.0],
+                maximized: false,
+                fullscreen: false,
+            }),
+            tools: [("board".to_string(), serde_json::json!({"route_mode": "walkaround"}))].into(),
             ..Default::default()
         };
         ws.save(dir.path()).unwrap();
         // The form written by hand-made workspaces too.
         let json = std::fs::read_to_string(path(dir.path())).unwrap();
         assert!(json.contains("\"project\"") && json.contains("\"category\""), "{json}");
+        assert_eq!(window_of(dir.path()).map(|w| w.size), Some([1300.0, 900.0]));
+        assert_eq!(window_of(&dir.path().join("project.pcbproj")).map(|w| w.size), Some([1300.0, 900.0]));
         assert_eq!(Workspace::load(dir.path()), Some(ws));
         let ignore = std::fs::read_to_string(dir.path().join(".pcb-designer/.gitignore")).unwrap();
         assert_eq!(ignore, "*\n");

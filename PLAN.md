@@ -2194,8 +2194,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   tabs' cameras least recently used first (`items`, their recency), the routing layer,
   the Project panel's expanded nodes (`tree`: `TreeRef`, `NodeId` with libraries as
   `LibRef`, sorted; absent: the defaults, applied once per project through
-  `ProjectPanel::expanded_set`). Panels (open, sizes, places) are app-wide, in the
-  settings (`dock`), not per project.
+  `ProjectPanel::expanded_set`), the panels (`dock`), the window frame (`window`, read
+  in `desktop::main` for the startup project via `workspace::window_of`; opening another
+  project in a running window doesn't move it) and the `PROJECT_TOOLS` families of the
+  remembered tool settings (schematic, board; the library and array ones stay app-wide).
+  The settings keep the last used of these three as the start for projects without
+  them (no migration: nothing left the settings). Scripted and screenshot runs don't
+  apply a project's dock or tools (`--panel`, predictable tools).
   Saved on save, before another project replaces it and in `on_exit`; restored in
   `replace_document` and at startup (not with `--side-by-side`). Tabs that no longer
   resolve (deleted sheets, libraries not loaded) are dropped; a layout with nothing left

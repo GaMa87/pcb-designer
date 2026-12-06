@@ -1,7 +1,7 @@
 //! The desktop entry: command line, the window, and the headless commands (see `main.rs`).
 
 use crate::app::{self, Options, Startup};
-use crate::{agent, icons, keymap, settings};
+use crate::{agent, icons, keymap, settings, workspace};
 use view::demo::Example;
 
 /// A Windows GUI program (the release build, see `main.rs`) has no console: run from a
@@ -192,14 +192,23 @@ pub fn main() -> eframe::Result {
         Err(e) => log::warn!("app icon: {e}"),
     }
     // macOS: the content extends under a transparent title bar; `title_bar.rs` draws it.
-    // The window as last closed (scripted runs keep the fixed size).
+    // The window as the project's last closed, else the last window closed (scripted
+    // runs keep the fixed size).
+    let saved = settings::Settings::load();
+    let project = match &opts.startup {
+        Startup::Open(path) => Some(path.clone()),
+        Startup::Last => saved.last_project.clone(),
+        _ => None,
+    };
+    let project_window = project.as_deref().and_then(workspace::window_of);
     if opts.screenshot.is_none()
         && opts.script.is_none()
-        && let Some(w) = settings::Settings::load().window
+        && let Some(w) = project_window.or(saved.window)
     {
         viewport = viewport.with_inner_size([w.size[0].max(800.0), w.size[1].max(500.0)]);
         if let Some(pos) = w.pos {
-            let offset = if cascade { CASCADE } else { 0.0 };
+            // A new window sits off the last one, unless its project has its own place.
+            let offset = if cascade && project_window.is_none() { CASCADE } else { 0.0 };
             viewport = viewport.with_position([pos[0] + offset, pos[1] + offset]);
         }
         viewport = viewport.with_maximized(w.maximized).with_fullscreen(w.fullscreen);

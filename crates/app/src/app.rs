@@ -1075,6 +1075,12 @@ impl PcbApp {
             layer: Some(self.pcb.settings.layer),
             sim_current: self.sim.current,
             tree: Some(self.tree_refs()),
+            dock: Some(self.settings.dock.clone()),
+            window: self.window_state,
+            tools: (self.settings.tools.iter())
+                .filter(|(k, _)| workspace::PROJECT_TOOLS.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
         }
     }
 
@@ -1223,6 +1229,21 @@ impl PcbApp {
             t.used = used;
             if s.zoom.is_finite() && s.zoom > 0.0 {
                 t.canvas.set_camera(render::Camera { center: s.center, zoom: s.zoom });
+            }
+        }
+        // The project's panels and tool settings (scripted runs keep theirs: `--panel`).
+        if self.screenshot.is_none() && self.script.is_none() {
+            if let Some(dock) = &ws.dock {
+                self.settings.dock = dock.clone();
+                self.settings.dock.normalize();
+            }
+            for (family, v) in &ws.tools {
+                match family.as_str() {
+                    "schematic" => self.sch.settings = view::tool_memory::recall(Some(v)),
+                    "board" => self.pcb.settings = view::tool_memory::recall(Some(v)),
+                    _ => continue,
+                }
+                self.settings.tools.insert(family.clone(), v.clone());
             }
         }
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {

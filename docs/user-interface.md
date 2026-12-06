@@ -156,8 +156,11 @@ when the project is opened.
 
 Each saved project remembers its workspace: open tabs and splits, the zoom and position of
 each sheet, the board and each library tab, hidden layers, the routing layer and which
-nodes of the Project panel are expanded. The panels themselves (which are open, their
-sizes and places) are the same for every project and saved with the settings. It's kept
+nodes of the Project panel are expanded, the panels (which are open, their sizes and
+places), the window's size and position (used when a window starts with the project) and
+the schematic and board tool settings (track width, routing mode, text size…). A project
+that has none of these yet starts with the ones used last; the library editors' tool
+settings are the same for every project. It's kept
 in the project folder in `.pcb-designer/`, which ignores itself for git.
 
 ## Help
