@@ -105,6 +105,7 @@ struct SchLayers {
     body_fill: RLayer,
     body: RLayer,
     pins: RLayer,
+    /// The pads each pin connects to, on placed components.
     pin_text: RLayer,
     wires: RLayer,
     labels: RLayer,
@@ -258,7 +259,7 @@ impl View {
                     body_fill: scene.add_layer("Symbol fill"),
                     body: scene.add_layer("Symbols"),
                     pins: scene.add_layer("Pins"),
-                    pin_text: scene.add_layer("Pin numbers"),
+                    pin_text: scene.add_layer("Pad names"),
                     wires: scene.add_layer("Wires"),
                     labels: scene.add_layer("Labels"),
                     text: scene.add_layer("Text"),
