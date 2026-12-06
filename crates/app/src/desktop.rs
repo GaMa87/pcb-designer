@@ -34,7 +34,22 @@ pub fn spawn_window(args: &[std::ffi::OsString]) -> std::io::Result<()> {
 /// The argument [`spawn_window`] starts the app with.
 const NEW_WINDOW: &str = "--new-window";
 
-/// How far a new window sits from the last closed one's place (points).
+/// Followed by the opening window's frame, `X,Y,W,H` (points; [`frame_arg`]).
+pub const FRAME: &str = "--frame";
+
+/// A window's frame as the [`FRAME`] argument.
+pub fn frame_arg(w: &settings::WindowState) -> Option<String> {
+    let [x, y] = w.pos?;
+    Some(format!("{x},{y},{},{}", w.size[0], w.size[1]))
+}
+
+fn parse_frame(s: &str) -> Option<settings::WindowState> {
+    let v: Vec<f32> = s.split(',').map(|n| n.trim().parse().ok()).collect::<Option<_>>()?;
+    let [x, y, w, h] = v[..] else { return None };
+    Some(settings::WindowState { pos: Some([x, y]), size: [w, h], maximized: false, fullscreen: false })
+}
+
+/// How far a new window sits from the one that opened it (points).
 const CASCADE: f32 = 32.0;
 
 pub fn main() -> eframe::Result {
@@ -49,7 +64,7 @@ pub fn main() -> eframe::Result {
     let mut opts = Options::new(Startup::Last);
     let mut vsync = true;
     let mut stdio = false;
-    let mut cascade = false;
+    let mut frame = None;
     let mut args = std::env::args().skip(1);
     if std::env::args().nth(1).as_deref() == Some("export-gerber") {
         let usage = || {
@@ -132,10 +147,8 @@ pub fn main() -> eframe::Result {
             "--mcp-stdio" => stdio = true,
             "--stress" => opts.startup = Startup::Stress(args.next().and_then(|v| v.parse().ok()).unwrap_or(2_000)),
             "--no-vsync" => vsync = false,
-            NEW_WINDOW => {
-                cascade = true;
-                opts.startup = Startup::Empty;
-            }
+            NEW_WINDOW => opts.startup = Startup::Empty,
+            FRAME => frame = args.next().as_deref().and_then(parse_frame),
             "--side-by-side" => opts.side_by_side = true,
             "--screenshot" => opts.screenshot = args.next(),
             "--frames" => opts.screenshot_frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(30),
@@ -200,18 +213,22 @@ pub fn main() -> eframe::Result {
         Startup::Last => saved.last_project.clone(),
         _ => None,
     };
-    let project_window = project.as_deref().and_then(workspace::window_of);
+    // The project's frame, else off the window that opened this one, else the OS's choice.
+    let cascaded = frame.map(|mut w| {
+        w.pos = w.pos.map(|p| [p[0] + CASCADE, p[1] + CASCADE]);
+        w
+    });
+    let window = project.as_deref().and_then(workspace::window_of).or(cascaded);
     if opts.screenshot.is_none()
         && opts.script.is_none()
-        && let Some(w) = project_window.or(saved.window)
+        && let Some(w) = window
     {
         viewport = viewport.with_inner_size([w.size[0].max(800.0), w.size[1].max(500.0)]);
         if let Some(pos) = w.pos {
-            // A new window sits off the last one, unless its project has its own place.
-            let offset = if cascade && project_window.is_none() { CASCADE } else { 0.0 };
-            viewport = viewport.with_position([pos[0] + offset, pos[1] + offset]);
+            viewport = viewport.with_position(pos);
         }
         viewport = viewport.with_maximized(w.maximized).with_fullscreen(w.fullscreen);
+        opts.window = Some(w);
     }
     if cfg!(target_os = "macos") {
         viewport = viewport.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);

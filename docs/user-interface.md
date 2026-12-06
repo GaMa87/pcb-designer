@@ -138,7 +138,7 @@ once; each page has a **Reset to defaults**.
 - **Simulation:** run simulations in the app or in a separate process; another ngspice
   library (empty: the one that comes with the app); shows what's in use with its version.
 
-These, the panel layout, the window's size and position and the recent projects are saved
+These, the recent projects and the library editors' tool settings are saved
 in `settings.json` in the configuration folder (macOS:
 `~/Library/Application Support/pcb-designer`). `PCB_DESIGNER_CONFIG=DIR` uses another
 folder; `--keymap FILE.json` loads key bindings and `--mcp-port PORT` the port for one
@@ -158,9 +158,10 @@ Each saved project remembers its workspace: open tabs and splits, the zoom and p
 each sheet, the board and each library tab, hidden layers, the routing layer and which
 nodes of the Project panel are expanded, the panels (which are open, their sizes and
 places), the window's size and position (used when a window starts with the project) and
-the schematic and board tool settings (track width, routing mode, text size…). A project
-that has none of these yet starts with the ones used last; the library editors' tool
-settings are the same for every project. It's kept
+the schematic and board tool settings (track width, routing mode, text size…). A new
+project, or one that has none of these yet, starts with the defaults (a new window sits
+just off the window it was opened from); the library editors' tool settings are the same
+for every project. It's kept
 in the project folder in `.pcb-designer/`, which ignores itself for git.
 
 ## Help

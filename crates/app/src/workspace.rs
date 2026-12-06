@@ -1,8 +1,9 @@
 //! The per-project workspace: the editor tabs and their splits, each view's camera and
 //! hidden layers, the library item tabs' cameras and recency, the routing layer, the
 //! simulation the Simulation panel shows, the Project panel's expanded nodes, the panels
-//! (`dock`), the window's frame and the schematic and board tool settings. The settings
-//! keep the last used of the latter three, for projects that have none yet. Saved in the project folder as
+//! (`dock`), the window's frame and the schematic and board tool settings (the settings
+//! no longer have these; projects without them start with the defaults). Saved in the
+//! project folder as
 //! `.pcb-designer/workspace.json`; the folder ignores itself for git (a `.gitignore`
 //! with `*`). It is written on save, when the project closes and on quit, and is never
 //! part of the project's edits or undo.

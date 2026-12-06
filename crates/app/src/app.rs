@@ -99,6 +99,8 @@ pub struct Options {
     pub panels: Vec<String>,
     /// Scripted input, see [`crate::script`].
     pub script: Option<String>,
+    /// The window's frame at the start (the project's, or off the window that opened it).
+    pub window: Option<crate::settings::WindowState>,
 }
 
 impl Options {
@@ -120,6 +122,7 @@ impl Options {
             panels: Vec::new(),
             script: None,
             side_by_side: false,
+            window: None,
         }
     }
 }
@@ -502,6 +505,8 @@ pub struct PcbApp {
     array_dock: Option<(u64, Option<Panel>)>,
     /// The dock as last saved (the live one is in `settings`).
     saved_dock: Dock,
+    /// The panels: which are open, where, their sizes (the project's, in its workspace).
+    dock: Dock,
     /// The Project panel's tree.
     project_tree: ProjectPanel,
     /// Renaming a library item (from the Project panel).
@@ -556,7 +561,9 @@ impl PcbApp {
         crate::settings::migrate_library_cache();
         let mut settings = Settings::load();
         let mut settings_base = settings.clone();
-        settings.dock.normalize();
+        // The project's panels come with its workspace (`restore_workspace`).
+        let mut dock = Dock::default();
+        dock.normalize();
         view::style::set_theme(settings.theme);
         for e in view::style::Editor::ALL {
             view::style::set_editor_theme(e, settings.editor_themes.get(&e).copied());
@@ -675,7 +682,6 @@ impl PcbApp {
             parts: Default::default(),
             dock_drag: None,
             drop_zones: Vec::new(),
-            window_state: None,
             import_report,
             agent: Agent::new(mcp_port),
             kicad,
@@ -685,6 +691,8 @@ impl PcbApp {
             about: None,
             array_dock: None,
             saved_dock: Dock::default(),
+            dock,
+            window_state: opts.window,
             project_tree: ProjectPanel::default(),
             rename: None,
             #[cfg(target_arch = "wasm32")]
@@ -768,11 +776,11 @@ impl PcbApp {
         }
         for name in &opts.panels {
             match Panel::parse(name) {
-                Some(p) => app.settings.dock.show(p),
+                Some(p) => app.dock.show(p),
                 None => eprintln!("unknown panel {name:?}"),
             }
         }
-        app.saved_dock = app.settings.dock.clone();
+        app.saved_dock = app.dock.clone();
         if start_mcp {
             app.agent.start(&cc.egui_ctx);
         }
@@ -1075,7 +1083,7 @@ impl PcbApp {
             layer: Some(self.pcb.settings.layer),
             sim_current: self.sim.current,
             tree: Some(self.tree_refs()),
-            dock: Some(self.settings.dock.clone()),
+            dock: Some(self.dock.clone()),
             window: self.window_state,
             tools: (self.settings.tools.iter())
                 .filter(|(k, _)| workspace::PROJECT_TOOLS.contains(&k.as_str()))
@@ -1234,8 +1242,9 @@ impl PcbApp {
         // The project's panels and tool settings (scripted runs keep theirs: `--panel`).
         if self.screenshot.is_none() && self.script.is_none() {
             if let Some(dock) = &ws.dock {
-                self.settings.dock = dock.clone();
-                self.settings.dock.normalize();
+                self.dock = dock.clone();
+                self.dock.normalize();
+                self.saved_dock = self.dock.clone();
             }
             for (family, v) in &ws.tools {
                 match family.as_str() {
@@ -1406,7 +1415,14 @@ impl PcbApp {
     /// Another instance of the app, started with `args` (none: a new project).
     fn spawn_window(&mut self, args: &[std::ffi::OsString]) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(e) = crate::desktop::spawn_window(args) {
+        let args: Vec<std::ffi::OsString> = (self.window_state.as_ref().and_then(crate::desktop::frame_arg))
+            .map(|f| vec![crate::desktop::FRAME.into(), f.into()])
+            .unwrap_or_default()
+            .into_iter()
+            .chain(args.iter().cloned())
+            .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Err(e) = crate::desktop::spawn_window(&args) {
             self.set_status(format!("No new window: {e}"));
         }
         #[cfg(target_arch = "wasm32")]
@@ -2011,7 +2027,7 @@ impl PcbApp {
     fn show_library_node(&mut self, key: u64) {
         let owner = if key == PROJECT_LIB { Owner::Project } else { Owner::Lib(key) };
         self.project_tree.reveal(NodeId::Library(owner));
-        self.settings.dock.show(Panel::Project);
+        self.dock.show(Panel::Project);
     }
 
     /// The next value of the tab clock (when item tabs were used).
@@ -3384,7 +3400,7 @@ impl PcbApp {
     fn run_action(&mut self, action: Action) {
         self.commit_text_edit();
         if let Some(panel) = Panel::of_action(action) {
-            return self.settings.dock.toggle(panel);
+            return self.dock.toggle(panel);
         }
         match action {
             Action::RunSimulation => return self.run_simulation(None),
@@ -3400,7 +3416,7 @@ impl PcbApp {
             _ => {}
         }
         if matches!(action, Action::SchFindPart | Action::PcbFindPart) {
-            self.settings.dock.show(Panel::Parts);
+            self.dock.show(Panel::Parts);
             return self.parts.focus_search();
         }
         if matches!(action, Action::Cut | Action::Copy | Action::Paste | Action::Duplicate) {
@@ -3628,11 +3644,11 @@ impl PcbApp {
             Action::ConvertToPolygon => l.convert_to_polygon().err(),
             Action::CreateArray => {
                 if l.start_array() {
-                    let group = self.settings.dock.group_of(Panel::Properties);
-                    if !self.settings.dock.is_open(Panel::Properties) {
-                        self.array_dock = Some((tab, self.settings.dock.open(group)));
+                    let group = self.dock.group_of(Panel::Properties);
+                    if !self.dock.is_open(Panel::Properties) {
+                        self.array_dock = Some((tab, self.dock.open(group)));
                     }
-                    self.settings.dock.show(Panel::Properties);
+                    self.dock.show(Panel::Properties);
                     None
                 } else {
                     l.message.take()
@@ -3841,11 +3857,10 @@ impl PcbApp {
             }
             Cmd::Copy(text) => ctx.copy_text(text),
             Cmd::ResetPanels => {
-                let d = &self.settings.dock;
+                let d = &self.dock;
                 let sizes = (d.left_width, d.right_width, d.bottom_height);
-                self.settings.dock = Dock::default();
-                (self.settings.dock.left_width, self.settings.dock.right_width, self.settings.dock.bottom_height) =
-                    sizes;
+                self.dock = Dock::default();
+                (self.dock.left_width, self.dock.right_width, self.dock.bottom_height) = sizes;
             }
             Cmd::ShowShortcuts => self.settings_win.show(Some(SettingsPage::Keymap), &mut self.settings),
             Cmd::OpenDocs => ctx.open_url(egui::OpenUrl::new_tab(crate::about::DOCS_URL)),
@@ -3945,7 +3960,7 @@ impl PcbApp {
         let (Some(outer), Some(inner)) = (info.outer_rect, info.inner_rect) else { return };
         let maximized = info.maximized.unwrap_or(false);
         let fullscreen = info.fullscreen.unwrap_or(false);
-        let mut state = self.window_state.or(self.settings.window).unwrap_or(crate::settings::WindowState {
+        let mut state = self.window_state.unwrap_or(crate::settings::WindowState {
             pos: None,
             size: [inner.width(), inner.height()],
             maximized: false,
@@ -4282,7 +4297,7 @@ impl PcbApp {
                     Ok(id) => match self.doc_mut().execute(Command::SetSimulation { simulation: setup }) {
                         Ok(_) => {
                             self.select_analysis(id);
-                            self.settings.dock.show(Panel::Simulation);
+                            self.dock.show(Panel::Simulation);
                         }
                         Err(e) => self.set_status(e.to_string()),
                     },
@@ -4647,15 +4662,15 @@ impl PcbApp {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let mut group_ui = |ui: &mut egui::Ui, group: DockGroup, zones: &mut Vec<DropZone>| {
                     let mut buttons = Vec::new();
-                    for &panel in self.settings.dock.panels(group) {
+                    for &panel in self.dock.panels(group) {
                         let badge = match panel {
-                            Panel::Messages if !self.settings.dock.is_open(panel) => {
+                            Panel::Messages if !self.dock.is_open(panel) => {
                                 Some(Badge::Problems { new: self.unseen.new, total: self.unseen.total })
                             }
                             Panel::Activity => self.agent.url().map(Badge::Live),
                             _ => None,
                         };
-                        let open = self.settings.dock.is_open(panel);
+                        let open = self.dock.is_open(panel);
                         let r = dock_button(ui, panel, open, badge, &self.keymap, dragging == Some(panel));
                         if r.clicked() {
                             clicked = Some(panel);
@@ -4690,7 +4705,7 @@ impl PcbApp {
                     // The bottom area's panels sit at the bar's foot.
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         let start = ui.cursor().bottom();
-                        let n = self.settings.dock.panels(DockGroup::Bottom).len().max(1) as f32;
+                        let n = self.dock.panels(DockGroup::Bottom).len().max(1) as f32;
                         let height = n * DOCK_BUTTON + (n - 1.0) * 4.0;
                         let (r, _) = ui.allocate_exact_size(egui::vec2(DOCK_BUTTON, height), egui::Sense::hover());
                         let mut child = ui.new_child(
@@ -4707,7 +4722,7 @@ impl PcbApp {
         });
         self.drop_zones.extend(zones);
         if let Some(p) = clicked {
-            self.settings.dock.toggle(p);
+            self.dock.toggle(p);
         }
     }
 
@@ -4722,7 +4737,7 @@ impl PcbApp {
         if !down {
             self.dock_drag = None;
             if let Some((group, index)) = target {
-                self.settings.dock.move_panel(panel, group, index);
+                self.dock.move_panel(panel, group, index);
             }
             return;
         }
@@ -4746,7 +4761,7 @@ impl PcbApp {
     /// The panels shown on `side` (two stack with a draggable split), each with a title bar
     /// to hide it.
     fn dock_panel(&mut self, ui: &mut egui::Ui, side: Side) {
-        let shown = self.settings.dock.shown(side);
+        let shown = self.dock.shown(side);
         if shown.is_empty() {
             return;
         }
@@ -4766,7 +4781,7 @@ impl PcbApp {
             .frame(egui::Frame::NONE.outer_margin(margin))
             .show_separator_line(false)
             .resizable(true)
-            .default_size(self.settings.dock.size(side))
+            .default_size(self.dock.size(side))
             .size_range(if side == Side::Bottom { 80.0..=800.0 } else { 160.0..=700.0 })
             .show(ui, |ui| {
                 // The panel's size is the user's: overflowing content is clipped.
@@ -4776,7 +4791,7 @@ impl PcbApp {
                         1 => vec![all],
                         _ => {
                             let g = f32::from(gap);
-                            let top_h = ((all.height() - g) * self.settings.dock.split(side)).round();
+                            let top_h = ((all.height() - g) * self.dock.split(side)).round();
                             let top = egui::Rect::from_min_size(all.min, egui::vec2(all.width(), top_h));
                             let handle = egui::Rect::from_min_max(
                                 egui::pos2(all.left(), top.bottom()),
@@ -4821,14 +4836,14 @@ impl PcbApp {
                 })
             });
         if let Some(g) = hide {
-            self.settings.dock.hide(g);
+            self.dock.hide(g);
         }
         if let Some(s) = split {
-            self.settings.dock.set_split(side, s);
+            self.dock.set_split(side, s);
         }
         let rect = r.response.rect;
         let size = if side == Side::Bottom { rect.height() } else { rect.width() };
-        self.settings.dock.set_size(side, size);
+        self.dock.set_size(side, size);
     }
 
     /// A panel's title bar and contents. Returns whether its hide button was clicked and
@@ -5026,7 +5041,7 @@ impl PcbApp {
                     Some(SimAct::ShowMessages) => {
                         self.message_tab = messages::Category::Simulation;
                         self.messages_open = true;
-                        self.settings.dock.show(Panel::Messages);
+                        self.dock.show(Panel::Messages);
                     }
                     Some(SimAct::SelectNet(net)) => self.select_net(&net, false),
                     Some(SimAct::ShowPlot(id)) => self.open_analysis(id, false, true),
@@ -5139,7 +5154,7 @@ impl PcbApp {
 
     fn run_simulation(&mut self, analysis: Option<Id>) {
         self.commit_text_edit();
-        self.settings.dock.show(Panel::Simulation);
+        self.dock.show(Panel::Simulation);
         let setup = &self.doc().project().schematic.simulation;
         let id = match analysis.or(self.sim.current(setup).map(|a| a.id)) {
             Some(id) => id,
@@ -5278,26 +5293,26 @@ impl PcbApp {
             && !self.lib_of_tab(tab).and_then(|l| l.tab(tab)).is_some_and(|t| t.in_array())
         {
             self.array_dock = None;
-            if self.settings.dock.is_open(Panel::Properties) {
+            if self.dock.is_open(Panel::Properties) {
                 match before {
-                    Some(p) => self.settings.dock.show(p),
-                    None => self.settings.dock.hide(self.settings.dock.group_of(Panel::Properties)),
+                    Some(p) => self.dock.show(p),
+                    None => self.dock.hide(self.dock.group_of(Panel::Properties)),
                 }
             }
         }
         // Opening the Messages panel on a fine category shows the first one with problems.
-        let open = self.settings.dock.is_open(Panel::Messages);
+        let open = self.dock.is_open(Panel::Messages);
         if open && !self.messages_open {
             let status = messages::status(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
             self.message_tab = messages::tab_to_open(self.message_tab, &status);
         }
         self.messages_open = open;
         let keys = messages::keys(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
-        self.unseen.update(keys, self.settings.dock.is_open(Panel::Messages));
+        self.unseen.update(keys, self.dock.is_open(Panel::Messages));
         // Save once a resize is done.
-        if self.settings.dock != self.saved_dock && !ctx.input(|i| i.pointer.any_down()) {
-            self.saved_dock = self.settings.dock.clone();
-            self.save_settings();
+        if self.dock != self.saved_dock && !ctx.input(|i| i.pointer.any_down()) {
+            self.saved_dock = self.dock.clone();
+            self.save_workspace();
         }
     }
 
@@ -5331,7 +5346,7 @@ impl PcbApp {
                         .on_hover_text("Show the Simulation panel (⌘. stops it)");
                     ui.spinner();
                     if r.clicked() {
-                        self.settings.dock.show(Panel::Simulation);
+                        self.dock.show(Panel::Simulation);
                     }
                     ui.separator();
                 }
@@ -6557,9 +6572,6 @@ impl eframe::App for PcbApp {
             return;
         }
         self.save_workspace();
-        if let Some(w) = self.window_state {
-            self.settings.window = Some(w);
-        }
         // This window closed last (so far): its project opens at the next start.
         self.settings.last_project = self.doc().path.clone();
         if let Err(e) = self.settings.save_changes_always(&mut self.settings_base, &["last_project"]) {
@@ -6575,7 +6587,7 @@ impl eframe::App for PcbApp {
             let unsaved = self.doc().is_modified() || self.libraries.iter().any(|l| l.lib.is_modified());
             crate::web::after_frame(unsaved, || self.save_workspace());
             // Uploads land, and a drop goes to the panel (if it's there to take it).
-            self.files.receive(self.settings.dock.is_open(Panel::Files));
+            self.files.receive(self.dock.is_open(Panel::Files));
         }
         self.track_window(&ctx);
         canvas::set_crosshair(self.settings.crosshair);
@@ -6629,7 +6641,7 @@ impl eframe::App for PcbApp {
         self.hovered = None;
         // Set again by whatever hovers a probe target this frame (the Probe tool, a table).
         self.sim.hover = None;
-        let sim_shown = self.settings.dock.is_open(Panel::Simulation) || self.sim_tab_open();
+        let sim_shown = self.dock.is_open(Panel::Simulation) || self.sim_tab_open();
         let central = egui::Frame::NONE.fill(theme::window_bg()).inner_margin(egui::Margin {
             left: gap,
             right: gap,
@@ -6838,8 +6850,8 @@ impl eframe::App for PcbApp {
         }
         // The tree's outdated marks (at most once a second; not while dragging).
         let marks = self.sim_tab_open()
-            || self.settings.dock.is_open(Panel::Simulation)
-            || (self.settings.dock.is_open(Panel::Project) && self.project_tree.state.is_expanded(NodeId::Simulations));
+            || self.dock.is_open(Panel::Simulation)
+            || (self.dock.is_open(Panel::Project) && self.project_tree.state.is_expanded(NodeId::Simulations));
         if marks && !self.busy() && self.doc().is_connectivity_current() {
             self.sim.check_stale(&self.project.lib.doc);
         }

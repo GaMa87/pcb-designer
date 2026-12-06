@@ -27,14 +27,12 @@ pub struct Settings {
     pub recent: Vec<PathBuf>,
     /// Key bindings that differ from the defaults.
     pub keymap: BTreeMap<Action, Vec<Shortcut>>,
-    /// Open panels and their sizes.
-    pub dock: crate::dock::Dock,
-    /// The main window's size and position as last closed.
-    pub window: Option<WindowState>,
     pub mcp: McpSettings,
     /// The drawing tools' remembered style choices, by tool family (`schematic`,
-    /// `board`, `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    /// `board`, `library`, `array_pads`, `array_pins`; see `view::tool_memory`). Only the
+    /// library editors' are saved here: the schematic's and board's are the project's
+    /// (`workspace::PROJECT_TOOLS`, in its workspace).
+    #[serde(skip_serializing_if = "no_app_tools", serialize_with = "app_tools", deserialize_with = "read_app_tools")]
     pub tools: BTreeMap<String, serde_json::Value>,
     /// The project of the last window closed: the app opens it when started without one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -71,6 +69,26 @@ pub struct Settings {
     /// LCSC parts are left out: not offered for import, never searched online.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub no_lcsc: bool,
+}
+
+/// Tool families saved with the settings (not a project's).
+fn is_app_tool(family: &str) -> bool {
+    !crate::workspace::PROJECT_TOOLS.contains(&family)
+}
+
+fn no_app_tools(tools: &BTreeMap<String, serde_json::Value>) -> bool {
+    !tools.keys().any(|k| is_app_tool(k))
+}
+
+fn app_tools<S: serde::Serializer>(tools: &BTreeMap<String, serde_json::Value>, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_map(tools.iter().filter(|(k, _)| is_app_tool(k)))
+}
+
+/// Older files have the schematic and board ones too: left out.
+fn read_app_tools<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, serde_json::Value>, D::Error> {
+    let mut tools: BTreeMap<String, serde_json::Value> = Deserialize::deserialize(d)?;
+    tools.retain(|k, _| is_app_tool(k));
+    Ok(tools)
 }
 
 /// The default and the range of [`Settings::library_tabs`].
@@ -378,6 +396,26 @@ mod tests {
         a.save_changes_to(&mut a_base, &path, &[]).unwrap();
         b.save_changes_to(&mut b_base, &path, &["last_project"]).unwrap();
         assert_eq!(Settings::load_from(&path).last_project, None);
+    }
+
+    #[test]
+    fn project_settings_of_older_files_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let old = r#"{"theme": "light", "dock": {"left_width": 300}, "window": {"size": [900, 700]},
+            "tools": {"board": {"route_mode": "walkaround"}, "library": {"x": 1}}}"#;
+        std::fs::write(&path, old).unwrap();
+        let mut s = Settings::load_from(&path);
+        assert_eq!(s.theme, Theme::Light, "the rest still loads");
+        assert_eq!(s.tools.keys().collect::<Vec<_>>(), ["library"]);
+        // In memory the app keeps the project's families; they aren't written.
+        let mut base = s.clone();
+        s.tools.insert("board".into(), serde_json::json!({"route_mode": "shove"}));
+        s.unit = Unit::Mil;
+        s.save_changes_to(&mut base, &path, &[]).unwrap();
+        let json = std::fs::read_to_string(&path).unwrap();
+        assert!(!["\"dock\"", "\"window\"", "\"board\""].iter().any(|k| json.contains(k)), "{json}");
+        assert!(json.contains("library"), "{json}");
     }
 
     #[test]

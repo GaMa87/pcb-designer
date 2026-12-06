@@ -2126,9 +2126,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   is the project pane and stays meaningful under any focus (paste target, sheet
   worked on). `follow_visible_tabs` (every frame) drops focus from hidden tabs. `works_while_typing` for window-level actions.
 - **Settings** (`settings.rs`, `PCB_DESIGNER_CONFIG` overrides the folder): theme, unit,
-  recent projects, changed key bindings, dock, window, MCP port and start-on-launch,
-  library cache folder, remembered tool settings, the Settings window's page and size,
-  the most library tabs.
+  recent projects, changed key bindings, MCP port and start-on-launch, library cache
+  folder, the library editors' remembered tool settings, the Settings window's page and
+  size, the most library tabs. The panels, the window frame and the schematic and board
+  tool settings are the project's (workspace): older files' `dock` and `window` are
+  ignored, and `tools` keeps only non-`PROJECT_TOOLS` families on load and save
+  (`serialize_with`), so the next save drops them.
   Saves merge (`Settings::save_changes`, `PcbApp::settings_base`): each top-level field
   this app changed since it loaded or last saved is written over the file's, the rest
   is kept, and `recent` is merged, so several running instances don't undo each other.
@@ -2163,8 +2166,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   typing, `#` optional).
 - **Several windows:** one project per window and process. File → New window
   (`Action::NewWindow`, Cmd+Shift+N) starts the executable again
-  (`desktop::spawn_window`, `--new-window`: an empty project, the saved window position
-  offset by `CASCADE`); a started process isn't redirected by LaunchServices, which
+  (`desktop::spawn_window`, `--new-window`: an empty project; `--frame X,Y,W,H`: the
+  opening window's frame, offset by `CASCADE` unless the project has its own); a started process isn't redirected by LaunchServices, which
   would focus a running app opened from Finder or the Dock. The Dock menu's New Window
   (`native_menu::dock_menu`) adds `applicationDockMenu:` to winit's
   `WinitApplicationDelegate` class at runtime (`class_addMethod`) and returns a muda
@@ -2198,9 +2201,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   in `desktop::main` for the startup project via `workspace::window_of`; opening another
   project in a running window doesn't move it) and the `PROJECT_TOOLS` families of the
   remembered tool settings (schematic, board; the library and array ones stay app-wide).
-  The settings keep the last used of these three as the start for projects without
-  them (no migration: nothing left the settings). Scripted and screenshot runs don't
-  apply a project's dock or tools (`--panel`, predictable tools).
+  Projects without them (new ones) start with the defaults (`PcbApp::dock` is
+  `Dock::default`, the window the OS's or `--frame`'s). Panel changes save the workspace
+  once a resize is done. Scripted and screenshot runs don't apply a project's dock or
+  tools (`--panel`, predictable tools).
   Saved on save, before another project replaces it and in `on_exit`; restored in
   `replace_document` and at startup (not with `--side-by-side`). Tabs that no longer
   resolve (deleted sheets, libraries not loaded) are dropped; a layout with nothing left
