@@ -503,10 +503,21 @@ struct Columns {
     package: f32,
     manufacturer: f32,
     code: f32,
+    class: f32,
 }
 
+/// JLCPCB's class of a part, short ("Basic Part" → "Basic").
+fn class_label(class: &str) -> &str {
+    let class = class.trim();
+    class.strip_suffix(" Part").unwrap_or(class)
+}
+
+/// What the class column's header explains.
+const CLASS_TIP: &str = "JLCPCB's assembly class. Basic parts stay loaded on the assembly machines; \
+Extended parts are loaded for each order, for a setup fee per part.";
+
 impl Columns {
-    const HEADERS: [&str; 4] = ["Part", "Package", "Manufacturer", "LCSC"];
+    const HEADERS: [&str; 5] = ["Part", "Package", "Manufacturer", "LCSC", "Class"];
 
     /// Columns for `hits` in rows of `width` (after the Add button).
     fn new(ui: &egui::Ui, hits: &[Hit], width: f32) -> Self {
@@ -514,27 +525,31 @@ impl Columns {
             nav_list::column_width(ui, hits.iter().map(f).chain([header]), max)
         };
         let code = widest(Self::HEADERS[3], &|h| &h.code, 120.0);
+        let class = widest(Self::HEADERS[4], &|h| class_label(&h.class), 120.0);
         let mut package = widest(Self::HEADERS[1], &|h| &h.package, 180.0);
         let mut manufacturer = widest(Self::HEADERS[2], &|h| &h.manufacturer, 160.0);
         // The part keeps at least a third of the row.
-        let left = width - code;
+        let left = width - code - class;
         let others = package + manufacturer;
         if others > left * 2.0 / 3.0 {
             let k = left * 2.0 / 3.0 / others;
             package *= k;
             manufacturer *= k;
         }
-        Columns { part: (left - package - manufacturer).max(40.0), package, manufacturer, code }
+        Columns { part: (left - package - manufacturer).max(40.0), package, manufacturer, code, class }
     }
 
-    fn widths(&self) -> [f32; 4] {
-        [self.part, self.package, self.manufacturer, self.code]
+    fn widths(&self) -> [f32; 5] {
+        [self.part, self.package, self.manufacturer, self.code, self.class]
     }
 
     fn header(&self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 0.0;
         for (text, w) in Self::HEADERS.iter().zip(self.widths()) {
-            nav_list::header_cell(ui, w, text);
+            let r = nav_list::header_cell(ui, w, text);
+            if *text == "Class" {
+                r.on_hover_text(CLASS_TIP);
+            }
         }
     }
 
@@ -551,10 +566,26 @@ impl Columns {
         nav_list::cell(ui, self.package, dim(&h.package));
         nav_list::cell(ui, self.manufacturer, dim(&h.manufacturer));
         nav_list::cell(ui, self.code, dim(&h.code));
+        // Basic parts cost no setup fee: they stand out.
+        let class = class_label(&h.class);
+        let color = if class == "Basic" { theme::success() } else { theme::text_dim() };
+        nav_list::cell(ui, self.class, RichText::new(class).color(color));
     }
 }
 
 /// Package and manufacturer of a part.
 fn detail(h: &Hit) -> String {
     [&h.package, &h.manufacturer].iter().filter(|s| !s.is_empty()).map(|s| s.as_str()).collect::<Vec<_>>().join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::class_label;
+
+    #[test]
+    fn classes_are_shortened() {
+        assert_eq!(class_label("Basic Part"), "Basic");
+        assert_eq!(class_label("Extended Part"), "Extended");
+        assert_eq!(class_label(""), "");
+    }
 }

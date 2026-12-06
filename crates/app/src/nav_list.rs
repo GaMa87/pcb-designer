@@ -246,6 +246,6 @@ pub fn cell(ui: &mut Ui, width: f32, text: impl Into<egui::WidgetText>) -> egui:
 }
 
 /// A table's header cell: small, dim.
-pub fn header_cell(ui: &mut Ui, width: f32, text: &str) {
-    cell(ui, width, egui::RichText::new(text).small().color(theme::text_dim()));
+pub fn header_cell(ui: &mut Ui, width: f32, text: &str) -> egui::Response {
+    cell(ui, width, egui::RichText::new(text).small().color(theme::text_dim()))
 }

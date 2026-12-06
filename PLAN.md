@@ -1746,7 +1746,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `<config>/easyeda/` and converted for the previews. Import fetches all picks in a job
   that `KicadImport::ui` polls every frame, also with the window closed or on the KiCad
   source; the app converts them and inserts them like a KiCad import (`import_into`,
-  same report). Results of both sources are tables: `nav_list::column_width` fits a column
+  same report). Results of both sources are tables (LCSC: part, package, manufacturer,
+  number, JLCPCB class): `nav_list::column_width` fits a column
   to the page's widest entry (capped), `nav_list::cell` truncates within it, a header row
   above is indented by the row buttons' width. Manufacturers lose their Chinese name in brackets (`part::manufacturer`;
   the UI font has no CJK).
