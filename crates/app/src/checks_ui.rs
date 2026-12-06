@@ -23,9 +23,12 @@ pub fn color(s: Severity) -> egui::Color32 {
 /// excluded findings.
 pub fn icon(ui: &mut egui::Ui, s: Severity, excluded: bool) {
     let (rect, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
-    let c = rect.center();
+    paint_icon(ui.painter(), rect.center(), s, excluded);
+}
+
+/// [`icon`] painted centred on `c`.
+pub fn paint_icon(p: &egui::Painter, c: egui::Pos2, s: Severity, excluded: bool) {
     let col = if excluded { theme::text_dim() } else { color(s) };
-    let p = ui.painter();
     if excluded {
         p.circle_stroke(c, 3.5, egui::Stroke::new(1.2, col));
     } else if s == Severity::Error {

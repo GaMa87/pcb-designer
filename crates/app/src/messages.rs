@@ -280,21 +280,18 @@ fn more(ui: &mut egui::Ui, total: usize) {
 
 /// A table row: `right` in the Ignore column, `left` in the rest. Returns what the
 /// first that returns something returns.
+/// The row's background, if any.
 fn table_row<T>(
     ui: &mut egui::Ui,
+    fill: Option<egui::Color32>,
     right: impl FnOnce(&mut egui::Ui) -> Option<T>,
     left: impl FnOnce(&mut egui::Ui) -> Option<T>,
 ) -> Option<T> {
-    table_row_of(ui, ui.spacing().interact_size.y, right, left)
-}
-
-fn table_row_of<T>(
-    ui: &mut egui::Ui,
-    height: f32,
-    right: impl FnOnce(&mut egui::Ui) -> Option<T>,
-    left: impl FnOnce(&mut egui::Ui) -> Option<T>,
-) -> Option<T> {
-    let size = egui::vec2(ui.available_width(), height);
+    let size = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+    if let Some(fill) = fill {
+        // Painted first: under the row's widgets.
+        ui.painter().rect_filled(egui::Rect::from_min_size(ui.cursor().min, size), 3.0, fill);
+    }
     ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let r = ui
             .allocate_ui_with_layout(
@@ -347,8 +344,9 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
         let font = style.resolve(ui.style());
         ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x)
     };
-    let row_extra = spacing.icon_width * 0.25 + 10.0 + spacing.item_spacing.x * 2.0 + spacing.button_padding.x * 2.0;
-    let group_extra = spacing.icon_width + spacing.item_spacing.x * 2.0;
+    // Both: the arrow's (or icon's) column and the gap; a message's button pads its end.
+    let row_extra = spacing.indent + spacing.item_spacing.x + spacing.button_padding.x;
+    let group_extra = spacing.indent + spacing.item_spacing.x;
     let mut width: f32 = 0.0;
     let mut last = None;
     for (i, r) in rows.iter().enumerate() {
@@ -368,15 +366,16 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
 /// [`findings_table`]'s rows: the column titles and the groups.
 fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
     let mut out = None;
-    let title = |text: &str| RichText::new(text).color(theme::text_dim()).small();
-    table_row_of::<()>(
+    let title = |text: &str| RichText::new(text).color(theme::text_dim());
+    table_row::<()>(
         ui,
-        12.0,
+        Some(theme::table_header()),
         |ui| {
             ui.label(title("Ignore"));
             None
         },
         |ui| {
+            ui.add_space(ui.spacing().item_spacing.x);
             ui.label(title("Finding"));
             None
         },
@@ -392,6 +391,7 @@ fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
         let header = table_row(
             ui,
+            Some(theme::table_group()),
             |ui| {
                 let mut all = ignored == n;
                 let check = egui::Checkbox::without_text(&mut all).indeterminate(ignored > 0 && ignored < n);
@@ -417,14 +417,18 @@ fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
             for r in these.iter().take(SHOWN) {
                 let action = table_row(
                     ui,
+                    None,
                     |ui| {
                         let mut excluded = r.excluded;
                         let changed = ui.add(egui::Checkbox::without_text(&mut excluded)).changed();
                         changed.then(|| TableAction::Exclude(vec![(r.key.into(), r.message.into())], excluded))
                     },
                     |ui| {
-                        ui.add_space(ui.spacing().icon_width * 0.25);
-                        checks_ui::icon(ui, r.severity, r.excluded);
+                        // The icon where a group's arrow is, the text where its title is.
+                        let size = egui::vec2(ui.spacing().indent, ui.spacing().icon_width);
+                        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                        checks_ui::paint_icon(ui.painter(), rect.center(), r.severity, r.excluded);
+                        ui.add_space(-ui.spacing().button_padding.x);
                         let mut text = RichText::new(r.message);
                         if r.excluded {
                             text = text.color(theme::text_dim());

@@ -29,6 +29,16 @@ pub fn panel_header() -> Color32 {
     if dark() { Color32::from_rgb(0x25, 0x29, 0x30) } else { Color32::from_rgb(0xe9, 0xea, 0xee) }
 }
 
+/// A table's group rows (collapsible titles): a shade off the panel.
+pub fn table_group() -> Color32 {
+    if dark() { Color32::from_rgb(0x24, 0x27, 0x2e) } else { Color32::from_rgb(0xe9, 0xea, 0xee) }
+}
+
+/// A table's column titles: a shade further than [`table_group`].
+pub fn table_header() -> Color32 {
+    if dark() { Color32::from_rgb(0x2b, 0x2f, 0x37) } else { Color32::from_rgb(0xdf, 0xe0, 0xe5) }
+}
+
 /// Height of a panel's title row (its shade) and of the tab bars.
 pub const TITLE_ROW_HEIGHT: f32 = 37.0;
 

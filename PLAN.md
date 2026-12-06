@@ -1955,7 +1955,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `ErcRule::ALL`), rows sorted by message within one so they don't move when ignored,
   and an Ignore column right after the Finding column, which is as wide as its widest
   content (`finding_column_width`: messages and group titles measured each frame, the
-  title with room for "n ignored" so it doesn't jump): a row's checkbox excludes or includes its finding, a group's
+  title with room for "n ignored" so it doesn't jump). Shades: rows none, group rows
+  `theme::table_group`, column titles `table_header`. A row's severity icon sits in
+  the `indent`-wide column of a group's arrow and its text starts where the group title
+  does (the button's padding taken back). A row's checkbox excludes or includes its finding, a group's
   (indeterminate when mixed) all of the group's. Excluded findings stay in their group,
   dimmed. Exclusion comments are kept in files and MCP (`exclude_findings`) but the
   panel no longer edits or shows them.
