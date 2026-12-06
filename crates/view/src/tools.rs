@@ -217,7 +217,11 @@ impl Placer {
     }
 
     pub fn rotate(&mut self) {
-        self.settings.rotation = self.settings.rotation.rotated_by(Angle::DEG90);
+        self.rotate_by(Angle::DEG90);
+    }
+
+    pub fn rotate_by(&mut self, angle: Angle) {
+        self.settings.rotation = self.settings.rotation.rotated_by(angle);
     }
 
     /// Escape: abort the current shape, or leave the tool. Returns true if the tool was left.

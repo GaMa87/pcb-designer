@@ -2942,8 +2942,10 @@ impl PcbApp {
                 self.pcb.escape();
                 return true;
             }
-            Action::Rotate if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Image) => {
-                self.pcb.rotate();
+            Action::Rotate | Action::Rotate45
+                if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Image) =>
+            {
+                self.pcb.rotate_by(if action == Action::Rotate { Angle::DEG90 } else { Angle::deg(45.0) });
                 return true;
             }
             Action::Flip
@@ -3325,6 +3327,8 @@ impl PcbApp {
             Action::FitView => return self.panes.get(self.active).canvas.request_fit(),
             Action::SelectAll => KeyAction::SelectAll,
             Action::Rotate => KeyAction::Rotate,
+            Action::Rotate45 if self.context() == Context::Board => KeyAction::Rotate45,
+            Action::Rotate45 => return self.set_status("The schematic turns in quarter turns (R)"),
             Action::Mirror => KeyAction::Mirror,
             Action::Flip => KeyAction::Flip,
             Action::Delete => KeyAction::Delete,
@@ -3456,6 +3460,7 @@ impl PcbApp {
             }
             Action::SelectAll => key_msg(&mut l, KeyAction::SelectAll),
             Action::Rotate => key_msg(&mut l, KeyAction::Rotate),
+            Action::Rotate45 => key_msg(&mut l, KeyAction::Rotate45),
             Action::Mirror | Action::Flip => key_msg(&mut l, KeyAction::Mirror),
             Action::Delete => match l.delete_hovered_corner() {
                 Some(r) => r.err(),

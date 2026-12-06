@@ -100,6 +100,13 @@ impl Properties {
         v
     }
 
+    /// An angle field (any value, presets in a menu); `None`: mixed.
+    fn angle(&mut self, ui: &mut egui::Ui, salt: &str, value: Option<Angle>) -> Option<Angle> {
+        let (r, a) = crate::fields::angle(ui, salt, value);
+        self.active |= r.dragged() || r.has_focus();
+        a
+    }
+
     /// A drawing's Width, Filled (rectangles, circles, polygons) and line style rows.
     /// True when it changed.
     fn stroke(&mut self, ui: &mut egui::Ui, shape: &mut Shape) -> bool {
@@ -175,9 +182,9 @@ impl Properties {
         }
         ui.end_row();
         label(ui, "Rotation");
-        if let Some(a) = rotation_combo(ui, "image_rotation", at.rotation) {
+        if let Some(a) = self.angle(ui, "image_rotation", Some(at.rotation)) {
             at.rotation = a;
-            changed = Some(false);
+            changed = Some(true);
         }
         ui.end_row();
         label(ui, "Mirrored");
@@ -783,9 +790,9 @@ impl Properties {
                     }
                     ui.end_row();
                     label(ui, "Rotation");
-                    if let Some(r) = rotation_combo(ui, "field_rot", f.text.rotation) {
+                    if let Some(r) = self.angle(ui, "field_rot", Some(f.text.rotation)) {
                         f.text.rotation = r;
-                        self.update(cx, Object::FootprintField(f.clone()), false);
+                        self.update(cx, Object::FootprintField(f.clone()), true);
                     }
                     ui.end_row();
                     label(ui, "Visible");
@@ -970,10 +977,10 @@ impl Properties {
                     }
                     (Value::Angle(_), value) => {
                         let value = value.and_then(|v| if let Value::Angle(a) = v { Some(a) } else { None });
-                        let r = ui.add_enabled_ui(!locked_footprint, |ui| rotation_combo_mixed(ui, "multi_rot", value));
+                        let r = ui.add_enabled_ui(!locked_footprint, |ui| self.angle(ui, "multi_rot", value));
                         r.response.on_disabled_hover_text("A selected footprint is locked");
                         if let Some(a) = r.inner {
-                            change = Some((s.prop, Value::Angle(a), false));
+                            change = Some((s.prop, Value::Angle(a), true));
                         }
                     }
                     (Value::Flag(_), value) => {
@@ -1148,9 +1155,9 @@ impl Properties {
             ui.end_row();
             label(ui, "Rotation");
             ui.add_enabled_ui(!f.locked, |ui| {
-                if let Some(r) = rotation_combo(ui, "fp_rot", f.rotation) {
+                if let Some(r) = self.angle(ui, "fp_rot", Some(f.rotation)) {
                     f.rotation = r;
-                    self.update(cx, Object::Footprint(f.clone()), false);
+                    self.update(cx, Object::Footprint(f.clone()), true);
                 }
             });
             ui.end_row();
@@ -1196,20 +1203,9 @@ fn fmt_point(p: Point) -> String {
     units::fmt_point(p)
 }
 
+/// Quarter turns (an angle set otherwise shows as such).
 fn rotation_combo(ui: &mut egui::Ui, salt: &str, current: Angle) -> Option<Angle> {
-    rotation_combo_mixed(ui, salt, Some(current))
-}
-
-/// [`rotation_combo`] for several objects (`None`: their rotations differ).
-fn rotation_combo_mixed(ui: &mut egui::Ui, salt: &str, current: Option<Angle>) -> Option<Angle> {
-    let mut deg = current.map(|a| a.degrees());
-    let text = deg.map_or("mixed".into(), |d| format!("{d:.0}°"));
-    crate::fields::combo_box(ui, salt).selected_text(text).show_ui(ui, |ui| {
-        for d in [0.0, 90.0, 180.0, 270.0] {
-            ui.selectable_value(&mut deg, Some(d), format!("{d:.0}°"));
-        }
-    });
-    deg.filter(|&d| Some(d) != current.map(|a| a.degrees())).map(Angle::deg)
+    crate::fields::rotation_combo(ui, salt, current, ["0°", "90°", "180°", "270°"])
 }
 
 /// Why an image can't be drawn, or what of it is left out.

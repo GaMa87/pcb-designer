@@ -76,7 +76,7 @@ impl PcbTool {
         match self {
             PcbTool::Select => "Click/box to select · drag to move · R rotate · F flip side · Del delete",
             PcbTool::Route => {
-                "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+R mode · Esc done"
+                "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+M mode · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
             PcbTool::Outline => "Click two corners of the board outline · Esc done",
@@ -478,11 +478,16 @@ impl PcbPlacer {
 
     /// Rotate the board part being placed by 90°.
     pub fn rotate(&mut self) {
+        self.rotate_by(Angle::DEG90);
+    }
+
+    /// Rotate the board part, text or image being placed by `angle`.
+    pub fn rotate_by(&mut self, angle: Angle) {
         if let (PcbTool::Image, Some(image)) = (self.tool, &mut self.image) {
-            image.rotate();
+            image.rotation = image.rotation.rotated_by(angle);
             return;
         }
-        self.settings.rotation = self.settings.rotation.rotated_by(Angle::DEG90);
+        self.settings.rotation = self.settings.rotation.rotated_by(angle);
     }
 
     /// Put the board part or text being placed on the other side.

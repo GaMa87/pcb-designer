@@ -154,7 +154,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                         }
                     })
                     .response
-                    .on_hover_text("What to do about other nets' copper in the way (Shift+R)");
+                    .on_hover_text("What to do about other nets' copper in the way (Shift+M)");
                 ui.end_row();
                 label(ui, "Layer");
                 layer_combo(ui, "pcb_tool_layer", &mut s.layer, doc);
@@ -267,8 +267,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                 fields::halign_row(ui, &mut s.text_align);
                 ui.end_row();
                 label(ui, "Rotation");
-                if let Some(a) = fields::rotation_combo(ui, "pcb_text_rot", s.rotation, ["0°", "90°", "180°", "270°"])
-                {
+                if let (_, Some(a)) = fields::angle(ui, "pcb_text_rot", Some(s.rotation)) {
                     s.rotation = a;
                 }
                 ui.end_row();
@@ -316,8 +315,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
             grid(ui, "pcb_tool", |ui| {
                 row(ui, "Part", part.name.clone());
                 label(ui, "Rotation");
-                if let Some(a) = fields::rotation_combo(ui, "pcb_place_rot", s.rotation, ["0°", "90°", "180°", "270°"])
-                {
+                if let (_, Some(a)) = fields::angle(ui, "pcb_place_rot", Some(s.rotation)) {
                     s.rotation = a;
                 }
                 ui.end_row();

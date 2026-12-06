@@ -36,7 +36,10 @@ pub struct PointerInput {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAction {
+    /// A quarter turn.
     Rotate,
+    /// An eighth turn (board and footprints).
+    Rotate45,
     Mirror,
     Flip,
     Delete,
@@ -708,8 +711,8 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
                     self.run(t, Edit::Delete { ids }, None);
                 }
             }
-            KeyAction::Rotate => {
-                let angle = Angle::DEG90;
+            KeyAction::Rotate | KeyAction::Rotate45 => {
+                let angle = if action == KeyAction::Rotate { Angle::DEG90 } else { Angle::deg(45.0) };
                 if let State::Dragging(drag) = &mut self.state {
                     if drag.carry {
                         let center = drag.anchor + drag.moved;

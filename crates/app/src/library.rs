@@ -441,9 +441,14 @@ impl ItemEditor<'_> {
         if self.tab.array.is_some() && action == KeyAction::Escape {
             return self.cancel_array();
         }
+        // Symbols turn in quarter turns: their pins meet wires at right angles.
+        if action == KeyAction::Rotate45 && !matches!(self.tab.open, Open::Item(Item::Footprint(_))) {
+            return;
+        }
         if self.tab.placer.is_placing() {
             match action {
                 KeyAction::Rotate => self.tab.placer.rotate(),
+                KeyAction::Rotate45 => self.tab.placer.rotate_by(Angle::deg(45.0)),
                 KeyAction::Escape if self.tab.placer.escape() => self.tab.view.set_preview(&[]),
                 _ => {}
             }
@@ -1281,7 +1286,7 @@ impl ItemEditor<'_> {
                 ui.end_row();
                 pad_fields(ui, f, &mut s.pad_shape, &mut s.pad_kind, &mut s.pad_size);
                 label(ui, "Rotation");
-                if let Some(a) = fields::rotation_combo(ui, "tool_rot", s.rotation, DEGREES) {
+                if let Some(a) = f.angle(ui, "tool_rot", Some(s.rotation)) {
                     s.rotation = a;
                 }
                 ui.end_row();
@@ -1437,9 +1442,9 @@ impl ItemEditor<'_> {
                         changed = Some(g);
                     }
                     label(ui, "Rotation");
-                    if let Some(a) = fields::rotation_combo(ui, "pad_rot", pad.rotation, DEGREES) {
+                    if let Some(a) = f.angle(ui, ("pad_rot", id), Some(pad.rotation)) {
                         pad.rotation = a;
-                        changed = Some(false);
+                        changed = Some(true);
                     }
                     ui.end_row();
                 });

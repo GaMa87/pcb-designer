@@ -214,7 +214,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
         edit.push(action(a.label(), a, true));
     }
     edit.push(Entry::Separator);
-    for a in [Action::SelectAll, Action::Rotate, Action::Mirror, Action::Flip, Action::Delete] {
+    for a in [Action::SelectAll, Action::Rotate, Action::Rotate45, Action::Mirror, Action::Flip, Action::Delete] {
         edit.push(action(a.label(), a, true));
     }
     edit.extend([
@@ -361,9 +361,14 @@ pub fn canvas_menu(
         action(Action::Duplicate, selected),
         Entry::Separator,
         action(Action::Rotate, selected),
+    ];
+    if kind == CanvasKind::Board {
+        out.push(action(Action::Rotate45, selected));
+    }
+    out.extend([
         action(if kind == CanvasKind::Board { Action::Flip } else { Action::Mirror }, selected),
         action(Action::Delete, selected),
-    ];
+    ]);
     if kind == CanvasKind::Schematic {
         out.extend([Entry::Separator, action(Action::MoveToSheet, move_to_sheet)]);
     }

@@ -187,6 +187,18 @@ impl Fields {
         self.number(ui, value, range, speed)
     }
 
+    /// An [`angle`](self::angle) field; dragging it is one undo group.
+    pub fn angle(
+        &mut self,
+        ui: &mut egui::Ui,
+        salt: impl std::hash::Hash + std::fmt::Debug,
+        current: Option<Angle>,
+    ) -> Option<Angle> {
+        let (r, a) = angle(ui, salt, current);
+        self.active |= r.dragged() || r.has_focus();
+        a
+    }
+
     pub fn point(&mut self, ui: &mut egui::Ui, p: Point) -> Option<Point> {
         pair(ui, |ui, w| {
             let x = self.length_sized(ui, p.x, f64::MIN, w);
@@ -760,6 +772,53 @@ pub fn line_style_rows(
         }
     }
     changed
+}
+
+/// The angles [`angle`]'s menu offers.
+pub const ANGLE_PRESETS: [f64; 8] = [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0];
+
+/// An angle in degrees: typed (any value, negative ones too) or dragged, with the
+/// multiples of 45° in a menu beside it. `current: None` shows "mixed" (several objects
+/// differ). Returns the response of the field (dragged or focused: a continuous edit) and
+/// the new angle if it changed.
+pub fn angle(
+    ui: &mut egui::Ui,
+    salt: impl std::hash::Hash + std::fmt::Debug,
+    current: Option<Angle>,
+) -> (egui::Response, Option<Angle>) {
+    let width = value_width(ui);
+    let menu = ui.spacing().interact_size.y + 6.0;
+    let gap = ui.spacing().item_spacing.x;
+    let mut out = None;
+    let r = ui
+        .horizontal(|ui| {
+            let outer = IN_GRID.replace(false);
+            let start = current.map_or(0.0, |a| a.degrees());
+            let mut v = start;
+            let mut drag = egui::DragValue::new(&mut v).speed(1.0).range(-360.0..=360.0).suffix("°").max_decimals(3);
+            if current.is_none() {
+                drag = drag.custom_formatter(move |v, _| if v == start { "mixed".into() } else { trim_number(v) });
+            }
+            let r = match width {
+                Some(w) => ui.add_sized([(w - menu - gap).max(40.0), ui.spacing().interact_size.y], drag),
+                None => ui.add(drag),
+            };
+            if r.changed() && v != start {
+                out = Some(Angle::deg(v));
+            }
+            egui::ComboBox::from_id_salt(salt).width(menu).height(f32::INFINITY).selected_text("").show_ui(ui, |ui| {
+                for d in ANGLE_PRESETS {
+                    let on = current.is_some_and(|a| (a.degrees() - d).abs() < 1e-9);
+                    if ui.selectable_label(on, format!("{d:.0}°")).clicked() && !on {
+                        out = Some(Angle::deg(d));
+                    }
+                }
+            });
+            IN_GRID.set(outer);
+            r
+        })
+        .inner;
+    (r, out)
 }
 
 /// Quarter-turn picker. Returns the new angle if changed.

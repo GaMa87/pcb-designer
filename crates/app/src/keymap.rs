@@ -29,6 +29,8 @@ pub enum Action {
     Duplicate,
     SelectAll,
     Rotate,
+    /// Rotate by 45° (the board and footprints; the schematic stays at quarter turns).
+    Rotate45,
     Mirror,
     Flip,
     Delete,
@@ -127,6 +129,7 @@ impl Action {
         Action::Duplicate,
         Action::SelectAll,
         Action::Rotate,
+        Action::Rotate45,
         Action::Mirror,
         Action::Flip,
         Action::Delete,
@@ -216,6 +219,7 @@ impl Action {
             Action::Duplicate => "Duplicate",
             Action::SelectAll => "Select all",
             Action::Rotate => "Rotate",
+            Action::Rotate45 => "Rotate by 45° (PCB, footprints)",
             Action::Mirror => "Mirror",
             Action::Flip => "Flip side",
             Action::Delete => "Delete",
@@ -513,6 +517,7 @@ impl Default for Keymap {
             (Action::CreateArray, vec![S::cmd_shift(Key::D)]),
             (Action::SelectAll, vec![S::cmd(Key::A)]),
             (Action::Rotate, vec![S::key(Key::R)]),
+            (Action::Rotate45, vec![S::shift(Key::R)]),
             (Action::Mirror, vec![S::key(Key::X)]),
             (Action::Flip, vec![S::key(Key::F)]),
             (Action::Delete, vec![S::key(Key::Delete), S::key(Key::Backspace)]),
@@ -559,7 +564,7 @@ impl Default for Keymap {
             (Action::PcbArc, vec![S::key(Key::A)]),
             (Action::PcbPolygon, vec![S::key(Key::G)]),
             (Action::PcbNextLayer, vec![S::key(Key::L), S::shift(Key::L)]),
-            (Action::NextRouteMode, vec![S::shift(Key::R)]),
+            (Action::NextRouteMode, vec![S::shift(Key::M)]),
             (Action::PcbFindPart, vec![S::key(Key::P)]),
             (Action::Settings, vec![S::cmd(Key::Comma)]),
             (Action::PanelProject, vec![S::cmd(Key::Num1)]),
@@ -703,6 +708,8 @@ mod tests {
         assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Board), Some(Action::PcbFindPart));
         assert_eq!(map.lookup(Key::P, Modifiers::NONE, Context::Library), Some(Action::ToolPin));
         assert_eq!(map.lookup(Key::P, Modifiers::COMMAND, Context::Schematic), Some(Action::SchPower));
+        assert_eq!(map.lookup(Key::R, Modifiers::SHIFT, Context::Board), Some(Action::Rotate45));
+        assert_eq!(map.lookup(Key::M, Modifiers::SHIFT, Context::Board), Some(Action::NextRouteMode));
         // Same context: a conflict.
         let map = Keymap::from_json(r#"{"sch_wire": ["L"]}"#).unwrap();
         assert_eq!(map.conflicts().len(), 1);

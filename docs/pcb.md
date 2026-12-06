@@ -25,8 +25,9 @@ assembly, not made on the board) start hidden.
 | Image | – |
 | Measure, clearance | M, E |
 
-R rotates, F flips a footprint to the other side; L switches the routing layer. All keys
-can be changed in **Settings → Keymap**.
+R rotates by 90°, Shift+R by 45°; F flips a footprint to the other side; L switches the
+routing layer. Any other angle is typed into **Rotation** in the Properties panel (its
+menu offers the multiples of 45°). All keys can be changed in **Settings → Keymap**.
 
 The drawing tools (the Draw button in the tool bar) draw lines, rectangles, circles, arcs
 and polygons on the Top Silkscreen, or on the layer chosen in the Properties panel. They
@@ -82,7 +83,7 @@ fills and DRC. KiCad imports keep their net classes.
 
 ### Modes: shove, walk around, highlight
 
-The Route tool has three modes (Tool settings, or **Shift+R** to cycle):
+The Route tool has three modes (Tool settings, or **Shift+M** to cycle):
 
 - **Shove** (the default): tracks and vias of other nets that the new leg comes too close
   to move aside, live while the pointer moves, just far enough for the clearance of the
@@ -101,7 +102,7 @@ point that works (the status bar says what's in the way) and a click adds it up 
 every mode, a double click adds a refused leg or via as drawn anyway (Shift+L for the via
 while routing), and **Allow violations** in the tool settings always does in Highlight
 mode; DRC then flags it. To go straight through what's in the way, switch to Highlight
-mode (Shift+R).
+mode (Shift+M).
 
 The rules checked while routing and placing vias: clearance to other nets' pads, tracks
 and vias, keepouts and the board outline.

@@ -399,6 +399,22 @@ fn locked_footprints_do_not_move_and_delete_explains() {
 }
 
 #[test]
+fn footprints_turn_by_eighths() {
+    let mut doc = Document::new(demo_project());
+    let mut it = Interaction::new(mm(0.5));
+    let fp = doc.project().board.footprints.iter().next().unwrap().clone();
+    let start = fp.rotation;
+    it.set_selection(&mut doc.target(ViewId::Board), vec![ObjectId::Footprint(fp.id)]);
+    it.key(&mut doc.target(ViewId::Board), KeyAction::Rotate45);
+    let turned = doc.project().board.footprints.get(fp.id).unwrap().clone();
+    assert_eq!(turned.rotation, start.rotated_by(Angle::deg(45.0)));
+    assert_eq!(turned.pos, fp.pos, "a lone footprint turns about its origin");
+    it.key(&mut doc.target(ViewId::Board), KeyAction::Rotate);
+    let rot = doc.project().board.footprints.get(fp.id).unwrap().rotation;
+    assert_eq!(rot, start.rotated_by(Angle::deg(135.0)));
+}
+
+#[test]
 fn incremental_views_match_rebuild() {
     let mut doc = Document::new(demo_project());
     let mut it = Interaction::new(mm(1.27));

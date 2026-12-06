@@ -29,6 +29,14 @@ things to do **later**.
 - Lengths are `i64` nm (`Coord`); `Point`/`Size` serialize as `[x, y]`. `Angle` in
   degrees; multiples of 90° rotate exactly. `Transform`: mirror, then rotate, then
   translate.
+- Rotation in the editors: R turns by 90° everywhere, Shift+R (`Action::Rotate45`,
+  `KeyAction::Rotate45`) by 45° on the board and in the footprint editor only (the
+  schematic and symbols stay at quarter turns: pins meet wires at right angles, and the
+  KiCad schematic export rounds to them). Board and footprint angles (footprints, their
+  fields, pads, images, the placing tools) use `fields::angle`: a degree field (any
+  value, dragging is one undo group) with the multiples of 45° in a menu; elsewhere the
+  quarter-turn `rotation_combo` stays. Gotcha: non-90° turns round positions to nm, so
+  repeated turns can drift by a nanometre.
 - Every object has a UUID. `Store<T>` is insertion-ordered and saved as an array;
   re-inserting at the old index restores the order exactly (undo).
 - Board parts: a `Part` without units (`Part::is_board_part`). Their components have no
@@ -432,7 +440,7 @@ things to do **later**.
   spring-back is free. Gotcha: every step bumps `doc.revision`, so caches keyed by it
   must use the revision at the leg start.
 - **Router** (`router`): `RouteMode`
-  (Highlight, Shove (default), Walkaround; a `PcbSettings` field, Shift+R cycles it),
+  (Highlight, Shove (default), Walkaround; a `PcbSettings` field, Shift+M cycles it),
   `route` dispatches. `hull::Hull`: a convex counterclockwise polygon, the obstacle's
   points grown by an octagon of clearance + half width + `SLACK` (10 nm), so edges run at
   45° multiples round round and axis-aligned copper (rotated pads give other angles); a
