@@ -786,27 +786,17 @@ pub fn angle(
     salt: impl std::hash::Hash + std::fmt::Debug,
     current: Option<Angle>,
 ) -> (egui::Response, Option<Angle>) {
-    let width = value_width(ui);
-    let menu = ui.spacing().interact_size.y + 6.0;
-    let gap = ui.spacing().item_spacing.x;
+    let width = value_width(ui).unwrap_or(120.0);
+    let height = ui.spacing().interact_size.y;
     let mut out = None;
+    // Right to left: the menu button takes what it needs, the field the rest of the
+    // value column.
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
     let r = ui
-        .horizontal(|ui| {
+        .allocate_ui_with_layout(egui::vec2(width, height), layout, |ui| {
+            ui.set_width(width);
             let outer = IN_GRID.replace(false);
-            let start = current.map_or(0.0, |a| a.degrees());
-            let mut v = start;
-            let mut drag = egui::DragValue::new(&mut v).speed(1.0).range(-360.0..=360.0).suffix("°").max_decimals(3);
-            if current.is_none() {
-                drag = drag.custom_formatter(move |v, _| if v == start { "mixed".into() } else { trim_number(v) });
-            }
-            let r = match width {
-                Some(w) => ui.add_sized([(w - menu - gap).max(40.0), ui.spacing().interact_size.y], drag),
-                None => ui.add(drag),
-            };
-            if r.changed() && v != start {
-                out = Some(Angle::deg(v));
-            }
-            egui::ComboBox::from_id_salt(salt).width(menu).height(f32::INFINITY).selected_text("").show_ui(ui, |ui| {
+            egui::ComboBox::from_id_salt(salt).width(0.0).height(f32::INFINITY).selected_text("").show_ui(ui, |ui| {
                 for d in ANGLE_PRESETS {
                     let on = current.is_some_and(|a| (a.degrees() - d).abs() < 1e-9);
                     if ui.selectable_label(on, format!("{d:.0}°")).clicked() && !on {
@@ -814,6 +804,16 @@ pub fn angle(
                     }
                 }
             });
+            let start = current.map_or(0.0, |a| a.degrees());
+            let mut v = start;
+            let mut drag = egui::DragValue::new(&mut v).speed(1.0).range(-360.0..=360.0).suffix("°").max_decimals(3);
+            if current.is_none() {
+                drag = drag.custom_formatter(move |v, _| if v == start { "mixed".into() } else { trim_number(v) });
+            }
+            let r = ui.add_sized([ui.available_width().max(40.0), height], drag);
+            if r.changed() && v != start {
+                out = Some(Angle::deg(v));
+            }
             IN_GRID.set(outer);
             r
         })
