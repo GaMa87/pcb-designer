@@ -2191,7 +2191,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   with shares), tabs by `TabRef` (sheet id, board, item tabs by library file, item and
   preview flag, Gerber), each pane's camera and hidden layers (by layer name; a new view hides
   `view::HIDDEN_BY_DEFAULT`), the item
-  tabs' cameras least recently used first (`items`, their recency), the routing layer.
+  tabs' cameras least recently used first (`items`, their recency), the routing layer,
+  the Project panel's expanded nodes (`tree`: `TreeRef`, `NodeId` with libraries as
+  `LibRef`, sorted; absent: the defaults, applied once per project through
+  `ProjectPanel::expanded_set`). Panels (open, sizes, places) are app-wide, in the
+  settings (`dock`), not per project.
   Saved on save, before another project replaces it and in `on_exit`; restored in
   `replace_document` and at startup (not with `--side-by-side`). Tabs that no longer
   resolve (deleted sheets, libraries not loaded) are dropped; a layout with nothing left

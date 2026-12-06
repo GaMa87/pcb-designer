@@ -31,7 +31,8 @@ pub enum Owner {
     Lib(u64),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Group {
     Parts,
     Symbols,
@@ -714,6 +715,9 @@ pub struct ProjectPanel {
     drag: Option<Id>,
     /// A node to select and reveal next frame.
     reveal: Option<NodeId>,
+    /// The project's expanded nodes are set: restored from its workspace, or the
+    /// defaults applied ([`expand_defaults`](Self::expand_defaults)).
+    pub expanded_set: bool,
 }
 
 /// Whether sheet `sheet` can become a sub-sheet of `to`: not onto itself, its own
@@ -757,11 +761,10 @@ impl ProjectPanel {
         self.reveal = Some(node);
     }
 
-    /// Expand the project and External Libraries on first use.
-    /// At first: the project (with the root sheet's sub-sheets) and External Libraries
+    /// At first (a project without a saved tree): the project (with the root sheet's sub-sheets) and External Libraries
     /// expanded.
     pub fn expand_defaults(&mut self, root_sheet: Option<Id>) {
-        if self.state.expanded.is_empty() && self.state.selected.is_none() {
+        if !std::mem::replace(&mut self.expanded_set, true) {
             self.state.set_expanded(NodeId::Project, true);
             if let Some(root) = root_sheet {
                 self.state.set_expanded(NodeId::Sheet(root), true);

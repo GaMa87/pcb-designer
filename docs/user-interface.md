@@ -155,7 +155,9 @@ when the project is opened.
 ## Workspace
 
 Each saved project remembers its workspace: open tabs and splits, the zoom and position of
-each sheet, the board and each library tab, hidden layers and the routing layer. It's kept
+each sheet, the board and each library tab, hidden layers, the routing layer and which
+nodes of the Project panel are expanded. The panels themselves (which are open, their
+sizes and places) are the same for every project and saved with the settings. It's kept
 in the project folder in `.pcb-designer/`, which ignores itself for git.
 
 ## Help

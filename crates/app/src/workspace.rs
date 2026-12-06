@@ -1,6 +1,6 @@
 //! The per-project workspace: the editor tabs and their splits, each view's camera and
-//! hidden layers, the library item tabs' cameras and recency, the routing layer and the
-//! simulation the Simulation panel shows. Saved in the project folder as
+//! hidden layers, the library item tabs' cameras and recency, the routing layer, the
+//! simulation the Simulation panel shows and the Project panel's expanded nodes. Saved in the project folder as
 //! `.pcb-designer/workspace.json`; the folder ignores itself for git (a `.gitignore`
 //! with `*`). It is written on save, when the project closes and on quit, and is never
 //! part of the project's edits or undo.
@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use egui_tiles::{Container, LinearDir, Tile, TileId, Tiles, Tree};
-use model::{Id, LayerId};
+use model::{Id, LayerId, ObjectId};
 use serde::{Deserialize, Serialize};
 use view::ViewId;
 
@@ -49,6 +49,30 @@ pub enum ItemRef {
     Symbol(Id),
     Footprint(Id),
     Part(Id),
+}
+
+/// An expanded node of the Project panel (`project_panel::NodeId`, libraries by file;
+/// nodes named by a hash keep it).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeRef {
+    Project,
+    Sheet(Id),
+    Board,
+    Simulations,
+    Analysis(Id),
+    ExternalLibraries,
+    Library(LibRef),
+    Missing(u64),
+    Group(LibRef, crate::project_panel::Group),
+    Category(LibRef, crate::project_panel::Group, u64),
+    Item(LibRef, ObjectId),
+    Outputs,
+    Gerber,
+    OutputFile(u64),
+    Assembly,
+    SchematicPdf,
+    DataFile(u64),
 }
 
 /// The tab tree: tab groups, and splits with their shares.
@@ -93,6 +117,9 @@ pub struct Workspace {
     /// The simulation (analysis) the Simulation panel shows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sim_current: Option<Id>,
+    /// The Project panel's expanded nodes (`None`: never saved, the defaults).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tree: Option<Vec<TreeRef>>,
 }
 
 /// Where a project folder's workspace lives.
@@ -350,9 +377,18 @@ mod tests {
                 active: Some(0),
             }),
             sim_current: Some(analysis),
+            tree: Some(vec![
+                TreeRef::Project,
+                TreeRef::Library(LibRef::File("/libs/mine.pcblib".into())),
+                TreeRef::Category(LibRef::Project, crate::project_panel::Group::Parts, 42),
+                TreeRef::Item(LibRef::Builtin, ObjectId::LibPart(analysis)),
+            ]),
             ..Default::default()
         };
         ws.save(dir.path()).unwrap();
+        // The form written by hand-made workspaces too.
+        let json = std::fs::read_to_string(path(dir.path())).unwrap();
+        assert!(json.contains("\"project\"") && json.contains("\"category\""), "{json}");
         assert_eq!(Workspace::load(dir.path()), Some(ws));
         let ignore = std::fs::read_to_string(dir.path().join(".pcb-designer/.gitignore")).unwrap();
         assert_eq!(ignore, "*\n");

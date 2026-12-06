@@ -55,7 +55,7 @@ use crate::theme;
 use crate::title_bar;
 use crate::toolbar;
 use crate::units::{self, GridKind};
-use crate::workspace::{self, ItemRef, ItemState, LibRef, TabRef, ViewState, Workspace};
+use crate::workspace::{self, ItemRef, ItemState, LibRef, TabRef, TreeRef, ViewState, Workspace};
 use view::sim_overlay::{self, ProbeTarget};
 
 pub enum Startup {
@@ -1074,7 +1074,72 @@ impl PcbApp {
             items: items.into_iter().map(|(_, s)| s).collect(),
             layer: Some(self.pcb.settings.layer),
             sim_current: self.sim.current,
+            tree: Some(self.tree_refs()),
         }
+    }
+
+    /// The Project panel's expanded nodes as saved (in a stable order: the file diffs well).
+    fn tree_refs(&self) -> Vec<TreeRef> {
+        let mut refs: Vec<(String, TreeRef)> = (self.project_tree.state.expanded.iter())
+            .filter_map(|&n| self.tree_ref(n))
+            .map(|r| (serde_json::to_string(&r).unwrap_or_default(), r))
+            .collect();
+        refs.sort_by(|a, b| a.0.cmp(&b.0));
+        refs.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// How the workspace names a node of the Project panel (`None`: not kept).
+    fn tree_ref(&self, node: NodeId) -> Option<TreeRef> {
+        let lib = |owner: Owner| match owner {
+            Owner::Project => Some(LibRef::Project),
+            Owner::Lib(key) => self.lib_ref(key).and_then(|l| self.lib_ref_of(l)),
+        };
+        Some(match node {
+            NodeId::Project => TreeRef::Project,
+            NodeId::Sheet(s) => TreeRef::Sheet(s),
+            NodeId::Board => TreeRef::Board,
+            NodeId::Simulations => TreeRef::Simulations,
+            NodeId::Analysis(a) => TreeRef::Analysis(a),
+            NodeId::ExternalLibraries => TreeRef::ExternalLibraries,
+            NodeId::Library(o) => TreeRef::Library(lib(o)?),
+            NodeId::Missing(h) => TreeRef::Missing(h),
+            NodeId::Group(o, g) => TreeRef::Group(lib(o)?, g),
+            NodeId::Category(o, g, h) => TreeRef::Category(lib(o)?, g, h),
+            NodeId::Item(o, i) => TreeRef::Item(lib(o)?, i),
+            NodeId::Outputs => TreeRef::Outputs,
+            NodeId::Gerber => TreeRef::Gerber,
+            NodeId::OutputFile(h) => TreeRef::OutputFile(h),
+            NodeId::Assembly => TreeRef::Assembly,
+            NodeId::SchematicPdf => TreeRef::SchematicPdf,
+            NodeId::DataFile(h) => TreeRef::DataFile(h),
+        })
+    }
+
+    /// The node a saved reference names (`None`: its library isn't loaded).
+    fn tree_node(&self, r: &TreeRef) -> Option<NodeId> {
+        let owner = |l: &LibRef| match l {
+            LibRef::Project => Some(Owner::Project),
+            other => self.lib_key_of(other).map(Owner::Lib),
+        };
+        Some(match r {
+            TreeRef::Project => NodeId::Project,
+            TreeRef::Sheet(s) => NodeId::Sheet(*s),
+            TreeRef::Board => NodeId::Board,
+            TreeRef::Simulations => NodeId::Simulations,
+            TreeRef::Analysis(a) => NodeId::Analysis(*a),
+            TreeRef::ExternalLibraries => NodeId::ExternalLibraries,
+            TreeRef::Library(l) => NodeId::Library(owner(l)?),
+            TreeRef::Missing(h) => NodeId::Missing(*h),
+            TreeRef::Group(l, g) => NodeId::Group(owner(l)?, *g),
+            TreeRef::Category(l, g, h) => NodeId::Category(owner(l)?, *g, *h),
+            TreeRef::Item(l, i) => NodeId::Item(owner(l)?, *i),
+            TreeRef::Outputs => NodeId::Outputs,
+            TreeRef::Gerber => NodeId::Gerber,
+            TreeRef::OutputFile(h) => NodeId::OutputFile(*h),
+            TreeRef::Assembly => NodeId::Assembly,
+            TreeRef::SchematicPdf => NodeId::SchematicPdf,
+            TreeRef::DataFile(h) => NodeId::DataFile(*h),
+        })
     }
 
     /// Save the workspace into the project folder (saved projects only; not in scripted
@@ -1165,6 +1230,11 @@ impl PcbApp {
         }
         self.sim.current =
             ws.sim_current.filter(|id| self.doc().project().schematic.simulation.analyses.iter().any(|a| a.id == *id));
+        if let Some(refs) = &ws.tree {
+            let expanded = refs.iter().filter_map(|r| self.tree_node(r)).collect();
+            self.project_tree.state.expanded = expanded;
+            self.project_tree.expanded_set = true;
+        }
         let active = ws.active.as_ref().and_then(|r| self.open_tab_ref(r));
         if let Some(tab) = active.filter(|t| self.tree.tiles.find_pane(t).is_some()) {
             let tile = self.tree.tiles.find_pane(&tab);
@@ -1222,6 +1292,9 @@ impl PcbApp {
         let settings = self.pcb.settings.clone();
         self.pcb = PcbPlacer::default();
         self.pcb.settings = PcbSettings { layer: LayerId::TOP_COPPER, ..settings };
+        // The new project's tree: its saved one, else the defaults.
+        self.project_tree.state = Default::default();
+        self.project_tree.expanded_set = false;
         self.restore_workspace();
     }
 
