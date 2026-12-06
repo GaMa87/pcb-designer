@@ -368,6 +368,36 @@ fn more(ui: &mut egui::Ui, total: usize) {
     }
 }
 
+/// Findings in collapsible groups (open at first) of one severity and rule, "Unrouted
+/// (20)", in the order of `items` (sorted by group).
+fn groups<T>(
+    ui: &mut egui::Ui,
+    salt: &str,
+    items: &[&T],
+    group: impl Fn(&T) -> (Severity, &'static str),
+    row: &mut impl FnMut(&mut egui::Ui, &T),
+) {
+    let mut rest = items;
+    while let Some(first) = rest.first() {
+        let g = group(first);
+        let n = rest.iter().position(|t| group(t) != g).unwrap_or(rest.len());
+        let (these, others) = rest.split_at(n);
+        rest = others;
+        ui.add_space(2.0);
+        crate::fields::tight_arrow(ui, |ui| {
+            egui::CollapsingHeader::new(RichText::new(format!("{} ({n})", g.1)).color(theme::text_dim()))
+                .id_salt((salt, g.0 as u8, g.1))
+                .default_open(true)
+                .show_unindented(ui, |ui| {
+                    for t in these.iter().take(SHOWN) {
+                        row(ui, t);
+                    }
+                    more(ui, n);
+                });
+        });
+    }
+}
+
 fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
     let problems = &doc.connectivity().problems;
     let shown: Vec<&editor_core::connectivity::Problem> = problems.iter().filter(|p| !p.excluded).collect();
@@ -399,10 +429,10 @@ fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
         Some(a) => edit = Some((a, p.key.clone(), p.message.clone())),
         None => {}
     };
-    for p in shown.iter().take(SHOWN) {
-        row(ui, p);
-    }
-    more(ui, shown.len());
+    let mut shown = shown;
+    // By severity, then by rule (stable: each rule's findings keep their order).
+    shown.sort_by_key(|p| (p.severity, ErcRule::ALL.iter().position(|&r| r == p.rule)));
+    groups(ui, "erc", &shown, |p| (p.severity, p.rule.label()), &mut row);
     let excluded: Vec<&editor_core::connectivity::Problem> = problems.iter().filter(|p| p.excluded).collect();
     let unused = erc.exclusions.iter().filter(|e| !problems.iter().any(|p| p.key == e.key)).count();
     let remove_unused = excluded_section(ui, "erc_excluded", excluded.len(), unused, |ui| {
@@ -499,17 +529,8 @@ fn board(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
         Some(a) => edit = Some((a, v.key.clone(), v.message.clone())),
         None => {}
     };
-    let mut kind: Option<(Severity, ViolationKind)> = None;
-    for v in shown.iter().take(SHOWN) {
-        if kind != Some((v.severity, v.kind)) {
-            kind = Some((v.severity, v.kind));
-            let n = shown.iter().filter(|w| (w.severity, w.kind) == (v.severity, v.kind)).count();
-            ui.add_space(2.0);
-            ui.label(RichText::new(format!("{} ({n})", v.kind.label())).color(theme::text_dim()));
-        }
-        row(ui, v);
-    }
-    more(ui, shown.len());
+    // Sorted by severity and kind already (`drc::run`).
+    groups(ui, "drc", &shown, |v| (v.severity, v.kind.label()), &mut row);
     let excluded: Vec<&editor_core::drc::Violation> = report.violations.iter().filter(|v| v.excluded).collect();
     let unused = drc.exclusions.iter().filter(|e| !report.violations.iter().any(|v| v.key == e.key)).count();
     let remove_unused = excluded_section(ui, "drc_excluded", excluded.len(), unused, |ui| {

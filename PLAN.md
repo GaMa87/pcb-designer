@@ -1949,7 +1949,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `BADGE_TINT`; the bar button's bubble is the same, opaque over the icon, red when the
   current problems include errors: `Unseen::errors`, from `status` while the panel is
   closed). Opening the panel on a fine tab switches to one with
-  problems (`tab_to_open`). The tab is session only.
+  problems (`tab_to_open`). The tab is session only. ERC and DRC findings show in
+  collapsible groups per (severity, rule) (`messages::groups`, open by default, at most
+  `SHOWN` rows each); ERC's sorted for it by `ErcRule::ALL` order.
 - **Parts panel** (`parts_ui.rs`): `rows` lists, per library (Project Library first,
   Built-in last; libraries without such parts left out), the parts the last active
   editor places: `!is_board_part` for the schematic, board parts for the board. Search:

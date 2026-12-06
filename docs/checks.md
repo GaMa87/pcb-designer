@@ -5,7 +5,8 @@ The schematic is checked as you edit (ERC); the board's design rules when you pr
 tab each for the schematic, the board, the libraries and the simulation. Errors and
 warnings are marked on the canvas, on the **ERC markers** layer of the schematic and the
 **DRC markers** layer of the board: hide them in the layer menu to turn the markers off
-(prints leave them out). Click a message to show its objects.
+(prints leave them out). Findings are grouped by rule ("Unconnected pin (4)",
+"Unrouted (20)"); click a group's title to collapse it. Click a message to show its objects.
 
 After an edit, DRC findings you've fixed (a connection routed, a track moved clear)
 disappear on their own, with their markers. New problems wait for the next **Run DRC**,
