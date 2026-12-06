@@ -36,7 +36,11 @@ pub struct Settings {
     /// `board`, `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, serde_json::Value>,
-    /// Where KiCad's libraries are downloaded to; `None`: `<config>/kicad`.
+    /// Where downloaded libraries are kept, KiCad's in `kicad/` and LCSC's parts in
+    /// `lcsc/`; `None`: [`default_library_cache`].
+    pub library_cache: Option<PathBuf>,
+    /// An older setting: where KiCad's libraries were downloaded to. Still used until a
+    /// [`Self::library_cache`] is chosen (which clears it).
     pub kicad_dir: Option<PathBuf>,
     /// More KiCad library folders searched (symbols or footprints folders, or single
     /// libraries), besides the downloaded ones.
@@ -118,9 +122,32 @@ pub fn config_dir() -> Option<PathBuf> {
     base.map(|b| b.join("pcb-designer"))
 }
 
-/// Where KiCad's libraries are downloaded to by default (`<config>/kicad/<version>/`).
-pub fn default_kicad_dir() -> Option<PathBuf> {
-    config_dir().map(|d| d.join("kicad"))
+/// Where downloaded libraries are kept by default: `<config>/library-cache`.
+pub fn default_library_cache() -> Option<PathBuf> {
+    config_dir().map(|d| d.join("library-cache"))
+}
+
+/// Moves downloads from where older versions kept them (`<config>/kicad`,
+/// `<config>/easyeda`) into the default library cache, once (desktop only).
+pub fn migrate_library_cache() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(config) = config_dir() {
+        migrate_library_cache_in(&config);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn migrate_library_cache_in(config: &std::path::Path) {
+    let cache = config.join("library-cache");
+    for (old, new) in [("kicad", "kicad"), ("easyeda", "lcsc")] {
+        let (from, to) = (config.join(old), cache.join(new));
+        if from.is_dir() && !to.exists() {
+            match std::fs::create_dir_all(&cache).and_then(|()| std::fs::rename(&from, &to)) {
+                Ok(()) => log::info!("moved {} to {}", from.display(), to.display()),
+                Err(e) => log::warn!("cannot move {} to {}: {e}", from.display(), to.display()),
+            }
+        }
+    }
 }
 
 impl Settings {
@@ -193,8 +220,19 @@ impl Settings {
         }
     }
 
+    /// Where downloaded libraries are kept.
+    pub fn library_cache(&self) -> Option<PathBuf> {
+        self.library_cache.clone().or_else(default_library_cache)
+    }
+
+    /// Where KiCad's libraries are downloaded to (`<cache>/kicad/<version>/`).
     pub fn kicad_dir(&self) -> Option<PathBuf> {
-        self.kicad_dir.clone().or_else(default_kicad_dir)
+        self.kicad_dir.clone().or_else(|| self.library_cache().map(|d| d.join("kicad")))
+    }
+
+    /// Where fetched LCSC parts are kept.
+    pub fn lcsc_cache(&self) -> Option<PathBuf> {
+        self.library_cache().map(|d| d.join("lcsc"))
     }
 
     /// The default key bindings with the saved changes.
@@ -222,6 +260,27 @@ mod tests {
     use egui::Key;
 
     use super::*;
+
+    #[test]
+    fn old_downloads_move_into_the_library_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path();
+        std::fs::create_dir_all(config.join("kicad/10.0.8/symbols")).unwrap();
+        std::fs::create_dir_all(config.join("easyeda/C1")).unwrap();
+        // Already there: left alone.
+        std::fs::create_dir_all(config.join("library-cache/lcsc")).unwrap();
+        migrate_library_cache_in(config);
+        assert!(config.join("library-cache/kicad/10.0.8/symbols").is_dir());
+        assert!(!config.join("kicad").exists());
+        assert!(config.join("easyeda/C1").is_dir());
+        migrate_library_cache_in(config);
+
+        let s = Settings { library_cache: Some("/cache".into()), ..Default::default() };
+        assert_eq!(s.kicad_dir(), Some("/cache/kicad".into()));
+        assert_eq!(s.lcsc_cache(), Some("/cache/lcsc".into()));
+        let old = Settings { kicad_dir: Some("/old".into()), ..s };
+        assert_eq!(old.kicad_dir(), Some("/old".into()), "the older setting still counts");
+    }
 
     #[test]
     fn round_trip_and_recent() {

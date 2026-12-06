@@ -27,8 +27,10 @@ from KiCad's libraries.
   have none.
 
 It uses an installed KiCad's libraries, or downloads KiCad's official symbol and footprint
-libraries (about 24 MB, 450 MB on disk, no 3D models) into the configuration folder, e.g.
-`~/Library/Application Support/pcb-designer/kicad/10.0.8/` on macOS. The import window
+libraries (about 24 MB, 450 MB on disk, no 3D models) into the `kicad` folder of the
+library cache folder (**Settings → Libraries → Library cache folder**), by default
+`~/Library/Application Support/pcb-designer/library-cache/kicad/10.0.8/` on macOS
+(Windows: `%APPDATA%\pcb-designer\library-cache`, Linux: `~/.config/pcb-designer/library-cache`). The import window
 shows how many symbols and footprints it found; its **Library settings…** opens
 **Settings → Libraries**, which offers the download (desktop only), **Check for updates**
 afterwards, **Rescan**, and **More KiCad folders**: library folders of your own, kept

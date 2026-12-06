@@ -548,6 +548,7 @@ pub struct PcbApp {
 
 impl PcbApp {
     pub fn new(cc: &eframe::CreationContext<'_>, opts: Options) -> Self {
+        crate::settings::migrate_library_cache();
         let mut settings = Settings::load();
         settings.dock.normalize();
         view::style::set_theme(settings.theme);
@@ -607,6 +608,10 @@ impl PcbApp {
         let mut kicad = KicadImport::new(opts.kicad_paths.clone(), kicad_root.clone());
         kicad.set_lcsc(!settings.no_lcsc);
         kicad.set_folders(&settings.kicad_folders);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(dir) = settings.lcsc_cache() {
+            kicad.lcsc.set_cache(dir);
+        }
         let mut sch = SchPlacer::default();
         sch.settings = view::tool_memory::recall(settings.tools.get("schematic"));
         let mut pcb = PcbPlacer::default();
@@ -3750,8 +3755,12 @@ impl PcbApp {
         if c.library_tabs {
             self.limit_item_tabs(&[]);
         }
-        if c.kicad_dir {
+        if c.library_cache {
             self.kicad.set_root(self.settings.kicad_dir());
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(dir) = self.settings.lcsc_cache() {
+                self.kicad.lcsc.set_cache(dir);
+            }
         }
         if c.kicad_folders {
             self.kicad.set_folders(&self.settings.kicad_folders);

@@ -103,7 +103,7 @@ const ENTRIES: &[Entry] = &[
     entry(Page::Agent, "Headless mode", "stdio claude code command copy window"),
     entry(Page::Libraries, "Most library tabs", "tabs preview limit maximum open items parts symbols footprints"),
     entry(Page::Libraries, "KiCad libraries", "kicad download update rescan symbols footprints"),
-    entry(Page::Libraries, "KiCad download folder", "download path directory kicad"),
+    entry(Page::Libraries, "Library cache folder", "download cache path directory kicad lcsc easyeda"),
     entry(Page::Libraries, "More KiCad folders", "kicad library folders add remove path directory symbols footprints"),
     entry(Page::Libraries, "Include LCSC parts", "lcsc jlcpcb easyeda online import search"),
     entry(Page::Simulation, "Run simulations", "spice ngspice app separate process worker crash in use version"),
@@ -202,8 +202,8 @@ pub struct Changes {
     pub agent: Option<AgentCmd>,
     /// Forget the remembered tool settings (and reset the tools).
     pub forget_tools: bool,
-    /// The KiCad download folder changed.
-    pub kicad_dir: bool,
+    /// The library cache folder changed.
+    pub library_cache: bool,
     /// The added KiCad library folders changed.
     pub kicad_folders: bool,
     /// The most library item tabs changed.
@@ -250,7 +250,7 @@ pub struct SettingsWindow {
 /// The paths chosen in a file dialog.
 #[derive(Clone, Copy)]
 enum PathField {
-    Kicad,
+    LibraryCache,
     KicadFolder,
     NgspiceLibrary,
 }
@@ -279,9 +279,10 @@ impl SettingsWindow {
         let mut changes = Changes::default();
         if let Some((field, Some(path))) = self.dialog.poll() {
             match field {
-                PathField::Kicad => {
-                    settings.kicad_dir = Some(path);
-                    changes.kicad_dir = true;
+                PathField::LibraryCache => {
+                    settings.library_cache = Some(path);
+                    settings.kicad_dir = None;
+                    changes.library_cache = true;
                 }
                 PathField::KicadFolder => {
                     if !settings.kicad_folders.contains(&path) {
@@ -669,17 +670,24 @@ impl SettingsWindow {
         rows.row(ui, "KiCad libraries", Some(help), |ui| kicad.settings_ui(ui));
         // No downloads in the browser.
         if !cfg!(target_arch = "wasm32") {
-            let shown = settings.kicad_dir().map(|p| p.display().to_string()).unwrap_or_default();
-            rows.row(ui, "KiCad download folder", Some("Where KiCad's libraries are downloaded to."), |ui| {
-                let id = ui.make_persistent_id("kicad_dir");
+            let shown = settings.library_cache().map(|p| p.display().to_string()).unwrap_or_default();
+            let mut help = "Downloaded KiCad libraries and fetched LCSC parts, in its kicad and lcsc folders \
+                            (created when needed)."
+                .to_string();
+            if let Some(old) = &settings.kicad_dir {
+                help += &format!(" KiCad's libraries are read from {} until you choose a folder here.", old.display());
+            }
+            rows.row(ui, "Library cache folder", Some(&help), |ui| {
+                let id = ui.make_persistent_id("library_cache");
                 if let (_, Some(text)) = crate::fields::committed(ui, id, &shown, false, |e| e.desired_width(320.0)) {
-                    settings.kicad_dir = (!text.trim().is_empty()).then(|| text.trim().into());
-                    changes.kicad_dir = true;
+                    settings.library_cache = (!text.trim().is_empty()).then(|| text.trim().into());
+                    settings.kicad_dir = None;
+                    changes.library_cache = true;
                     changes.save = true;
                 }
                 if ui.button("Choose…").clicked() {
-                    let dialog = crate::file_dialog::FileDialog::new().set_title("KiCad download folder");
-                    self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::Kicad);
+                    let dialog = crate::file_dialog::FileDialog::new().set_title("Library cache folder");
+                    self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::LibraryCache);
                 }
             });
         }
@@ -724,10 +732,11 @@ impl SettingsWindow {
             });
         }
         reset(ui, rows, || {
+            settings.library_cache = None;
             settings.kicad_dir = None;
             settings.library_tabs = None;
             settings.no_lcsc = false;
-            changes.kicad_dir = true;
+            changes.library_cache = true;
             changes.library_tabs = true;
             changes.lcsc = true;
             changes.save = true;

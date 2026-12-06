@@ -89,7 +89,7 @@ use crate::kicad_import::{Area, LcscMatches, search_id};
 
 impl Default for LcscImport {
     fn default() -> Self {
-        let dir = crate::settings::config_dir().unwrap_or_else(std::env::temp_dir).join("easyeda");
+        let dir = crate::settings::default_library_cache().unwrap_or_else(std::env::temp_dir).join("lcsc");
         LcscImport::new(Client::default(), dir)
     }
 }
@@ -117,6 +117,13 @@ impl LcscImport {
             count_edited: None,
             counting: None,
             counted: None,
+        }
+    }
+
+    /// Keep fetched parts in `dir` (the settings changed).
+    pub fn set_cache(&mut self, dir: PathBuf) {
+        if self.cache.dir() != dir {
+            self.cache = Arc::new(Cache::new(dir));
         }
     }
 

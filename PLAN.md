@@ -1518,7 +1518,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`Reveal`, the next time the list is drawn). A list's focus is a
   widget under its rows with a focus lock filter, as in the Project tree.
 - Download (`kicad::download`): official GitLab release archives of `SUPPORTED_MAJOR`
-  (10), unpacked into `<config>/kicad/<version>` via a temp folder and rename. Gotcha:
+  (10), unpacked into `<cache>/kicad/<version>` via a temp folder and rename. `<cache>`:
+  `Settings::library_cache`, default `<config>/library-cache`, with `lcsc/` for LCSC
+  parts. `settings::migrate_library_cache` moves the old `<config>/kicad` and
+  `<config>/easyeda` there at startup (once: only if the target is missing). The older
+  `kicad_dir` setting, if set, still wins for KiCad until a cache folder is chosen. Gotcha:
   cancel has its own error; `io::ErrorKind::Interrupted` would be retried forever by
   `std`'s and `tar`'s read loops.
 - Verified against the full KiCad 9 and 10 libraries (`kicad/tests/all/corpus.rs`, enabled
@@ -1754,7 +1758,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   LCSC table) have fixed rectangles. The window is centred, so content that outgrows it
   grows it on both sides: it visibly moves. Totals come from `facets.lcsc`: `count` and `totalPage` include users' parts.
   The selected result is fetched (one at a time) through the cache in
-  `<config>/easyeda/` and converted for the previews. Import fetches all picks in a job
+  `<cache>/lcsc/` and converted for the previews. Import fetches all picks in a job
   that `KicadImport::ui` polls every frame, also with the window closed or on the KiCad
   source; the app converts them and inserts them like a KiCad import (`import_into`,
   same report). Results of both sources are tables (LCSC: part, package, manufacturer,

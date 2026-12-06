@@ -22,7 +22,7 @@ pcb-designer --example amp         # an example project: led, amp
 | `--mcp-stdio [PROJECT_DIR]` | [Headless](agents.md#headless) MCP on stdin/stdout, no window |
 
 `PCB_DESIGNER_CONFIG=DIR` uses another configuration folder (settings, recovery copies,
-downloaded KiCad libraries).
+and the default library cache with downloaded KiCad libraries and LCSC parts).
 
 ## Without a window
 

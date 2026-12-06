@@ -154,8 +154,9 @@ to EasyEDA.
 - Pins are named by EasyEDA's pin names; their numbers connect them to the pads, as in
   the KiCad import.
 
-Downloaded parts are kept in the configuration folder (`easyeda/`, e.g.
-`~/Library/Application Support/pcb-designer/easyeda/` on macOS). EasyEDA's library asks
+Downloaded parts are kept in the `lcsc` folder of the library cache folder
+(**Settings → Libraries → Library cache folder**), by default
+`~/Library/Application Support/pcb-designer/library-cache/lcsc/` on macOS. EasyEDA's library asks
 to be named as the source with its copyright notice kept; imported items carry both
 (below).
 
