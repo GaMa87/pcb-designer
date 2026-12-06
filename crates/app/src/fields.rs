@@ -543,17 +543,6 @@ pub fn collapsing_header<R>(
     }
 }
 
-/// Run `f` (an `egui::CollapsingHeader`) with its arrow starting where the labels
-/// around do: the arrow is centred in the first `indent` of the header, the title after
-/// it, so `indent` is the arrow (3/4 of the icon) and a gap.
-pub fn tight_arrow<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let indent = ui.spacing().indent;
-    ui.spacing_mut().indent = ui.spacing().icon_width * 0.75 + 4.0;
-    let r = f(ui);
-    ui.spacing_mut().indent = indent;
-    r
-}
-
 /// A read-only row.
 pub fn row(ui: &mut egui::Ui, k: &str, v: String) {
     label(ui, k);

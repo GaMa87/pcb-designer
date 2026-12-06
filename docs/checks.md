@@ -16,10 +16,11 @@ since".
 - **Severities:** each rule is an error, a warning or ignored: ERC rules and the pin
   conflict matrix (which pin kinds may share a net) in the Schematic setup panel (⌘8),
   DRC rules in Board setup (⌘6). Click a matrix cell to cycle it.
-- **Exclusions:** right-click a finding → **Exclude** (with an optional comment). It moves
-  into the collapsed *Excluded* list and no longer counts; **Include again** brings it
-  back. Exclusions are saved with the project and follow the objects when they move. One
-  that matches nothing any more shows as unused; **Remove unused** clears those.
+- **Ignoring findings:** tick a finding's checkbox in the **Ignore** column to exclude
+  it: it stays in its group, dimmed, and no longer counts or shows on the canvas. A
+  group's checkbox ignores (or includes again) all of its findings. Ignored findings are
+  saved with the project and follow the objects when they move. Ones that match nothing
+  any more are counted below the list; **Forget them** clears those.
 - **Power flags** (⇧P): a power input fed from a connector or another passive pin needs a
   power source. Put a power flag on its net (on a wire or a pin) to say the net is
   powered.

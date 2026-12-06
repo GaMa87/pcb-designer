@@ -244,122 +244,32 @@ fn item(ui: &mut egui::Ui, text: &str) -> bool {
     r.on_hover_text(text).clicked()
 }
 
-/// What a finding's row asks for.
-enum RowAction {
-    Show,
-    Exclude(String),
-    Include,
-    Comment(String),
-}
-
-/// A finding: severity icon and message, clickable; right-click to exclude it (with an
-/// optional comment) or, when excluded, to include it again or edit the comment.
-fn finding(
-    ui: &mut egui::Ui,
+/// A finding as a row of the findings table.
+struct Row<'a> {
     severity: Severity,
-    excluded: Option<&Exclusion>,
-    message: &str,
-    key: &str,
-) -> Option<RowAction> {
-    let mut out = None;
-    let r = ui
-        .horizontal(|ui| {
-            checks_ui::icon(ui, severity, excluded.is_some());
-            let text = match excluded {
-                Some(e) if !e.comment.is_empty() => format!("{message} · {}", e.comment),
-                _ => message.to_string(),
-            };
-            let r = ui.add(egui::Button::selectable(false, &text).truncate());
-            r.on_hover_text(text)
-        })
-        .inner;
-    if r.clicked() {
-        out = Some(RowAction::Show);
-    }
-    let buf = egui::Id::unique(("exclusion_comment", key));
-    r.context_menu(|ui| {
-        let mut comment: String = ui.data_mut(|d| {
-            d.get_temp_mut_or_insert_with(buf, || excluded.map_or(String::new(), |e| e.comment.clone())).clone()
-        });
-        ui.set_min_width(240.0);
-        let edit = ui.add(egui::TextEdit::singleline(&mut comment).hint_text("Comment (optional)"));
-        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.data_mut(|d| d.insert_temp(buf, comment.clone()));
-        let done = |ui: &mut egui::Ui| {
-            ui.data_mut(|d| d.remove_temp::<String>(buf));
-            ui.close();
-        };
-        match excluded {
-            None => {
-                if ui.button("Exclude").clicked() || enter {
-                    out = Some(RowAction::Exclude(comment.trim().to_string()));
-                    done(ui);
-                }
-            }
-            Some(_) => {
-                if ui.button("Save comment").clicked() || enter {
-                    out = Some(RowAction::Comment(comment.trim().to_string()));
-                    done(ui);
-                }
-                if ui.button("Include again").clicked() {
-                    out = Some(RowAction::Include);
-                    done(ui);
-                }
-            }
-        }
-    });
-    out
+    /// Its rule's label: the group it's listed under.
+    group: &'static str,
+    /// Its rule's place among the rules (groups of one severity in this order).
+    rank: usize,
+    message: &'a str,
+    key: &'a str,
+    excluded: bool,
+    /// Index in the check's list of findings.
+    index: usize,
 }
 
-/// Apply a row's exclusion edit to `exclusions`. False if nothing changed.
-fn edit_exclusions(exclusions: &mut Vec<Exclusion>, action: &RowAction, key: &str, message: &str) -> bool {
-    match action {
-        RowAction::Show => return false,
-        RowAction::Exclude(comment) => {
-            exclusions.push(Exclusion { key: key.to_string(), message: message.to_string(), comment: comment.clone() })
-        }
-        RowAction::Include => exclusions.retain(|e| e.key != key),
-        RowAction::Comment(c) => {
-            if let Some(e) = exclusions.iter_mut().find(|e| e.key == key) {
-                e.comment = c.clone();
-            }
-        }
-    }
-    true
+/// What the findings table asks for.
+enum TableAction {
+    /// Show finding `index` (it was clicked).
+    Show(usize),
+    /// Exclude (true) or include again (false) these findings (key, message).
+    Exclude(Vec<(String, String)>, bool),
+    /// Drop the exclusions that match no finding.
+    RemoveUnused,
 }
 
-/// The collapsed list of excluded findings (`rows`) with the unused exclusions' count.
-/// Returns true when "Remove unused" was clicked.
-fn excluded_section(
-    ui: &mut egui::Ui,
-    id: &str,
-    excluded: usize,
-    unused: usize,
-    rows: impl FnOnce(&mut egui::Ui),
-) -> bool {
-    let mut remove_unused = false;
-    if excluded == 0 && unused == 0 {
-        return false;
-    }
-    ui.add_space(4.0);
-    crate::fields::tight_arrow(ui, |ui| {
-        egui::CollapsingHeader::new(RichText::new(format!("Excluded ({excluded})")).color(theme::text_dim()))
-            .id_salt(id)
-            .default_open(false)
-            .show_unindented(ui, |ui| {
-                rows(ui);
-                if unused > 0 {
-                    ui.horizontal(|ui| {
-                        let text = format!("{unused} unused (the finding no longer occurs)");
-                        ui.label(RichText::new(text).color(theme::text_dim()));
-                        remove_unused = ui.button("Remove unused").clicked();
-                    });
-                }
-            })
-    });
-    remove_unused
-}
-
+/// Width of the table's Ignore column.
+const IGNORE_COLUMN: f32 = 48.0;
 const SHOWN: usize = 300;
 
 fn more(ui: &mut egui::Ui, total: usize) {
@@ -368,40 +278,149 @@ fn more(ui: &mut egui::Ui, total: usize) {
     }
 }
 
-/// Findings in collapsible groups (open at first) of one severity and rule, "Unrouted
-/// (20)", in the order of `items` (sorted by group).
-fn groups<T>(
+/// A table row: `right` in the Ignore column, `left` in the rest. Returns what the
+/// first that returns something returns.
+fn table_row<T>(
     ui: &mut egui::Ui,
-    salt: &str,
-    items: &[&T],
-    group: impl Fn(&T) -> (Severity, &'static str),
-    row: &mut impl FnMut(&mut egui::Ui, &T),
-) {
-    let mut rest = items;
+    right: impl FnOnce(&mut egui::Ui) -> Option<T>,
+    left: impl FnOnce(&mut egui::Ui) -> Option<T>,
+) -> Option<T> {
+    table_row_of(ui, ui.spacing().interact_size.y, right, left)
+}
+
+fn table_row_of<T>(
+    ui: &mut egui::Ui,
+    height: f32,
+    right: impl FnOnce(&mut egui::Ui) -> Option<T>,
+    left: impl FnOnce(&mut egui::Ui) -> Option<T>,
+) -> Option<T> {
+    let size = egui::vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let r = ui
+            .allocate_ui_with_layout(
+                egui::vec2(IGNORE_COLUMN, size.y),
+                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                right,
+            )
+            .inner;
+        let l = ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), left).inner;
+        r.or(l)
+    })
+    .inner
+}
+
+/// The findings `rows` as a table: collapsible groups of one severity and rule (open at
+/// first) with the findings, and an Ignore checkbox per finding and per group (a group's
+/// sets all of its findings). `unused` exclusions match no finding any more.
+fn findings_table(ui: &mut egui::Ui, salt: &str, mut rows: Vec<Row>, unused: usize) -> Option<TableAction> {
+    let mut out = None;
+    // Sorted by group; by message within one, so rows stay put when (un)ignored.
+    rows.sort_by(|a, b| (a.severity, a.rank, a.message).cmp(&(b.severity, b.rank, b.message)));
+    if !rows.is_empty() {
+        table_row_of::<()>(
+            ui,
+            12.0,
+            |ui| {
+                ui.label(RichText::new("Ignore").color(theme::text_dim()).small());
+                None
+            },
+            |_| None,
+        );
+    }
+    let mut rest = rows.as_slice();
     while let Some(first) = rest.first() {
-        let g = group(first);
-        let n = rest.iter().position(|t| group(t) != g).unwrap_or(rest.len());
+        let group = (first.severity, first.group);
+        let n = rest.iter().position(|r| (r.severity, r.group) != group).unwrap_or(rest.len());
         let (these, others) = rest.split_at(n);
         rest = others;
-        ui.add_space(2.0);
-        crate::fields::tight_arrow(ui, |ui| {
-            egui::CollapsingHeader::new(RichText::new(format!("{} ({n})", g.1)).color(theme::text_dim()))
-                .id_salt((salt, g.0 as u8, g.1))
-                .default_open(true)
-                .show_unindented(ui, |ui| {
-                    for t in these.iter().take(SHOWN) {
-                        row(ui, t);
-                    }
-                    more(ui, n);
-                });
+        let ignored = these.iter().filter(|r| r.excluded).count();
+        let id = ui.make_persistent_id((salt, group.0 as u8, group.1));
+        let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, true);
+        let header = table_row(
+            ui,
+            |ui| {
+                let mut all = ignored == n;
+                let check = egui::Checkbox::without_text(&mut all).indeterminate(ignored > 0 && ignored < n);
+                let changed = ui.add(check).on_hover_text("Ignore all of these").changed();
+                let set = these.iter().filter(|r| r.excluded != all);
+                changed.then(|| TableAction::Exclude(set.map(|r| (r.key.into(), r.message.into())).collect(), all))
+            },
+            |ui| {
+                state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
+                let text = match ignored {
+                    0 => format!("{} ({n})", group.1),
+                    i => format!("{} ({n}, {i} ignored)", group.1),
+                };
+                let label = egui::Label::new(RichText::new(text).color(theme::text_dim())).sense(egui::Sense::click());
+                if ui.add(label).clicked() {
+                    state.toggle(ui);
+                }
+                None
+            },
+        );
+        out = out.or(header);
+        state.show_body_unindented(ui, |ui| {
+            for r in these.iter().take(SHOWN) {
+                let action = table_row(
+                    ui,
+                    |ui| {
+                        let mut excluded = r.excluded;
+                        let changed = ui.add(egui::Checkbox::without_text(&mut excluded)).changed();
+                        changed.then(|| TableAction::Exclude(vec![(r.key.into(), r.message.into())], excluded))
+                    },
+                    |ui| {
+                        ui.add_space(ui.spacing().icon_width * 0.25);
+                        checks_ui::icon(ui, r.severity, r.excluded);
+                        let mut text = RichText::new(r.message);
+                        if r.excluded {
+                            text = text.color(theme::text_dim());
+                        }
+                        let b = ui.add(egui::Button::selectable(false, text).truncate()).on_hover_text(r.message);
+                        b.clicked().then_some(TableAction::Show(r.index))
+                    },
+                );
+                out = out.take().or(action);
+            }
+            more(ui, n);
         });
     }
+    if unused > 0 {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let text = format!("{unused} ignored finding(s) no longer occur");
+            ui.label(RichText::new(text).color(theme::text_dim()));
+            if ui.button("Forget them").clicked() {
+                out = Some(TableAction::RemoveUnused);
+            }
+        });
+    }
+    out
+}
+
+/// Apply a table's exclusion change to `exclusions` (`occurs`: whether a key matches a
+/// finding). False if nothing changed.
+fn edit_exclusions(exclusions: &mut Vec<Exclusion>, action: TableAction, occurs: impl Fn(&str) -> bool) -> bool {
+    match action {
+        TableAction::Show(_) => return false,
+        TableAction::Exclude(findings, true) => {
+            for (key, message) in findings {
+                if !exclusions.iter().any(|e| e.key == key) {
+                    exclusions.push(Exclusion { key, message, comment: String::new() });
+                }
+            }
+        }
+        TableAction::Exclude(findings, false) => {
+            let keys: std::collections::HashSet<String> = findings.into_iter().map(|(k, _)| k).collect();
+            exclusions.retain(|e| !keys.contains(&e.key));
+        }
+        TableAction::RemoveUnused => exclusions.retain(|e| occurs(&e.key)),
+    }
+    true
 }
 
 fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
     let problems = &doc.connectivity().problems;
-    let shown: Vec<&editor_core::connectivity::Problem> = problems.iter().filter(|p| !p.excluded).collect();
-    if shown.is_empty() {
+    if problems.is_empty() {
         hint(
             ui,
             "No problems: every pin is connected or flagged, pin kinds go together, inputs are driven, references \
@@ -409,50 +428,38 @@ fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
         );
     }
     let erc = &doc.project().schematic.erc;
-    let mut show = None;
-    let mut edit: Option<(RowAction, String, String)> = None;
-    let mut row = |ui: &mut egui::Ui, p: &editor_core::connectivity::Problem| match finding(
-        ui,
-        p.severity,
-        erc.excluded(&p.key),
-        &p.message,
-        &p.key,
-    ) {
-        Some(RowAction::Show) => {
-            // The sheet of the first object that is drawn on one; only its objects are selected.
-            let s = &doc.project().schematic;
-            let sheet = p.objects.iter().find_map(|&o| s.sheet_of(o)).or(s.root_sheet());
-            let view = sheet.map_or(doc.root(), ViewId::Sheet);
-            let objects = p.objects.iter().copied().filter(|&o| s.sheet_of(o) == sheet).collect();
-            show = Some(Show::Objects(view, objects, p.pos));
-        }
-        Some(a) => edit = Some((a, p.key.clone(), p.message.clone())),
-        None => {}
-    };
-    let mut shown = shown;
-    // By severity, then by rule (stable: each rule's findings keep their order).
-    shown.sort_by_key(|p| (p.severity, ErcRule::ALL.iter().position(|&r| r == p.rule)));
-    groups(ui, "erc", &shown, |p| (p.severity, p.rule.label()), &mut row);
-    let excluded: Vec<&editor_core::connectivity::Problem> = problems.iter().filter(|p| p.excluded).collect();
-    let unused = erc.exclusions.iter().filter(|e| !problems.iter().any(|p| p.key == e.key)).count();
-    let remove_unused = excluded_section(ui, "erc_excluded", excluded.len(), unused, |ui| {
-        for p in excluded.iter().take(SHOWN) {
-            row(ui, p);
-        }
-    });
+    let rows = problems
+        .iter()
+        .enumerate()
+        .map(|(index, p)| Row {
+            severity: p.severity,
+            group: p.rule.label(),
+            rank: ErcRule::ALL.iter().position(|&r| r == p.rule).unwrap_or(usize::MAX),
+            message: &p.message,
+            key: &p.key,
+            excluded: p.excluded,
+            index,
+        })
+        .collect();
+    let keys: std::collections::HashSet<&str> = problems.iter().map(|p| p.key.as_str()).collect();
+    let unused = erc.exclusions.iter().filter(|e| !keys.contains(e.key.as_str())).count();
+    let action = findings_table(ui, "erc", rows, unused)?;
+    if let TableAction::Show(i) = action {
+        // The sheet of the first object that is drawn on one; only its objects are selected.
+        let p = &problems[i];
+        let s = &doc.project().schematic;
+        let sheet = p.objects.iter().find_map(|&o| s.sheet_of(o)).or(s.root_sheet());
+        let view = sheet.map_or(doc.root(), ViewId::Sheet);
+        let objects = p.objects.iter().copied().filter(|&o| s.sheet_of(o) == sheet).collect();
+        return Some(Show::Objects(view, objects, p.pos));
+    }
     let mut erc = erc.clone();
-    let changed = match edit {
-        Some((a, key, message)) => edit_exclusions(&mut erc.exclusions, &a, &key, &message),
-        None if remove_unused => {
-            erc.exclusions.retain(|e| problems.iter().any(|p| p.key == e.key));
-            true
-        }
-        None => false,
-    };
-    if changed && let Err(e) = doc.execute(Command::SetErcSettings { erc }) {
+    if edit_exclusions(&mut erc.exclusions, action, |k| keys.contains(k))
+        && let Err(e) = doc.execute(Command::SetErcSettings { erc })
+    {
         hint(ui, &e.to_string());
     }
-    show
+    None
 }
 
 fn board(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
@@ -508,47 +515,41 @@ fn board(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
         return show;
     };
     let outdated = report.revision != doc.revision;
-    let shown: Vec<&editor_core::drc::Violation> = report.violations.iter().filter(|v| !v.excluded).collect();
+    let clean = report.violations.iter().all(|v| v.excluded);
     let status = format!(
         "{} in {:.1} ms{}",
-        if shown.is_empty() { "Clean" } else { "Found problems" },
+        if clean { "Clean" } else { "Found problems" },
         report.time.as_secs_f64() * 1e3,
         if outdated { " · board changed since" } else { "" }
     );
     ui.label(RichText::new(status).color(if outdated { theme::warn() } else { theme::text_dim() }).small());
     let drc = &doc.project().board.drc;
-    let mut edit: Option<(RowAction, String, String)> = None;
-    let mut row = |ui: &mut egui::Ui, v: &editor_core::drc::Violation| match finding(
-        ui,
-        v.severity,
-        drc.excluded(&v.key),
-        &v.message,
-        &v.key,
-    ) {
-        Some(RowAction::Show) => show = Some(Show::Objects(ViewId::Board, v.objects.clone(), Some(v.pos))),
-        Some(a) => edit = Some((a, v.key.clone(), v.message.clone())),
-        None => {}
-    };
-    // Sorted by severity and kind already (`drc::run`).
-    groups(ui, "drc", &shown, |v| (v.severity, v.kind.label()), &mut row);
-    let excluded: Vec<&editor_core::drc::Violation> = report.violations.iter().filter(|v| v.excluded).collect();
-    let unused = drc.exclusions.iter().filter(|e| !report.violations.iter().any(|v| v.key == e.key)).count();
-    let remove_unused = excluded_section(ui, "drc_excluded", excluded.len(), unused, |ui| {
-        for v in excluded.iter().take(SHOWN) {
-            row(ui, v);
-        }
-    });
+    let rows = report
+        .violations
+        .iter()
+        .enumerate()
+        .map(|(index, v)| Row {
+            severity: v.severity,
+            group: v.kind.label(),
+            rank: v.kind as usize,
+            message: &v.message,
+            key: &v.key,
+            excluded: v.excluded,
+            index,
+        })
+        .collect();
+    let keys: std::collections::HashSet<&str> = report.violations.iter().map(|v| v.key.as_str()).collect();
+    let unused = drc.exclusions.iter().filter(|e| !keys.contains(e.key.as_str())).count();
+    let Some(action) = findings_table(ui, "drc", rows, unused) else { return show };
+    if let TableAction::Show(i) = action {
+        let v = &report.violations[i];
+        return Some(Show::Objects(ViewId::Board, v.objects.clone(), Some(v.pos)));
+    }
     let mut drc = drc.clone();
-    let changed = match edit {
-        Some((a, key, message)) => edit_exclusions(&mut drc.exclusions, &a, &key, &message),
-        None if remove_unused => {
-            let report = doc.drc().expect("checked above");
-            drc.exclusions.retain(|e| report.violations.iter().any(|v| v.key == e.key));
-            true
-        }
-        None => false,
-    };
-    if changed && let Err(e) = doc.execute(Command::SetDrcSettings { drc }) {
+    let keys: std::collections::HashSet<String> = keys.into_iter().map(String::from).collect();
+    if edit_exclusions(&mut drc.exclusions, action, |k| keys.contains(k))
+        && let Err(e) = doc.execute(Command::SetDrcSettings { drc })
+    {
         hint(ui, &e.to_string());
     }
     show
@@ -623,6 +624,24 @@ fn simulation(ui: &mut egui::Ui, doc: &Document, attempt: Option<&sim::Attempt>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignore_checkboxes_edit_exclusions() {
+        let finding = |k: &str| (k.to_string(), format!("finding {k}"));
+        let mut ex = vec![Exclusion { key: "a".into(), message: "kept".into(), comment: "why".into() }];
+        // A group's checkbox: all of it, the one already excluded keeps its comment.
+        let all = TableAction::Exclude(vec![finding("a"), finding("b"), finding("c")], true);
+        assert!(edit_exclusions(&mut ex, all, |_| true));
+        assert_eq!(ex.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+        assert_eq!(ex[0].comment, "why");
+        // A row's: one included again.
+        assert!(edit_exclusions(&mut ex, TableAction::Exclude(vec![finding("b")], false), |_| true));
+        assert_eq!(ex.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        // Forgetting the ones that no longer occur.
+        assert!(edit_exclusions(&mut ex, TableAction::RemoveUnused, |k| k == "c"));
+        assert_eq!(ex.iter().map(|e| e.key.as_str()).collect::<Vec<_>>(), ["c"]);
+        assert!(!edit_exclusions(&mut ex, TableAction::Show(0), |_| true));
+    }
 
     #[test]
     fn status_counts_findings_by_category() {
