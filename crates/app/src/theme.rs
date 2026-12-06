@@ -74,12 +74,15 @@ pub fn caption_hover() -> Color32 {
 }
 
 /// Windows: a pressed window button.
+#[cfg(windows)]
 pub fn caption_pressed() -> Color32 {
     if dark() { Color32::from_white_alpha(0x10) } else { Color32::from_black_alpha(0x0c) }
 }
 
 /// Windows: the close button hovered and pressed (Windows 11's red, in both themes).
+#[cfg(windows)]
 pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xc4, 0x2b, 0x1c);
+#[cfg(windows)]
 pub const CLOSE_PRESSED: Color32 = Color32::from_rgb(0xb2, 0x27, 0x1a);
 
 /// Gap between panels (points).

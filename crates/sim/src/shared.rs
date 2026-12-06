@@ -333,13 +333,14 @@ const PLACES: &[&str] = &[
     "/Applications/KiCad/KiCad.app/Contents/Frameworks/libngspice.0.dylib",
 ];
 
-/// Loads a library. On Windows its dependencies are looked for in its own folder first
+/// Loads a library (not in the browser, which has no libloading). On Windows its dependencies are looked for in its own folder first
 /// (`LOAD_WITH_ALTERED_SEARCH_PATH`, which needs an absolute path): the MinGW runtime DLLs
 /// beside `target/ngspice/…/lib/ngspice.dll` in development, or beside another
 /// installation's. The default search order only looks beside the executable and on PATH.
 ///
 /// # Safety
 /// Loading runs the library's initialisers.
+#[cfg(not(target_arch = "wasm32"))]
 unsafe fn open(path: &Path) -> Result<libloading::Library, libloading::Error> {
     #[cfg(windows)]
     {
