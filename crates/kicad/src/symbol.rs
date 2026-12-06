@@ -138,6 +138,7 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
             graphics: Vec::new(),
             texts: Vec::new(),
             pins: Store::default(),
+            attribution: None,
         };
         let mut seen: BTreeMap<(String, String), usize> = BTreeMap::new();
         // Pins by (name, position): a repeat on the same spot is stacked onto the first.

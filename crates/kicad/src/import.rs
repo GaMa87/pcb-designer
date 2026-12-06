@@ -31,10 +31,29 @@ pub struct Imported {
     pub errors: Vec<String>,
 }
 
+/// The KiCad libraries' licence (their `LICENSE.md`), kept with what is imported from them.
+pub const LICENSE: &str = "The KiCad libraries are licensed under the Creative Commons CC-BY-SA 4.0 License \
+(https://creativecommons.org/licenses/by-sa/4.0/legalcode), with the following exception: To the extent that \
+the creation of electronic designs that use 'Licensed Material' can be considered to be 'Adapted Material', \
+then the copyright holder waives article 3 of the license with respect to these designs and any generated \
+files which use data provided as part of the 'Licensed Material'.";
+
+/// Where `reference` ("Device:R") came from: the KiCad libraries, with their licence.
+pub fn attribution(reference: &str) -> Attribution {
+    Attribution {
+        source: "KiCad libraries".into(),
+        reference: reference.into(),
+        links: vec!["https://www.kicad.org/libraries/license/".into()],
+        notice: LICENSE.into(),
+    }
+}
+
 impl Imported {
     fn add_footprint(&mut self, fp: &KiFootprint) {
         if !self.footprints.iter().any(|f| f.id == fp.footprint.id) {
-            self.footprints.push(fp.footprint.clone());
+            let mut footprint = fp.footprint.clone();
+            footprint.attribution = Some(attribution(&fp.full_name()));
+            self.footprints.push(footprint);
             let name = fp.full_name();
             self.warnings.extend(fp.warnings.iter().map(|w| format!("{name}: {w}")));
         }
@@ -82,7 +101,9 @@ pub fn import(catalog: &mut Catalog, req: &Request) -> Imported {
         out.warnings.extend(sym.warnings.iter().map(|w| format!("{sym_name}: {w}")));
         for u in &sym.units {
             if !out.symbols.iter().any(|s| s.id == u.id) {
-                out.symbols.push(u.clone());
+                let mut symbol = u.clone();
+                symbol.attribution = Some(attribution(sym_name));
+                out.symbols.push(symbol);
             }
         }
         if fps.is_empty() {
@@ -139,6 +160,7 @@ pub fn make_part(sym: &KiSymbol, footprints: &[KiFootprint]) -> Part {
         variants,
         properties,
         source: None,
+        attribution: Some(attribution(&sym.full_name())),
     }
 }
 

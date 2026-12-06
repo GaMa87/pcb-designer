@@ -87,6 +87,9 @@ pub struct Symbol {
     #[serde(default)]
     pub texts: Vec<Text>,
     pub pins: Store<Pin>,
+    /// Where it was imported from (kept and shown with it); `None`: made here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
 }
 
 impl Symbol {
@@ -260,6 +263,9 @@ pub struct Footprint {
     pub graphics: Vec<FootprintGraphic>,
     #[serde(default)]
     pub texts: Vec<FootprintText>,
+    /// Where it was imported from (kept and shown with it); `None`: made here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
 }
 
 // ---------------------------------------------------------------------------------------
@@ -332,6 +338,27 @@ pub struct Part {
     pub sim: Option<crate::simulation::SimModel>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<PartSource>,
+    /// Where it was imported from (kept and shown with it); `None`: made here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<Attribution>,
+}
+
+/// Where imported library data came from, with its licence or copyright notice: kept
+/// with the part, symbol or footprint (also in copies) and shown with it, as the sources
+/// ask.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Attribution {
+    /// The library it came from ("KiCad libraries", "JLCEDA/EasyEDA Official Library").
+    pub source: String,
+    /// What it is there: a symbol or footprint name ("Device:R"), an LCSC number.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reference: String,
+    /// Web pages: the source's home pages, the part's page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<String>,
+    /// The licence or copyright notice, as the source gives it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub notice: String,
 }
 
 impl Part {
@@ -743,6 +770,7 @@ mod tests {
             graphics: Vec::new(),
             texts: Vec::new(),
             pins: ["1", "2", "A9", "GND", "GND_2", "007"].into_iter().map(pin).collect(),
+            attribution: None,
         };
         assert_eq!(s.unique_pin_name("3"), "3");
         assert_eq!(s.unique_pin_name("1"), "3");

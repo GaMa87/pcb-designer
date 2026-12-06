@@ -254,6 +254,7 @@ impl Fp {
                     .aligned(HAlign::Center, VAlign::Bottom)
                     .with_bold(true),
             }],
+            attribution: None,
         }
     }
 }

@@ -181,6 +181,7 @@ impl Builder {
             variants,
             properties: Default::default(),
             source: None,
+            attribution: None,
         });
     }
 }

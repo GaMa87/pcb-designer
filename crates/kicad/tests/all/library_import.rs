@@ -72,6 +72,12 @@ fn check(symdir: bool) {
     let small = imported.parts.iter().find(|p| p.name == "R_Small").unwrap();
     assert_eq!(small.variants[0].name, "R_0805_2012Metric");
     assert_eq!(small.variants[0].connections.len(), 2);
+    // Each keeps where it came from, with the libraries' licence.
+    let source = |a: &Option<model::Attribution>| a.as_ref().map(|a| (a.source.clone(), a.reference.clone()));
+    assert_eq!(source(&small.attribution), Some(("KiCad libraries".into(), "Device:R_Small".into())));
+    let fp = imported.footprints.iter().find(|f| f.name == "R_0805_2012Metric").unwrap();
+    assert_eq!(source(&fp.attribution).unwrap().1, "Resistor_SMD:R_0805_2012Metric");
+    assert!(imported.symbols.iter().all(|s| s.attribution.as_ref().is_some_and(|a| a.notice.contains("CC-BY-SA"))));
 
     let mut lib = LibraryDoc::new(model::Library::new("Imported"));
     let (added, replaced) =

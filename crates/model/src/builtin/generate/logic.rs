@@ -177,6 +177,7 @@ fn part(b: &mut Builder, name: &str, description: String, units: Vec<(Symbol, Ve
         properties: Default::default(),
         sim: Some(SimModel::new(SimDevice::Subckt { text: model })),
         source: None,
+        attribution: None,
     });
 }
 

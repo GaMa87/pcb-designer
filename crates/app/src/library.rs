@@ -1196,6 +1196,9 @@ impl ItemEditor<'_> {
                     fields::row(ui, "Pins", s.pins.len().to_string());
                     fields::row(ui, "Graphics", s.graphics.len().to_string());
                 });
+                if let Some(a) = &s.attribution {
+                    fields::attribution(ui, ("sym_source", s.id), a);
+                }
             }
             Content::Footprint(mut f) => {
                 fields::subject(ui, "Footprint", "", Some(Self::REF_VALUE_HELP));
@@ -1221,6 +1224,9 @@ impl ItemEditor<'_> {
                     fields::row(ui, "Pads", f.pads.len().to_string());
                     fields::row(ui, "Graphics", f.graphics.len().to_string());
                 });
+                if let Some(a) = &f.attribution {
+                    fields::attribution(ui, ("fp_source", f.id), a);
+                }
             }
         }
         fields::section(ui, "Used by", None);

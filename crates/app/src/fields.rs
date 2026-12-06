@@ -620,6 +620,37 @@ pub fn summary(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(theme::text_dim()).size(SUMMARY_SIZE));
 }
 
+/// Where imported library data came from: a "Source" section with the source, what it
+/// is called there, its links, and the licence or copyright notice (collapsed). Read-only:
+/// the sources ask for it to be kept.
+pub fn attribution(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Debug, a: &model::Attribution) {
+    section_note(ui, "Source", &a.reference);
+    ui.add(egui::Label::new(&a.source).wrap());
+    for link in &a.links {
+        // A link truncated to the panel (`Hyperlink` would widen it).
+        let text = RichText::new(link).color(ui.visuals().hyperlink_color);
+        let r = ui.add(egui::Label::new(text).truncate().sense(egui::Sense::click()));
+        if r.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if r.clicked() {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(link));
+        }
+    }
+    if !a.notice.is_empty() {
+        let id = ui.make_persistent_id(salt);
+        collapsing_header(
+            ui,
+            id,
+            false,
+            |ui| ui.label(RichText::new("Licence").color(theme::text_dim())),
+            |ui| {
+                ui.add(egui::Label::new(RichText::new(&a.notice).color(theme::text_dim())).wrap());
+            },
+        );
+    }
+}
+
 /// A one-line hint, dim.
 pub fn hint(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).color(theme::text_dim()));

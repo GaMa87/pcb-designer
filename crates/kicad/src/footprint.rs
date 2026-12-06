@@ -112,6 +112,7 @@ pub fn convert(lib: &str, root: &Node) -> KiFootprint {
         pads: Store::default(),
         graphics: Vec::new(),
         texts: Vec::new(),
+        attribution: None,
     };
     let mut seen_pads: std::collections::HashMap<String, usize> = Default::default();
 

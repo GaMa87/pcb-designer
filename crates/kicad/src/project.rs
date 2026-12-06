@@ -265,6 +265,7 @@ fn assemble(name: &str, dir: &Path, mut sch: SchImport, pcb: PcbImport, report: 
             }],
             properties: BTreeMap::new(),
             source: None,
+            attribution: None,
         });
         let mut refdes = f.refdes.clone();
         if refdes.is_empty() || refdes.contains('*') || refs.contains(&refdes) {

@@ -31,7 +31,9 @@ download when no libraries are found, and **Check for updates** afterwards; the 
 goes online when you click one of these. `--kicad DIR` adds more library folders.
 
 KiCad's libraries are licensed CC-BY-SA 4.0, with an exception that allows using them in
-your designs without restrictions (see the KiCad library license).
+your designs without restrictions (see the KiCad library license). Imported parts, symbols
+and footprints keep where they came from (`Device:R`) and the licence: see
+[Where parts come from](libraries.md#where-parts-come-from).
 
 ## KiCad projects
 

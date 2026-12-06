@@ -416,6 +416,9 @@ impl PartsPanel {
                 {
                     info.push(fp.name.clone());
                 }
+                if let Some(a) = &part.attribution {
+                    info.push(format!("from {}", a.source));
+                }
                 let info = info.join(" · ");
                 let text = RichText::new(&info).color(theme::text_dim()).size(12.0);
                 ui.add(egui::Label::new(text).truncate()).on_hover_text(info);
@@ -449,6 +452,7 @@ mod tests {
             variants: Vec::new(),
             properties: Default::default(),
             source: None,
+            attribution: None,
         };
         if !board {
             p.units.push(PartUnit { name: String::new(), symbol: PartId::new() });

@@ -197,6 +197,7 @@ pub(super) fn add(b: &mut Builder) {
             properties: Default::default(),
             sim: Some(SimModel::new(device)),
             source: None,
+            attribution: None,
         });
     }
     // The passives again without footprint, e.g. as a load on a test bench sheet, with
@@ -223,6 +224,7 @@ pub(super) fn add(b: &mut Builder) {
             properties: Default::default(),
             sim: Some(SimModel::new(device)),
             source: None,
+            attribution: None,
         });
     }
 }

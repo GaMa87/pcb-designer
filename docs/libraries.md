@@ -126,6 +126,14 @@ edits their reference and value (as for every footprint). The Built-in Library h
 mounting holes (M2 to M4) and a fiducial. Remove a part's last unit in the part form to
 make one.
 
+## Where parts come from
+
+Parts, symbols and footprints imported from another library ([KiCad's](kicad.md#kicad-libraries))
+keep where they came from: the source, their name there, links and the source's licence
+or copyright notice. It shows in a **Source** section of the part form and of a symbol's
+or footprint's Properties (the notice under **Licence**), and in the Parts panel's preview.
+It stays with copies and can't be edited, as the sources ask; parts you make have none.
+
 ## Part editors
 
 Symbols and footprints open in their own editor tabs; parts in a form (units, pins to pads

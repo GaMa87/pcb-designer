@@ -106,6 +106,7 @@ impl Sym {
             graphics: self.graphics,
             texts: self.texts,
             pins: self.pins.into_iter().collect(),
+            attribution: None,
         }
     }
 }

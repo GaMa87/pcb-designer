@@ -727,6 +727,7 @@ fn part(work: &Library, mut map: Map<String, Value>) -> Result<Part, String> {
             variants: Vec::new(),
             properties: Default::default(),
             source: None,
+            attribution: None,
         },
     };
     let mut m = overlay(serde_json::to_value(&base).map_err(|e| e.to_string())?, map);

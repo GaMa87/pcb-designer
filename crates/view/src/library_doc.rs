@@ -161,6 +161,7 @@ impl LibraryDoc {
             units,
             properties: Default::default(),
             source: None,
+            attribution: None,
         };
         let id = part.id;
         objects.push(Object::LibPart(part));
@@ -364,6 +365,7 @@ pub fn blank_symbol(name: String) -> Symbol {
             Text::new("${VALUE}", Point::mm(0.0, -3.81), mm(1.27)).aligned(HAlign::Center, VAlign::Top),
         ],
         pins: Default::default(),
+        attribution: None,
     }
 }
 
@@ -383,5 +385,6 @@ pub fn blank_footprint(name: String) -> Footprint {
                 .aligned(HAlign::Center, VAlign::Bottom)
                 .with_bold(true),
         }],
+        attribution: None,
     }
 }

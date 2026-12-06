@@ -178,6 +178,9 @@ impl PartForm {
             ui.end_row();
         });
 
+        if let Some(a) = &part.attribution {
+            fields::attribution(ui, ("part_source", id), a);
+        }
         ui.add_space(12.0);
         if let Some(o) = self.preview_ui(ui, lib, &part) {
             open = Some(o);
