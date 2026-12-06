@@ -222,8 +222,25 @@ enum Reveal {
     Lone(String),
 }
 
+/// Lays out the rest of a source's page: `f(ui, true)` draws the bottom row (target and
+/// import, under a separator), then `f(ui, false)` the middle, in exactly the height left.
+/// Nothing is estimated, so the window never grows by itself (it is centred: it would move).
+pub fn fill_above_bottom_row(ui: &mut egui::Ui, mut f: impl FnMut(&mut egui::Ui, bool)) {
+    let size = ui.available_size();
+    ui.allocate_ui_with_layout(size, egui::Layout::bottom_up(egui::Align::Min), |ui| {
+        ui.set_min_size(size);
+        ui.horizontal_wrapped(|ui| f(ui, true));
+        ui.separator();
+        let middle = ui.available_size();
+        ui.allocate_ui_with_layout(middle, egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.set_min_size(middle);
+            f(ui, false);
+        });
+    });
+}
+
 /// The search field (lists hand the focus back to it on Esc).
-fn search_id() -> egui::Id {
+pub fn search_id() -> egui::Id {
     egui::Id::unique("kicad_search")
 }
 
@@ -255,6 +272,14 @@ impl KicadImport {
             #[cfg(not(target_arch = "wasm32"))]
             lcsc: Default::default(),
         }
+    }
+
+    /// Open the window on LCSC, searching `query` right away (startup automation).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn open_lcsc(&mut self, query: &str) {
+        self.query = query.to_string();
+        self.lcsc.set_query(query);
+        self.open_on(Origin::Lcsc);
     }
 
     /// Open the window on `origin`.
@@ -650,16 +675,26 @@ impl KicadImport {
         }
         let mut open = self.open;
         let action = theme::window(ctx, "Import parts", &mut open, [980.0, 780.0], |ui| {
+            // One search for both sources: switching keeps the query. Arrows and Enter in
+            // the field move and add in the source's results.
+            let hint_text = match (self.origin, self.kind) {
+                (Origin::Kicad, Kind::Symbols) => "Search symbols, e.g. \"device r\", \"lm358\", \"stm32f103\"",
+                (Origin::Kicad, Kind::Footprints) => "Search footprints, e.g. \"soic-8\", \"0603\"",
+                (Origin::Lcsc, _) => "Search LCSC, e.g. \"ne555\", \"0603 10k\", or a part number: \"C25804\"",
+            };
+            let keys = nav_list::field_keys(ui, search_id());
+            crate::fields::search_field(ui, &mut self.query, |e| e.id(search_id()).hint_text(hint_text));
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut self.origin, Origin::Kicad, "KiCad libraries");
                 ui.selectable_value(&mut self.origin, Origin::Lcsc, "LCSC");
             });
             match self.origin {
-                Origin::Kicad => self.contents(ui, libraries),
+                Origin::Kicad => self.contents(ui, libraries, keys),
                 #[cfg(not(target_arch = "wasm32"))]
-                Origin::Lcsc => self.lcsc.contents(ui, libraries, &mut self.target),
+                Origin::Lcsc => self.lcsc.contents(ui, libraries, &mut self.target, &self.query, keys),
                 #[cfg(target_arch = "wasm32")]
                 Origin::Lcsc => {
+                    let _ = keys;
                     hint(ui, "LCSC parts are imported in the desktop application.");
                     None
                 }
@@ -669,7 +704,12 @@ impl KicadImport {
         action.flatten()
     }
 
-    fn contents(&mut self, ui: &mut egui::Ui, libraries: &[(u64, String)]) -> Option<ImportAction> {
+    fn contents(
+        &mut self,
+        ui: &mut egui::Ui,
+        libraries: &[(u64, String)],
+        keys: nav_list::Keys,
+    ) -> Option<ImportAction> {
         let mut action = None;
         // ---- Sources
         let (syms, sym_libs, fps, fp_libs) = {
@@ -717,22 +757,17 @@ impl KicadImport {
         });
         ui.separator();
 
-        // ---- Search (left) and selection (right): they fill the height left over by the
-        // rows above and below, so the window never grows by itself.
-        let bottom_height = ui.spacing().interact_size.y + 3.0 * ui.spacing().item_spacing.y + 6.0;
-        let height = (ui.available_height() - bottom_height).max(PREVIEW_HEIGHT + 120.0);
-        let size = egui::vec2(ui.available_width(), height);
-        ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_min_height(height);
-            ui.columns(2, |cols| {
-                self.search_ui(&mut cols[0]);
-                self.selection_ui(&mut cols[1]);
-            });
-        });
-        ui.separator();
-
-        // ---- Target and import
-        ui.horizontal_wrapped(|ui| {
+        // ---- Search (left) and selection (right) over the target and import row.
+        let mut keys = Some(keys);
+        fill_above_bottom_row(ui, |ui, bottom| {
+            if !bottom {
+                let keys = keys.take().unwrap_or_default();
+                ui.columns(2, |cols| {
+                    self.search_ui(&mut cols[0], keys);
+                    self.selection_ui(&mut cols[1]);
+                });
+                return;
+            }
             ui.label("Import into");
             let mut options: Vec<(Option<u64>, String)> = vec![(None, "New library".into())];
             options.extend(libraries.iter().map(|(k, n)| (Some(*k), n.clone())));
@@ -847,18 +882,12 @@ impl KicadImport {
         });
     }
 
-    fn search_ui(&mut self, ui: &mut egui::Ui) {
+    /// The results of the window's search; `field_keys`: the keys the search field passes on.
+    fn search_ui(&mut self, ui: &mut egui::Ui, field_keys: nav_list::Keys) {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.kind, Kind::Symbols, "Symbols");
             ui.selectable_value(&mut self.kind, Kind::Footprints, "Footprints");
         });
-        let hint_text = match self.kind {
-            Kind::Symbols => "Search symbols, e.g. \"device r\", \"lm358\", \"stm32f103\"",
-            Kind::Footprints => "Search footprints, e.g. \"soic-8\", \"0603\"",
-        };
-        // Arrows and Enter in the field move and add in the results.
-        let field_keys = nav_list::field_keys(ui, search_id());
-        crate::fields::search_field(ui, &mut self.query, |e| e.id(search_id()).hint_text(hint_text));
         let key = (self.query.clone(), self.kind);
         if self.results_for.as_ref() != Some(&key) {
             let q = self.query.trim().to_string();

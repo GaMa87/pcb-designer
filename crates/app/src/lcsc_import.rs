@@ -55,6 +55,7 @@ struct Previews {
 pub struct LcscImport {
     client: Arc<Client>,
     cache: Arc<Cache>,
+    /// The window's query as last seen (a change starts the pause before the search).
     query: String,
     /// When the query was last edited (the search runs after a pause).
     edited: Option<Instant>,
@@ -78,10 +79,7 @@ pub struct LcscImport {
     agents: Vec<(mcp::host::LcscImport, Responder, Job<Imported>)>,
 }
 
-/// The search field.
-fn search_id() -> egui::Id {
-    egui::Id::unique("lcsc_search")
-}
+use crate::kicad_import::search_id;
 
 impl Default for LcscImport {
     fn default() -> Self {
@@ -267,26 +265,36 @@ impl LcscImport {
         ui: &mut egui::Ui,
         libraries: &[(u64, String)],
         target: &mut Option<u64>,
+        query: &str,
+        keys: nav_list::Keys,
     ) -> Option<crate::kicad_import::ImportAction> {
+        let mut keys = Some(keys);
         ui.horizontal_wrapped(|ui| {
             let text = "LCSC's catalogue, with symbols and footprints from EasyEDA's library, searched online.";
             ui.label(RichText::new(text).color(theme::text_dim()));
         });
         ui.separator();
 
-        let bottom_height = ui.spacing().interact_size.y + 3.0 * ui.spacing().item_spacing.y + 6.0;
-        let height = (ui.available_height() - bottom_height).max(PREVIEW_HEIGHT + 120.0);
-        let size = egui::vec2(ui.available_width(), height);
-        ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Min), |ui| {
-            ui.set_min_height(height);
-            ui.columns(2, |cols| {
-                self.search_ui(&mut cols[0]);
-                self.selection_ui(&mut cols[1]);
-            });
-        });
-        ui.separator();
-
-        ui.horizontal_wrapped(|ui| {
+        crate::kicad_import::fill_above_bottom_row(ui, |ui, bottom| {
+            if !bottom {
+                // The results' table gets the wider share.
+                let height = ui.available_height();
+                let gap = ui.spacing().item_spacing.x;
+                let left = ((ui.available_width() - gap) * 0.6).round();
+                let right = ui.available_width() - gap - left;
+                ui.horizontal_top(|ui| {
+                    let layout = egui::Layout::top_down(egui::Align::Min);
+                    ui.allocate_ui_with_layout(egui::vec2(left, height), layout, |ui| {
+                        ui.set_width(left);
+                        self.search_ui(ui, query, keys.take().unwrap_or_default());
+                    });
+                    ui.allocate_ui_with_layout(egui::vec2(right, height), layout, |ui| {
+                        ui.set_width(right);
+                        self.selection_ui(ui);
+                    });
+                });
+                return;
+            }
             ui.label("Import into");
             let mut options: Vec<(Option<u64>, String)> = vec![(None, "New library".into())];
             options.extend(libraries.iter().map(|(k, n)| (Some(*k), n.clone())));
@@ -298,7 +306,7 @@ impl LcscImport {
             }
             let n = self.picks.len();
             if self.importing.is_some() {
-                ui.spinner();
+                ui.add(egui::Spinner::new().size(12.0));
                 ui.label(RichText::new(format!("Fetching {n} part(s)…")).color(theme::text_dim()));
             } else {
                 let label = format!("Import {n} part{}", if n == 1 { "" } else { "s" });
@@ -313,60 +321,25 @@ impl LcscImport {
         None
     }
 
-    fn search_ui(&mut self, ui: &mut egui::Ui) {
-        let field_keys = nav_list::field_keys(ui, search_id());
-        let hint_text = "Search LCSC, e.g. \"ne555\", \"0603 10k\", or a part number: \"C25804\"";
-        let r = fields::search_field(ui, &mut self.query, |e| e.id(search_id()).hint_text(hint_text));
-        let key = (self.query.trim().to_string(), 1);
-        if r.changed() {
+    /// The results of the window's `query` (searched after a pause in typing), with the
+    /// count and pages below; `field_keys`: the keys the search field passes on.
+    fn search_ui(&mut self, ui: &mut egui::Ui, query: &str, field_keys: nav_list::Keys) {
+        if query != self.query {
+            self.query = query.to_string();
             self.edited = Some(Instant::now());
         }
-        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let due = self.edited.is_some_and(|t| t.elapsed() >= DEBOUNCE);
         if self.edited.is_some() && !due {
             ui.ctx().request_repaint_after(DEBOUNCE);
         }
-        if (due || enter) && self.searched.as_ref().map(|s| &s.0) != Some(&key.0) {
+        // A new query (also one typed while the KiCad source was shown).
+        let key = (self.query.trim().to_string(), 1);
+        if (due || self.searched.is_none()) && self.searched.as_ref().map(|s| &s.0) != Some(&key.0) {
             self.edited = None;
             self.start_search(key);
         } else if due {
             self.edited = None;
         }
-
-        // Status: searching, failed, or what was found, with the pages.
-        ui.horizontal(|ui| {
-            if self.search.is_some() {
-                ui.spinner();
-                ui.label(RichText::new("Searching…").color(theme::text_dim()));
-            } else if let Some(e) = &self.error {
-                ui.label(RichText::new(e).color(theme::warn()));
-            } else if self.searched.as_ref().is_some_and(|s| !s.0.is_empty()) {
-                let total = self.page.total.max(self.page.hits.len());
-                let text = match total {
-                    0 => "No parts found".to_string(),
-                    1 => "1 part".to_string(),
-                    n => format!("{n} parts"),
-                };
-                ui.label(RichText::new(text).color(theme::text_dim()));
-            }
-            let pages = self.page.pages.max(1) as u32;
-            if pages > 1 && self.search.is_none() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let q = self.searched.as_ref().map(|s| s.0.clone()).unwrap_or_default();
-                    let mut go = None;
-                    if ui.add_enabled(self.page_no < pages, egui::Button::new("Next")).clicked() {
-                        go = Some(self.page_no + 1);
-                    }
-                    ui.label(format!("Page {} of {pages}", self.page_no));
-                    if ui.add_enabled(self.page_no > 1, egui::Button::new("Previous")).clicked() {
-                        go = Some(self.page_no - 1);
-                    }
-                    if let Some(p) = go {
-                        self.start_search((q, p));
-                    }
-                });
-            }
-        });
 
         let hits = &self.page.hits;
         let selected = hits.iter().position(|h| self.selected.as_ref() == Some(&h.code));
@@ -381,7 +354,9 @@ impl LcscImport {
                 columns.header(ui);
             });
         }
-        let height = ui.available_height() - 2.0 * f32::from(MARGIN);
+        // The count and pages go below, in a row of fixed height.
+        let status_height = ui.spacing().interact_size.y;
+        let height = ui.available_height() - 2.0 * f32::from(MARGIN) - status_height - ui.spacing().item_spacing.y;
         let out = egui::Frame::NONE
             .fill(theme::panel_dark())
             .corner_radius(4)
@@ -406,6 +381,9 @@ impl LcscImport {
                 )
             })
             .inner;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), status_height), egui::Sense::hover());
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        self.status_ui(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout)));
         if out.escape {
             ui.memory_mut(|m| m.request_focus(search_id()));
         }
@@ -415,6 +393,41 @@ impl LcscImport {
         if let Some(i) = out.activate.or(add) {
             let hit = self.page.hits[i].clone();
             self.pick(&hit);
+        }
+    }
+
+    /// Searching, failed, or how many parts were found, with the page buttons.
+    fn status_ui(&mut self, ui: &mut egui::Ui) {
+        if self.search.is_some() {
+            ui.add(egui::Spinner::new().size(12.0));
+            ui.label(RichText::new("Searching…").color(theme::text_dim()));
+        } else if let Some(e) = &self.error {
+            ui.add(egui::Label::new(RichText::new(e).color(theme::warn())).truncate());
+        } else if self.searched.as_ref().is_some_and(|s| !s.0.is_empty()) {
+            let total = self.page.total.max(self.page.hits.len());
+            let text = match total {
+                0 => "No parts found".to_string(),
+                1 => "1 part".to_string(),
+                n => format!("{n} parts"),
+            };
+            ui.label(RichText::new(text).color(theme::text_dim()));
+        }
+        let pages = self.page.pages.max(1) as u32;
+        if pages > 1 && self.search.is_none() {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let q = self.searched.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+                let mut go = None;
+                if ui.add_enabled(self.page_no < pages, egui::Button::new("Next")).clicked() {
+                    go = Some(self.page_no + 1);
+                }
+                ui.label(format!("Page {} of {pages}", self.page_no));
+                if ui.add_enabled(self.page_no > 1, egui::Button::new("Previous")).clicked() {
+                    go = Some(self.page_no - 1);
+                }
+                if let Some(p) = go {
+                    self.start_search((q, p));
+                }
+            });
         }
     }
 
@@ -468,20 +481,21 @@ impl LcscImport {
         let Some(doc) = &p.doc else { return };
         let gap = ui.spacing().item_spacing.x;
         let size = egui::vec2(((ui.available_width() - gap) / 2.0).max(60.0), PREVIEW_HEIGHT);
-        ui.allocate_ui(egui::vec2(ui.available_width(), CAPTION_HEIGHT), |ui| {
-            ui.set_min_height(CAPTION_HEIGHT);
-            ui.horizontal(|ui| {
-                if loading {
-                    ui.spinner();
-                    ui.label(RichText::new("Fetching…").color(theme::text_dim()));
-                } else if let Some(w) = p.warnings.first() {
-                    let more = p.warnings.len() - 1;
-                    let text = if more > 0 { format!("{w} (+{more})") } else { w.clone() };
-                    ui.add(egui::Label::new(RichText::new(text).color(theme::warn())).truncate())
-                        .on_hover_text(p.warnings.join("\n"));
-                }
-            });
-        });
+        // A fixed rectangle: the spinner or a warning never changes the layout.
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), CAPTION_HEIGHT), egui::Sense::hover());
+        let layout = egui::Layout::left_to_right(egui::Align::Center);
+        let mut caption = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+        caption.set_clip_rect(rect.intersect(ui.clip_rect()));
+        if loading {
+            caption.add(egui::Spinner::new().size(12.0));
+            caption.label(RichText::new("Fetching…").color(theme::text_dim()));
+        } else if let Some(w) = p.warnings.first() {
+            let more = p.warnings.len() - 1;
+            let text = if more > 0 { format!("{w} (+{more})") } else { w.clone() };
+            caption
+                .add(egui::Label::new(RichText::new(text).color(theme::warn())).truncate())
+                .on_hover_text(p.warnings.join("\n"));
+        }
         let (symbol_hint, footprint_hint) = match (&p.shown, loading) {
             (_, true) => ("", ""),
             (None, _) => ("Click a search result or a pick to preview it", ""),
@@ -497,7 +511,7 @@ impl LcscImport {
 }
 
 /// The result table's column widths: part, package, manufacturer and LCSC number. The
-/// last three fit their widest entry on the page (up to a limit), the part takes the rest.
+/// columns fit their widest entry on the page (up to a limit).
 struct Columns {
     part: f32,
     package: f32,
@@ -526,17 +540,19 @@ impl Columns {
         };
         let code = widest(Self::HEADERS[3], &|h| &h.code, 120.0);
         let class = widest(Self::HEADERS[4], &|h| class_label(&h.class), 120.0);
-        let mut package = widest(Self::HEADERS[1], &|h| &h.package, 180.0);
-        let mut manufacturer = widest(Self::HEADERS[2], &|h| &h.manufacturer, 160.0);
-        // The part keeps at least a third of the row.
+        let mut part = widest(Self::HEADERS[0], &|h| &h.title, 220.0);
+        let mut package = widest(Self::HEADERS[1], &|h| &h.package, 130.0);
+        let mut manufacturer = widest(Self::HEADERS[2], &|h| &h.manufacturer, 120.0);
+        // Too wide: the three shrink alike; room to spare goes to the part.
         let left = width - code - class;
-        let others = package + manufacturer;
-        if others > left * 2.0 / 3.0 {
-            let k = left * 2.0 / 3.0 / others;
-            package *= k;
-            manufacturer *= k;
+        let natural = part + package + manufacturer;
+        if natural > left {
+            let k = (left / natural).max(0.2);
+            (part, package, manufacturer) = (part * k, package * k, manufacturer * k);
+        } else {
+            part += left - natural;
         }
-        Columns { part: (left - package - manufacturer).max(40.0), package, manufacturer, code, class }
+        Columns { part, package, manufacturer, code, class }
     }
 
     fn widths(&self) -> [f32; 5] {

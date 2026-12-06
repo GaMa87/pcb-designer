@@ -132,11 +132,13 @@ make one.
 catalogue online, the parts JLCPCB assembles, with symbols and footprints from EasyEDA's
 library. Desktop only.
 
+- The window's search field, at the top, serves both sources: switch between **KiCad
+  libraries** and **LCSC** to check a part in both without typing it again.
 - Type words ("ne555", "0603 10k") or an LCSC number ("C25804"); the search runs when you
   stop typing. Results show the part number, package, manufacturer, LCSC number and
   JLCPCB's class: Basic parts stay loaded on JLCPCB's assembly machines, Extended ones
-  are loaded for each order, for a setup fee per part. **Previous** and **Next** page
-  through them.
+  are loaded for each order, for a setup fee per part. **Previous** and **Next** (under
+  the results, beside the count) page through them.
 - Click a result to preview its symbol and footprint (it is downloaded for that, with
   conversion warnings above the previews). **Add** (or Enter, or a double click) puts it
   on the list to import.

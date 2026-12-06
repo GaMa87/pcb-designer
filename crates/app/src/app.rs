@@ -720,7 +720,7 @@ impl PcbApp {
                 app.kicad.open_on(Origin::Lcsc);
                 #[cfg(not(target_arch = "wasm32"))]
                 if let Some(q) = rest.strip_prefix(':') {
-                    app.kicad.lcsc.set_query(q);
+                    app.kicad.open_lcsc(q);
                 }
                 let _ = rest;
             } else if name == "gerber" {

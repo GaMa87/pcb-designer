@@ -1739,9 +1739,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   parts), so re-imports update in place. `cache::Cache`: fetched parts as files, the
   `fetch` example's layout.
 - Window (`app/src/lcsc_import.rs`, desktop only): the import window's second source
-  (`kicad_import::Origin`; the window owns `LcscImport`). The search runs 400 ms after
-  typing stops (or on Enter) on a `background` job; only the latest query's answer is
-  shown. Totals come from `facets.lcsc`: `count` and `totalPage` include users' parts.
+  (`kicad_import::Origin`; the window owns `LcscImport`). One search field at the top
+  serves both sources (`KicadImport::query`); `LcscImport` sees a changed query and
+  searches 400 ms later on a `background` job (also a query typed on the KiCad side,
+  once LCSC is shown); only the latest query's answer is shown. Both sources lay out
+  with `fill_above_bottom_row`: the import row first (bottom up), the middle in exactly
+  the height left; rows that change (spinners, warnings, the count and pages under the
+  LCSC table) have fixed rectangles. The window is centred, so content that outgrows it
+  grows it on both sides: it visibly moves. Totals come from `facets.lcsc`: `count` and `totalPage` include users' parts.
   The selected result is fetched (one at a time) through the cache in
   `<config>/easyeda/` and converted for the previews. Import fetches all picks in a job
   that `KicadImport::ui` polls every frame, also with the window closed or on the KiCad
