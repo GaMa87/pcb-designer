@@ -889,6 +889,25 @@ impl KicadImport {
         let results = &self.results;
         // The results on an inset filling the column's height.
         const MARGIN: i8 = 2;
+        // A table: library and name, after the buttons. Rows are inset by the frame's
+        // margin and the list's own 4 pt.
+        let mut buttons = nav_list::button_width(ui, "Add");
+        if kind == Kind::Footprints && active.is_some() {
+            buttons += nav_list::button_width(ui, "Use");
+        }
+        let row = ui.available_width() - 2.0 * f32::from(MARGIN) - 8.0 - buttons;
+        let libs = results.iter().map(|r| r.split_once(':').map_or("", |(l, _)| l));
+        let lib_width = nav_list::column_width(ui, libs.chain(["Library"]), (row / 2.0).min(260.0));
+        let name_width = (row - lib_width).max(40.0);
+        let name_header = if kind == Kind::Symbols { "Symbol" } else { "Footprint" };
+        if !results.is_empty() {
+            ui.horizontal(|ui| {
+                ui.add_space(f32::from(MARGIN) + 4.0 + buttons);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                nav_list::header_cell(ui, lib_width, "Library");
+                nav_list::header_cell(ui, name_width, name_header);
+            });
+        }
         let height = ui.available_height() - 2.0 * f32::from(MARGIN);
         let out = egui::Frame::NONE
             .fill(theme::panel_dark())
@@ -916,8 +935,9 @@ impl KicadImport {
                             assign = Some(r.clone());
                         }
                         let (lib, name) = r.split_once(':').unwrap_or(("", r));
-                        nav_list::dim(ui, lib);
-                        nav_list::name(ui, name);
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        nav_list::cell(ui, lib_width, RichText::new(lib).color(theme::text_dim()));
+                        nav_list::cell(ui, name_width, name);
                     },
                 )
             })

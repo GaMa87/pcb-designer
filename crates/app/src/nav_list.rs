@@ -213,3 +213,39 @@ pub fn name(ui: &mut Ui, text: impl Into<egui::WidgetText>) {
 pub fn dim(ui: &mut Ui, text: &str) {
     ui.add(egui::Label::new(egui::RichText::new(text).color(theme::text_dim())).truncate().selectable(false));
 }
+
+/// Width of a button showing `text`, with the spacing after it.
+pub fn button_width(ui: &Ui, text: &str) -> f32 {
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let text = ui.painter().layout_no_wrap(text.to_string(), font, egui::Color32::WHITE).size().x;
+    text + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
+}
+
+/// Space between a table's columns.
+const COLUMN_GAP: f32 = 14.0;
+
+/// Width of a table column fitting the widest of `texts` (up to `max`), with a gap after it.
+pub fn column_width<'a>(ui: &Ui, texts: impl Iterator<Item = &'a str>, max: f32) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let widest = texts
+        .map(|t| ui.painter().layout_no_wrap(t.to_string(), font.clone(), egui::Color32::WHITE).size().x)
+        .fold(0.0, f32::max);
+    widest.min(max) + COLUMN_GAP
+}
+
+/// A table cell of `width` in a row: `text`, cut off with "…" when too long. Rows of
+/// cells with the same widths line up as columns (set the row's item spacing to 0).
+pub fn cell(ui: &mut Ui, width: f32, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let (rect, _) = ui.allocate_exact_size(vec2(width, ui.available_height()), Sense::hover());
+    let mut inner = rect;
+    inner.max.x = (rect.max.x - (COLUMN_GAP - 2.0)).max(rect.min.x);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(layout));
+    child.set_clip_rect(inner.intersect(ui.clip_rect()));
+    child.add(egui::Label::new(text).truncate().selectable(false))
+}
+
+/// A table's header cell: small, dim.
+pub fn header_cell(ui: &mut Ui, width: f32, text: &str) {
+    cell(ui, width, egui::RichText::new(text).small().color(theme::text_dim()));
+}

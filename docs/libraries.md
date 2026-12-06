@@ -133,9 +133,8 @@ catalogue online, the parts JLCPCB assembles, with symbols and footprints from E
 library. Desktop only.
 
 - Type words ("ne555", "0603 10k") or an LCSC number ("C25804"); the search runs when you
-  stop typing. Results show the LCSC number, JLCPCB's class (Basic parts cost less to
-  assemble than Extended ones), the part number, package and manufacturer; **Previous**
-  and **Next** page through them.
+  stop typing. Results show the part number, package, manufacturer and LCSC number;
+  **Previous** and **Next** page through them.
 - Click a result to preview its symbol and footprint (it is downloaded for that, with
   conversion warnings above the previews). **Add** (or Enter, or a double click) puts it
   on the list to import.
