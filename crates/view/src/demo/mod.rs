@@ -334,7 +334,9 @@ pub fn demo_project() -> Project {
 }
 
 /// `n` resistors/capacitors in a grid, connected in chains by wires and labels, with
-/// their footprints spread over a board. For performance testing.
+/// their footprints spread over a board and routed: a top track along each chain, and
+/// the GND chains' ends joined by vias and a bottom track, under a bottom GND pour. For
+/// performance testing.
 pub fn stress_project(n: usize) -> Project {
     let mut ed = Editor::new(Project::new(format!("Stress {n}")));
     let parts = vec![PART_RESISTOR, PART_CAPACITOR];
@@ -349,6 +351,7 @@ pub fn stress_project(n: usize) -> Project {
         })],
     })
     .unwrap();
+    let mut footprints = Vec::with_capacity(n);
     for i in 0..n {
         let (col, row) = ((i % cols) as f64, (i / cols) as f64);
         let (part, refdes) =
@@ -378,8 +381,42 @@ pub fn stress_project(n: usize) -> Project {
         let from = ed.project().board.footprints.get(f).unwrap().pos;
         ed.execute(Command::Move { ids: vec![ObjectId::Footprint(f)], delta: to - from, keep_connected: false })
             .unwrap();
+        footprints.push(f);
     }
+    route_stress(&mut ed, &footprints, cols);
     ed.into_project()
+}
+
+/// The stress board's copper: each chain's pad 2 to the next footprint's pad 1 on top, and
+/// the even rows' ends (GND) through a via each onto one bottom track, and a bottom GND
+/// zone.
+fn route_stress(ed: &mut Editor, footprints: &[Id], cols: usize) {
+    let track = |layer, points| Command::AddTrack { layer, points, width: None, mids: Vec::new() };
+    let mut commands = Vec::new();
+    let mut gnd_vias = Vec::new();
+    for (i, &f) in footprints.iter().enumerate() {
+        let end = pad(ed.project(), f, "2");
+        if i % cols + 1 < cols && i + 1 < footprints.len() {
+            commands.push(track(LayerId::TOP_COPPER, vec![end, pad(ed.project(), footprints[i + 1], "1")]));
+        } else if (i / cols).is_multiple_of(2) {
+            let via = Point::new(end.x + mm(1.5), end.y);
+            commands.push(track(LayerId::TOP_COPPER, vec![end, via]));
+            commands.push(Command::AddVia { pos: via, diameter: None, drill: None, span: None });
+            gnd_vias.push(via);
+        }
+    }
+    // A short last row ends left of the others: its via joins the bus horizontally.
+    for w in gnd_vias.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        commands.push(track(LayerId::BOTTOM_COPPER, vec![a, Point::new(a.x, b.y), b]));
+    }
+    // A GND pour over the bottom, around the board's edge.
+    let w = (cols as f64 * 4.0) - 1.0;
+    let corners = vec![Point::mm(-1.0, -1.0), Point::mm(w, -1.0), Point::mm(w, w), Point::mm(-1.0, w)];
+    commands.push(Command::Insert { objects: vec![Object::Zone(Zone::new(LayerId::BOTTOM_COPPER, "GND", corners))] });
+    for c in commands {
+        ed.execute(c).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -446,6 +483,12 @@ mod tests {
         let p = stress_project(50);
         assert_eq!(p.validate(), Vec::<String>::new());
         assert_eq!(p.board.footprints.len(), 50);
+        // Routed: every connection, and nothing breaks the rules (45: the short last row
+        // is a GND one).
+        for n in [50, 45] {
+            let mut doc = crate::Document::new(stress_project(n));
+            assert_eq!(&doc.run_drc().violations, &Vec::new(), "{n}");
+        }
     }
 }
 

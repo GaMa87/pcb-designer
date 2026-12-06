@@ -2475,7 +2475,7 @@ Budget: about 10k footprints at 60 fps, an edit → board → GPU update within 
 | Schematic connectivity, full rebuild | ~13 ms |
 | Board copper connectivity (20k pads) | ~6 ms |
 | Zone fill + connectivity + render, whole-board zone | 0.10 s (2k) / 0.54 s (10k) |
-| DRC | 8.5 ms (2k) / 13 ms (10k) |
+| DRC, routed stress board (all clean) | 3 ms (2k) / 14 ms (10k) |
 | Redraw users of one library edit (3,333 capacitors) | ~21 ms + 18 ms (old full rebuild ~200 ms) |
 | Drag step | ~0.035 ms |
 | Drag step, symbol with wires (replayed from the start) | ~0.5 ms |
@@ -2484,7 +2484,9 @@ Budget: about 10k footprints at 60 fps, an edit → board → GPU update within 
 | GPU frame, 10k board at 3200×2000 offscreen: TrueType texts (~2.9 M instances) / stroke font (0.6 M) | 3.9 ms / 1.1–1.4 ms |
 
 Measure with `edit_bench` (`cargo run -p view --release --example edit_bench`) and
-`--stress N`.
+`--stress N`. The stress board (`demo::stress_project`) is routed: a top track per
+chain link, the GND rows' ends on vias and a bottom track, a bottom GND zone; DRC finds
+nothing on it (`stress_is_valid`). Building it takes ~4.8 s at 10k.
 
 ## Next milestones
 
