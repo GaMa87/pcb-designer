@@ -374,6 +374,8 @@ pub struct Unseen {
     pub new: usize,
     /// All current problems.
     pub total: usize,
+    /// Whether some of them are errors (not only warnings).
+    pub errors: bool,
 }
 
 impl Unseen {

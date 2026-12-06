@@ -108,9 +108,9 @@ Select is active, Properties shows its settings (widths, corner styles, label ki
 back on Select, it shows the selection again. Messages has a
 tab for the schematic, the board, the libraries and the simulation in its title bar; each
 tab's badge shows a check when all is fine, else the number of problems (red with errors,
-amber with only warnings). While Messages is hidden, its icon counts new problems (a dot
-means only problems you have already seen). Which panels are open, and their sizes, are
-saved with the settings.
+amber with only warnings). While Messages is hidden, its icon counts new problems in the
+same colours (a dot means only problems you have already seen). Which panels are open,
+and their sizes, are saved with the project ([Workspace](#workspace)).
 
 ## Settings
 

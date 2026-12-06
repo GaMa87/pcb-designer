@@ -1938,7 +1938,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   panel is narrower than `TABS_WIDTH` plus the title. `status` counts each category's
   findings that aren't excluded by severity (shorts in the short rule's severity,
   flagged copper one warning, library issues warnings); the badge is a check, else the
-  count in the colour of the worst. Opening the panel on a fine tab switches to one with
+  count in the colour of the worst, on a faint tint of it (`theme::badge_fill` /
+  `BADGE_TINT`; the bar button's bubble is the same, opaque over the icon, red when the
+  current problems include errors: `Unseen::errors`, from `status` while the panel is
+  closed). Opening the panel on a fine tab switches to one with
   problems (`tab_to_open`). The tab is session only.
 - **Parts panel** (`parts_ui.rs`): `rows` lists, per library (Project Library first,
   Built-in last; libraries without such parts left out), the parts the last active

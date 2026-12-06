@@ -49,6 +49,15 @@ pub fn error() -> Color32 {
     if dark() { Color32::from_rgb(0xff, 0x6b, 0x7f) } else { Color32::from_rgb(0xc8, 0x14, 0x3c) }
 }
 
+/// A count badge's background: its text `color` faintly over `under`, opaque.
+pub fn badge_fill(color: Color32, under: Color32) -> Color32 {
+    let mix = |c: u8, u: u8| (u as f32 + (c as f32 - u as f32) * BADGE_TINT).round() as u8;
+    Color32::from_rgb(mix(color.r(), under.r()), mix(color.g(), under.g()), mix(color.b(), under.b()))
+}
+
+/// How strongly a count badge's background takes its text colour.
+pub const BADGE_TINT: f32 = 0.18;
+
 pub fn success() -> Color32 {
     if dark() { Color32::from_rgb(0x5f, 0xd3, 0xa0) } else { Color32::from_rgb(0x12, 0x80, 0x50) }
 }

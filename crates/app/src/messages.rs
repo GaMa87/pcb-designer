@@ -163,7 +163,7 @@ fn tab(ui: &mut egui::Ui, label: &str, status: Status, active: bool) -> egui::Re
         match badge_galley {
             None => icons::paint(ui.painter(), badge.shrink(1.0), Icon::Check, badge_color),
             Some(g) => {
-                ui.painter().rect_filled(badge, 8, badge_color.gamma_multiply(0.18));
+                ui.painter().rect_filled(badge, 8, badge_color.gamma_multiply(theme::BADGE_TINT));
                 let pos = badge.center() - g.size() / 2.0;
                 ui.painter().galley(pos, g, badge_color);
             }

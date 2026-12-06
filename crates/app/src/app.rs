@@ -4671,9 +4671,11 @@ impl PcbApp {
                     let mut buttons = Vec::new();
                     for &panel in self.dock.panels(group) {
                         let badge = match panel {
-                            Panel::Messages if !self.dock.is_open(panel) => {
-                                Some(Badge::Problems { new: self.unseen.new, total: self.unseen.total })
-                            }
+                            Panel::Messages if !self.dock.is_open(panel) => Some(Badge::Problems {
+                                new: self.unseen.new,
+                                total: self.unseen.total,
+                                errors: self.unseen.errors,
+                            }),
                             Panel::Activity => self.agent.url().map(Badge::Live),
                             _ => None,
                         };
@@ -5315,7 +5317,12 @@ impl PcbApp {
         }
         self.messages_open = open;
         let keys = messages::keys(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
-        self.unseen.update(keys, self.dock.is_open(Panel::Messages));
+        self.unseen.update(keys, open);
+        // The bar button's badge (shown while the panel is closed) is red with errors.
+        if !open && self.unseen.total > 0 {
+            let status = messages::status(&self.project.lib.doc, &mut self.libraries, self.sim.session.attempt());
+            self.unseen.errors = status.iter().any(|s| s.errors > 0);
+        }
         // Save once a resize is done.
         if self.dock != self.saved_dock && !ctx.input(|i| i.pointer.any_down()) {
             self.saved_dock = self.dock.clone();
@@ -5540,8 +5547,9 @@ const DOCK_ICON_INSET: f32 = 4.0;
 
 /// A mark on a panel's bar button.
 enum Badge {
-    /// Problems: a count bubble for new ones, a dot if only old ones remain.
-    Problems { new: usize, total: usize },
+    /// Problems: a count bubble for new ones, a dot if only old ones remain; red with
+    /// errors among them, else amber (as the Messages panel's tabs).
+    Problems { new: usize, total: usize, errors: bool },
     /// A server is on (the MCP server, its URL): a green dot.
     Live(String),
 }
@@ -5570,19 +5578,21 @@ fn dock_button(
     icons::paint(painter, rect.shrink(DOCK_ICON_INSET), panel.icon(), color);
     let mut tip = panel.title().to_string();
     match &badge {
-        Some(Badge::Problems { new, .. }) if *new > 0 => {
+        Some(Badge::Problems { new, errors, .. }) if *new > 0 => {
             let new = *new;
             let text = if new > 99 { "99+".to_string() } else { new.to_string() };
-            let font = egui::FontId::proportional(9.5);
-            let galley = painter.layout_no_wrap(text, font, egui::Color32::BLACK);
-            let w = (galley.size().x + 6.0).max(14.0);
+            let color = if *errors { theme::error() } else { theme::warn() };
+            let galley = painter.layout_no_wrap(text, egui::FontId::proportional(10.5), color);
+            let w = (galley.size().x + 8.0).max(16.0);
             let center = rect.right_top() + egui::vec2(-4.0, 5.0);
-            let bubble = egui::Rect::from_center_size(center, egui::vec2(w, 14.0));
-            painter.rect_filled(bubble, 7.0, theme::warn());
-            painter.galley(bubble.center() - galley.size() / 2.0, galley, egui::Color32::BLACK);
+            let bubble = egui::Rect::from_center_size(center, egui::vec2(w, 15.0));
+            // Opaque: the icon is underneath.
+            painter.rect_filled(bubble, 7.5, theme::badge_fill(color, theme::window_bg()));
+            painter.galley(bubble.center() - galley.size() / 2.0, galley, color);
         }
-        Some(Badge::Problems { total, .. }) if *total > 0 => {
-            painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, theme::warn());
+        Some(Badge::Problems { total, errors, .. }) if *total > 0 => {
+            let color = if *errors { theme::error() } else { theme::warn() };
+            painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, color);
         }
         Some(Badge::Live(url)) => {
             painter.circle_filled(rect.right_top() + egui::vec2(-5.0, 5.0), 3.5, theme::success());
