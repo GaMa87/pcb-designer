@@ -44,7 +44,7 @@ pub mod view;
 pub use document::{Document, DrcReport, GerberExport, ProjectTarget};
 pub use gerber;
 pub use gerber_view::GerberView;
-pub use interaction::{Edit, Interaction, KeyAction, PointerInput, Target};
+pub use interaction::{Edit, Interaction, KeyAction, PointerInput, SnapKeys, Target};
 pub use item::{Elem, Item, ItemTarget, ItemView};
 pub use library_doc::LibraryDoc;
 pub use view::{HIDDEN_BY_DEFAULT, LayerEntry, View, ViewId, ViewKind};

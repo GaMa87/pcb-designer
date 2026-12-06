@@ -619,6 +619,12 @@ pub fn draw_measure(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, m: &view::
     painter.galley(pos, galley, ui.visuals().text_color());
 }
 
+/// The snapping keys held: Shift the fine grid, Alt the grid only, Ctrl no snapping (on
+/// every platform the Control key; Cmd stays for selection and shortcuts on macOS).
+pub fn snap_keys(ui: &egui::Ui) -> view::SnapKeys {
+    ui.input(|i| view::SnapKeys { fine: i.modifiers.shift, grid_only: i.modifiers.alt, free: i.modifiers.ctrl })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

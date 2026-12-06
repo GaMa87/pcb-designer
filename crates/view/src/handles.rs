@@ -6,6 +6,8 @@
 
 use model::*;
 
+use crate::interaction::SnapKeys;
+
 /// What a handle changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grip {
@@ -368,39 +370,60 @@ pub fn rect_to_polygon(o: &Object) -> Option<Object> {
     Some(Object::BoardGraphic(BoardGraphic { shape, ..g.clone() }))
 }
 
-/// `p` moved onto the nearest line at 0°, 45° or 90° through the neighbours (with two
-/// neighbours: the nearest crossing of such lines).
-pub fn constrain(p: Point, neighbours: &[Point]) -> Point {
+/// Where a handle dragged to `raw` goes: the object point it snapped to (`on_object`),
+/// else 0°/45°/90° from its `neighbours` ([`align`]), else `grid` (the grid point, `raw`
+/// itself with Ctrl). Alt or Ctrl held ([`SnapKeys::objects`]): `grid`.
+pub fn snap_handle(
+    raw: Point,
+    grid: Point,
+    on_object: Option<Point>,
+    neighbours: &[Point],
+    tol: Coord,
+    keys: SnapKeys,
+) -> Point {
+    if !keys.objects() {
+        return grid;
+    }
+    on_object.or_else(|| align(raw, grid, neighbours, tol)).unwrap_or(grid)
+}
+
+/// Snapping a dragged handle to 0°, 45° or 90° from its neighbours: the nearest crossing
+/// of such lines through two neighbours within `tol` of `raw`, else the nearest such
+/// line within `tol`, with the point along it taken from `grid` (the grid point, so a
+/// horizontal edge keeps its length on the grid). `None`: no line is that close.
+pub fn align(raw: Point, grid: Point, neighbours: &[Point], tol: Coord) -> Option<Point> {
     let dirs = [(1.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, -1.0)];
-    let fp = (p.x as f64, p.y as f64);
+    let per = dirs.len();
     let lines: Vec<((f64, f64), (f64, f64))> =
         neighbours.iter().flat_map(|n| dirs.iter().map(move |d| ((n.x as f64, n.y as f64), *d))).collect();
+    let fp = (raw.x as f64, raw.y as f64);
     let dist = |q: (f64, f64)| (q.0 - fp.0).hypot(q.1 - fp.1);
-    let mut candidates: Vec<(f64, f64)> = Vec::new();
-    if neighbours.len() >= 2 {
-        let per = dirs.len();
-        for (i, (o1, d1)) in lines.iter().enumerate() {
-            for (o2, d2) in lines.iter().skip((i / per + 1) * per) {
-                let den = d1.0 * d2.1 - d1.1 * d2.0;
-                if den.abs() < 1e-9 {
-                    continue;
-                }
-                let t = ((o2.0 - o1.0) * d2.1 - (o2.1 - o1.1) * d2.0) / den;
-                candidates.push((o1.0 + t * d1.0, o1.1 + t * d1.1));
+    let project = |p: (f64, f64), (o, d): ((f64, f64), (f64, f64))| {
+        let t = ((p.0 - o.0) * d.0 + (p.1 - o.1) * d.1) / (d.0 * d.0 + d.1 * d.1);
+        (o.0 + t * d.0, o.1 + t * d.1)
+    };
+    let tol = tol as f64;
+    let mut crossings: Vec<(f64, f64)> = Vec::new();
+    for (i, (o1, d1)) in lines.iter().enumerate() {
+        for (o2, d2) in lines.iter().skip((i / per + 1) * per) {
+            let den = d1.0 * d2.1 - d1.1 * d2.0;
+            if den.abs() < 1e-9 {
+                continue;
             }
+            let t = ((o2.0 - o1.0) * d2.1 - (o2.1 - o1.1) * d2.0) / den;
+            crossings.push((o1.0 + t * d1.0, o1.1 + t * d1.1));
         }
     }
-    if candidates.is_empty() {
-        for (o, d) in &lines {
-            let len2 = d.0 * d.0 + d.1 * d.1;
-            let t = ((fp.0 - o.0) * d.0 + (fp.1 - o.1) * d.1) / len2;
-            candidates.push((o.0 + t * d.0, o.1 + t * d.1));
-        }
-    }
-    candidates
-        .into_iter()
-        .min_by(|a, b| dist(*a).total_cmp(&dist(*b)))
-        .map_or(p, |q| Point::new(q.0.round() as Coord, q.1.round() as Coord))
+    let nearest =
+        |c: Vec<(f64, f64)>| c.into_iter().filter(|&q| dist(q) <= tol).min_by(|a, b| dist(*a).total_cmp(&dist(*b)));
+    let q = nearest(crossings).or_else(|| {
+        let line = lines
+            .iter()
+            .filter(|&&l| dist(project(fp, l)) <= tol)
+            .min_by(|&&a, &&b| dist(project(fp, a)).total_cmp(&dist(project(fp, b))))?;
+        Some(project((grid.x as f64, grid.y as f64), *line))
+    })?;
+    Some(Point::new(q.0.round() as Coord, q.1.round() as Coord))
 }
 
 #[cfg(test)]
@@ -519,12 +542,26 @@ mod tests {
     }
 
     #[test]
-    fn constraining_to_45_degrees() {
-        // One neighbour: onto the nearest line through it.
-        assert_eq!(constrain(Point::mm(5.0, 0.3), &[Point::ZERO]), Point::mm(5.0, 0.0));
-        assert_eq!(constrain(Point::mm(4.8, 5.1), &[Point::ZERO]), Point::mm(4.95, 4.95));
+    fn aligning_to_45_degrees() {
+        let tol = mm(0.5);
+        // One neighbour: onto the nearest line through it, along it on the grid.
+        let a = align(Point::mm(5.1, 0.3), Point::mm(5.0, 0.5), &[Point::ZERO], tol);
+        assert_eq!(a, Some(Point::mm(5.0, 0.0)));
+        let a = align(Point::mm(4.8, 5.1), Point::mm(5.0, 5.0), &[Point::ZERO], tol);
+        assert_eq!(a, Some(Point::mm(5.0, 5.0)));
+        // Too far from every line: none.
+        assert_eq!(align(Point::mm(5.0, 2.0), Point::mm(5.0, 2.0), &[Point::ZERO], tol), None);
         // Two: the nearest crossing (here a right angle corner).
-        let c = constrain(Point::mm(9.5, 0.4), &[Point::ZERO, Point::mm(10.0, 10.0)]);
-        assert_eq!(c, Point::mm(10.0, 0.0));
+        let c = align(Point::mm(9.7, 0.3), Point::mm(9.5, 0.5), &[Point::ZERO, Point::mm(10.0, 10.0)], tol);
+        assert_eq!(c, Some(Point::mm(10.0, 0.0)));
+        // Object points win, Alt takes the grid, Ctrl the raw point (its "grid").
+        let (raw, grid, pad) = (Point::mm(5.1, 0.3), Point::mm(5.0, 0.5), Point::mm(5.2, 0.2));
+        let keys = SnapKeys::default();
+        assert_eq!(snap_handle(raw, grid, Some(pad), &[Point::ZERO], tol, keys), pad);
+        assert_eq!(snap_handle(raw, grid, None, &[Point::ZERO], tol, keys), Point::mm(5.0, 0.0));
+        let alt = SnapKeys { grid_only: true, ..keys };
+        assert_eq!(snap_handle(raw, grid, Some(pad), &[Point::ZERO], tol, alt), grid);
+        let ctrl = SnapKeys { free: true, ..keys };
+        assert_eq!(snap_handle(raw, raw, Some(pad), &[Point::ZERO], tol, ctrl), raw);
     }
 }

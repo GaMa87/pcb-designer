@@ -396,39 +396,58 @@ pub fn layer_menu(ui: &mut Ui, scene: &mut Scene, entries: &[LayerEntry]) {
     }
 }
 
-/// Grid menu: grid size (presets for `kind` or any value), snapping and visibility. The
-/// display unit is in the status bar.
-pub fn grid_menu(ui: &mut Ui, grid: &mut Coord, snap: &mut bool, background: &mut Background, kind: GridKind) {
+/// Grid menu: grid size (presets for `kind` or any value), the fine grid (Shift),
+/// snapping and visibility. The display unit is in the status bar.
+pub fn grid_menu(
+    ui: &mut Ui,
+    grid: &mut Coord,
+    fine: &mut Coord,
+    snap: &mut bool,
+    background: &mut Background,
+    kind: GridKind,
+) {
     let mut set = |grid: &mut Coord, g: Coord| {
         *grid = g;
         background.grid = Unit::Mm.value(g) as f32;
     };
     let dim = |ui: &mut Ui, text: &str| ui.label(RichText::new(text).color(theme::text_dim()));
-    ui.horizontal(|ui| {
-        dim(ui, "Grid size");
-        // Main align Max: the value is right-aligned in its field (shown and edited).
-        ui.with_layout(Layout::right_to_left(Align::Center).with_main_align(Align::Max), |ui| {
-            // Menus use tight padding; the size field gets more room.
-            ui.spacing_mut().button_padding = vec2(8.0, 3.0);
-            ui.spacing_mut().interact_size.x = 84.0;
-            // Menus draw widgets without a frame: give the field one.
-            let v = &mut ui.visuals_mut().widgets;
-            for w in [&mut v.inactive, &mut v.hovered, &mut v.active] {
-                w.weak_bg_fill = theme::panel_dark();
-                w.bg_stroke = Stroke::new(1.0, theme::border());
-            }
-            if let (_, Some(g)) = units::drag(ui, *grid, 1_000, 100_000_000) {
-                set(grid, g);
-            }
-        });
-    });
+    // A size field right-aligned in the menu.
+    let field = |ui: &mut Ui, label: &str, value: Coord| {
+        ui.horizontal(|ui| {
+            dim(ui, label);
+            // Main align Max: the value is right-aligned in its field (shown and edited).
+            ui.with_layout(Layout::right_to_left(Align::Center).with_main_align(Align::Max), |ui| {
+                // Menus use tight padding; the size field gets more room.
+                ui.spacing_mut().button_padding = vec2(8.0, 3.0);
+                ui.spacing_mut().interact_size.x = 84.0;
+                // Menus draw widgets without a frame: give the field one.
+                let v = &mut ui.visuals_mut().widgets;
+                for w in [&mut v.inactive, &mut v.hovered, &mut v.active] {
+                    w.weak_bg_fill = theme::panel_dark();
+                    w.bg_stroke = Stroke::new(1.0, theme::border());
+                }
+                units::drag(ui, value, 1_000, 100_000_000).1
+            })
+            .inner
+        })
+        .inner
+    };
+    if let Some(g) = field(ui, "Grid size", *grid) {
+        set(grid, g);
+    }
     for g in kind.presets(units::unit()) {
         if ui.selectable_label(*grid == g, units::fmt(g)).clicked() {
             set(grid, g);
         }
     }
     ui.separator();
-    ui.checkbox(snap, "Snap to grid").on_hover_text("Off: place and move freely, to the nanometre");
+    let r = ui.scope(|ui| field(ui, "Fine grid", *fine));
+    if let Some(g) = r.inner {
+        *fine = g;
+    }
+    r.response.on_hover_text("Hold Shift to snap to the fine grid (Shift+Alt: to it only)");
+    ui.separator();
+    ui.checkbox(snap, "Snap to grid").on_hover_text("Off: place and move freely, to the nanometre (Alt still snaps)");
     ui.checkbox(&mut background.show_grid, "Show grid");
 }
 

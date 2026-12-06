@@ -1,7 +1,7 @@
 use editor_core::Command;
 use model::*;
 use view::demo::demo_project;
-use view::{Document, Interaction, KeyAction, PointerInput, ProjectTarget, Target, ViewId};
+use view::{Document, Interaction, KeyAction, PointerInput, ProjectTarget, SnapKeys, Target, ViewId};
 
 fn input(p: Point) -> PointerInput {
     PointerInput { world: Some(p), tolerance: mm(0.3), drag_threshold: mm(0.5), ..Default::default() }
@@ -59,6 +59,49 @@ fn click_selects_and_drag_is_one_undo_step() {
     release(&mut it, &mut doc.target(v), r1.pos + Point::mm(5.3, 0.0));
     assert_eq!(symbol(&doc, "R1").pos, r1.pos + Point::mm(5.3, 0.0));
     assert_eq!(it.snap(Point::mm(0.123, 0.0)), Point::mm(0.123, 0.0));
+}
+
+#[test]
+fn snapping_keys_pick_the_grid() {
+    let mut it = Interaction::<ObjectId>::new(mm(1.27));
+    it.fine = mm(0.254);
+    let p = Point::mm(1.0, 0.3);
+    assert_eq!(it.snap(p), Point::mm(1.27, 0.0));
+    // Shift: the fine grid.
+    it.keys = SnapKeys { fine: true, ..Default::default() };
+    assert_eq!((it.step(), it.snap(p)), (mm(0.254), Point::mm(1.016, 0.254)));
+    // Ctrl: nowhere, whatever else is held.
+    it.keys = SnapKeys { fine: true, grid_only: true, free: true };
+    assert_eq!(it.snap(p), p);
+    assert!(!it.snaps());
+    // Alt: the grid even with snapping off, Shift+Alt the fine one.
+    it.snap = false;
+    it.keys = SnapKeys::default();
+    assert_eq!(it.snap(p), p);
+    it.keys = SnapKeys { grid_only: true, ..Default::default() };
+    assert_eq!(it.snap(p), Point::mm(1.27, 0.0));
+    it.keys = SnapKeys { grid_only: true, fine: true, ..Default::default() };
+    assert_eq!(it.snap(p), Point::mm(1.016, 0.254));
+}
+
+#[test]
+fn a_drag_snaps_to_the_fine_grid_with_shift_and_nowhere_with_ctrl() {
+    let mut doc = Document::new(demo_project());
+    let mut it = Interaction::new(mm(1.27));
+    it.fine = mm(0.254);
+    let r1 = symbol(&doc, "R1");
+    let v = ViewId::Sheet(r1.sheet);
+    press(&mut it, &mut doc.target(v), r1.pos);
+    it.keys.fine = true;
+    drag(&mut it, &mut doc.target(v), r1.pos + Point::mm(1.0, 0.0));
+    release(&mut it, &mut doc.target(v), r1.pos + Point::mm(1.0, 0.0));
+    assert_eq!(symbol(&doc, "R1").pos, r1.pos + Point::mm(1.016, 0.0));
+    it.keys = SnapKeys { free: true, ..Default::default() };
+    let at = symbol(&doc, "R1").pos;
+    press(&mut it, &mut doc.target(v), at);
+    drag(&mut it, &mut doc.target(v), at + Point::mm(1.123, 0.0));
+    release(&mut it, &mut doc.target(v), at + Point::mm(1.123, 0.0));
+    assert_eq!(symbol(&doc, "R1").pos, at + Point::mm(1.123, 0.0));
 }
 
 #[test]

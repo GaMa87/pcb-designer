@@ -137,7 +137,8 @@ round the other way) and polygons (**G**: click the corners, close on the first 
 one), plus pins or pads (**P**) and texts (**T**). Outlines are solid or dashed (set the
 dash and gap lengths in the Properties panel; filled shapes are solid), and rectangles
 can have rounded corners (**Corner radius**). Drawing snaps to the grid and to pins,
-pads and corners; Alt snaps to the grid only. A selected drawing has the same handles as
+pads and corners ([Snapping](editing.md#snapping): Alt the grid only, Shift the fine
+grid, Ctrl nowhere). A selected drawing has the same handles as
 board drawings ([Editing outlines](editing.md#editing-outlines)).
 
 **Create array…** (⇧⌘D, right-click or Edit menu) copies the one selected pad or pin: in a

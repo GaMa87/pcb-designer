@@ -11,9 +11,9 @@ use rstar::{AABB, RTree, RTreeObject};
 
 /// The usage hint of the tool.
 pub const HINT: &str = if cfg!(target_os = "macos") {
-    "Click two points to measure · ends snap to pads and corners (Alt: free) · ⌘C copies · Esc clears"
+    "Click two points to measure · ends snap to pads and corners (Alt: grid only, ⌃: free) · ⌘C copies · Esc clears"
 } else {
-    "Click two points to measure · ends snap to pads and corners (Alt: free) · Ctrl+C copies · Esc clears"
+    "Click two points to measure · ends snap to pads and corners (Alt: grid only, Ctrl: free) · Ctrl+C copies · Esc clears"
 };
 
 /// The usage hint of the board's Clearance mode.
@@ -104,18 +104,19 @@ impl Measure {
 
 /// Where the pointer at `raw` snaps to: the nearest of `points` within `tol`, else the
 /// centre of the pad (via, flash) under the pointer (`inside`), else `grid` (the
-/// grid-snapped point). `free` (Alt held) takes `raw` as it is. Returns the point and
-/// whether it is on an object.
+/// grid-snapped point; `raw` itself when Ctrl is held). Without `objects` (Alt or Ctrl
+/// held, see [`SnapKeys`](crate::SnapKeys)) it is `grid`. Returns the point and whether
+/// it is on an object.
 pub fn snap(
     raw: Point,
     grid: Point,
     points: impl IntoIterator<Item = Point>,
     inside: Option<Point>,
     tol: Coord,
-    free: bool,
+    objects: bool,
 ) -> (Point, bool) {
-    if free {
-        return (raw, false);
+    if !objects {
+        return (grid, false);
     }
     let nearest = points
         .into_iter()
@@ -177,7 +178,7 @@ impl BoardSnap {
     }
 
     /// [`snap`] against the board.
-    pub fn snap(&self, raw: Point, grid: Point, tol: Coord, free: bool) -> (Point, bool) {
+    pub fn snap(&self, raw: Point, grid: Point, tol: Coord, objects: bool) -> (Point, bool) {
         let t = tol;
         let area = AABB::from_corners([raw.x - t, raw.y - t], [raw.x + t, raw.y + t]);
         let near = self.points.locate_in_envelope(area).map(|p| Point::new(p[0], p[1]));
@@ -187,7 +188,7 @@ impl BoardSnap {
             .filter(|c| c.geo.contains(raw))
             .min_by(|a, b| (a.centre - raw).length().total_cmp(&(b.centre - raw).length()))
             .map(|c| c.centre);
-        snap(raw, grid, near, inside, tol, free)
+        snap(raw, grid, near, inside, tol, objects)
     }
 }
 
@@ -384,12 +385,12 @@ mod tests {
         let pts = [Point::mm(1.0, 0.0), Point::mm(1.2, 0.0)];
         let raw = Point::mm(1.15, 0.05);
         let grid = Point::mm(1.0, 0.0);
-        assert_eq!(snap(raw, grid, pts, None, mm(0.2), false), (Point::mm(1.2, 0.0), true));
-        assert_eq!(snap(raw, grid, pts, None, mm(0.01), false), (grid, false), "too far: the grid");
-        assert_eq!(snap(raw, grid, pts, None, mm(0.2), true), (raw, false), "Alt: free");
+        assert_eq!(snap(raw, grid, pts, None, mm(0.2), true), (Point::mm(1.2, 0.0), true));
+        assert_eq!(snap(raw, grid, pts, None, mm(0.01), true), (grid, false), "too far: the grid");
+        assert_eq!(snap(raw, grid, pts, None, mm(0.2), false), (grid, false), "Alt: the grid");
         let centre = Some(Point::mm(3.0, 3.0));
-        assert_eq!(snap(raw, grid, pts, centre, mm(0.01), false), (Point::mm(3.0, 3.0), true), "inside a pad");
-        assert_eq!(snap(raw, grid, pts, centre, mm(0.2), false).0, Point::mm(1.2, 0.0), "near points win");
+        assert_eq!(snap(raw, grid, pts, centre, mm(0.01), true), (Point::mm(3.0, 3.0), true), "inside a pad");
+        assert_eq!(snap(raw, grid, pts, centre, mm(0.2), true).0, Point::mm(1.2, 0.0), "near points win");
     }
 
     #[test]
@@ -401,8 +402,8 @@ mod tests {
         let centre = inst.transform().point(pad.pos);
         // A bit off the centre, beyond the tolerance, still inside the pad.
         let off = centre + Point::new(pad.size.w.min(pad.size.h) / 4, 0);
-        assert_eq!(snap.snap(off, Point::ZERO, 1_000, false), (centre, true));
-        assert_eq!(snap.snap(off, Point::ZERO, 1_000, true), (off, false), "Alt: free");
+        assert_eq!(snap.snap(off, Point::ZERO, 1_000, true), (centre, true));
+        assert_eq!(snap.snap(off, Point::ZERO, 1_000, false), (Point::ZERO, false), "Alt: the grid");
     }
 
     #[test]

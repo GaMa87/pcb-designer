@@ -184,9 +184,30 @@ fn outline_and_vias() {
     assert!(t.ghosts(&doc).iter().any(|g| matches!(g, PcbGhost::Via { bad: true, .. })));
     assert!(t.ghosts(&doc).iter().any(|g| matches!(g, PcbGhost::Clash(_))));
     let refused = t.click(&mut doc).unwrap_err();
-    assert!(refused.contains("board edge") && refused.contains("Shift+click"), "{refused}");
+    assert!(refused.contains("board edge") && refused.contains("double click"), "{refused}");
     assert!(doc.project().board.vias.is_empty());
-    // Unless forced this once (Shift) …
+    // A double click adds it: its second click at the refused point …
+    t.again = true;
+    t.click(&mut doc).unwrap();
+    assert_eq!(doc.project().board.vias.len(), 1);
+    doc.undo();
+    t.hover(&mut doc, Some((b, b)), mm(0.3));
+    // … not when the first click was elsewhere …
+    t.click(&mut doc).unwrap_err();
+    let near = b + Point::mm(0.01, 0.0);
+    t.hover(&mut doc, Some((near, near)), mm(0.3));
+    t.again = true;
+    t.click(&mut doc).unwrap_err();
+    // … nor when it was added (the double click on a via in the open).
+    t.again = true;
+    t.click(&mut doc).unwrap();
+    doc.undo();
+    t.hover(&mut doc, Some((near, near)), mm(0.3));
+    t.again = true;
+    t.click(&mut doc).unwrap_err();
+    assert!(doc.project().board.vias.is_empty());
+    t.hover(&mut doc, Some((b, b)), mm(0.3));
+    // Forced this once (Shift+L) …
     t.force = true;
     t.click(&mut doc).unwrap();
     assert_eq!(doc.project().board.vias.len(), 1);
@@ -266,10 +287,13 @@ fn measure_between_pads_snaps_and_leaves_the_board_unchanged() {
     assert!(t.measure.is_pinned());
     assert_eq!(t.measure.segment(), Some((a, b)));
     assert_eq!(t.measure.reading().unwrap().length, (b - a).length());
-    // Alt: the raw pointer position.
-    t.free = true;
-    t.hover(&mut doc, Some((a + Point::new(70_000, 0), a)), mm(0.3));
+    // Alt: the grid point, not the pad.
+    t.keys.grid_only = true;
+    let grid = a + Point::new(100_000, 0);
+    t.hover(&mut doc, Some((a + Point::new(70_000, 0), grid)), mm(0.3));
     assert_eq!(t.measure.target, None);
+    assert_eq!(t.position(), Some(grid));
+    t.keys.grid_only = false;
     // Esc clears, a second Esc leaves the tool; the board never changed.
     assert!(!t.escape());
     assert_eq!(t.measure.segment(), None);
@@ -473,12 +497,6 @@ fn walk_around_mode_routes_round_copper_and_stops_short() {
     let ghosts = t.ghosts(&doc);
     let legs = ghosts.iter().filter(|g| matches!(g, PcbGhost::Track { bad: false, .. })).count();
     assert!(legs > 2, "round the wall: {ghosts:?}");
-    // Shift: straight through, as in Highlight mode.
-    t.force = true;
-    t.hover(&mut doc, Some((b, b)), mm(0.0));
-    assert!(t.clash().is_some());
-    t.force = false;
-    t.hover(&mut doc, Some((b, b)), mm(0.0));
     t.click(&mut doc).unwrap();
     assert_eq!(doc.project().board.tracks.len(), 1 + legs, "one track per corner");
     let bad: Vec<_> = doc

@@ -14,6 +14,7 @@ pub use crate::bend::{Bend, Corners};
 use crate::document::Document;
 use crate::drawing::{Draw, Drawing, Style};
 use crate::hint::Hint;
+use crate::interaction::SnapKeys;
 use crate::measure::{BoardSnap, Clearance, Measure};
 use crate::tools::LineStyle;
 use editor_core::clearance::{self, Gap};
@@ -278,11 +279,18 @@ pub struct PcbPlacer {
     pub placing: Option<Id>,
     /// The image placed by [`PcbTool::Image`] (`None` while the app asks for the file).
     pub image: Option<crate::image_tool::ImagePlacing>,
-    /// Snap nowhere (Alt held): set by the app before [`PcbPlacer::hover`].
-    pub free: bool,
-    /// Add tracks and vias even where they break a rule, this once (Shift held): set by
-    /// the app like `free`. DRC flags what it adds.
+    /// The snapping keys held (grid only, fine grid, free): set by the app before
+    /// [`PcbPlacer::hover`], which snaps to copper and object points only with
+    /// [`SnapKeys::objects`]. (The fine grid and Ctrl are in the grid point it gets.)
+    pub keys: SnapKeys,
+    /// Add tracks and vias even where they break a rule, this once (Shift+L): set by the
+    /// app around the call. DRC flags what it adds.
     pub force: bool,
+    /// The click about to come is the second of a double click: it adds what the first
+    /// was refused at the same point ([`PcbPlacer::click`]). Cleared by the click.
+    pub again: bool,
+    /// Where the last click was refused for breaking a rule.
+    refused: Option<Point>,
     /// Automatic posture of the track leg being routed.
     posture: Posture,
     /// The rule the track leg or via at the cursor breaks.
@@ -334,8 +342,10 @@ impl Default for PcbPlacer {
             cut_into: None,
             placing: None,
             image: None,
-            free: false,
+            keys: SnapKeys::default(),
             force: false,
+            again: false,
+            refused: None,
             posture: Posture::default(),
             clash: None,
             checked: None,
@@ -443,6 +453,7 @@ impl PcbPlacer {
         self.corners.clear();
         self.on_copper = false;
         self.clash = None;
+        self.refused = None;
         self.checked = None;
         self.measure.clear();
         self.clearance.clear();
@@ -701,7 +712,7 @@ impl PcbPlacer {
     }
 
     /// A click (or L) adds copper that breaks a rule: always (the setting) or this once
-    /// ([`PcbPlacer::force`]).
+    /// ([`PcbPlacer::force`]; a double click sets it for its second click).
     pub fn allows_violations(&self) -> bool {
         self.settings.allow_violations || self.force
     }
@@ -735,11 +746,9 @@ impl PcbPlacer {
             None if let Some(layer) = armed => Hint::new(format!(
                 "Via to {layer} at the leg's end · click places both · L next layer · Esc removes the via"
             )),
-            None if let Some(c) = short => {
-                Hint::warn(format!("Stops short: {} · click adds up to there · Shift: straight", c.message))
-            }
+            None if let Some(c) = short => Hint::warn(format!("Stops short: {} · click adds up to there", c.message)),
             Some(c) if !self.allows_violations() => {
-                Hint::warn(format!("Can't add here: {} · Shift+click adds it anyway", c.message))
+                Hint::warn(format!("Can't add here: {} · double-click adds it anyway", c.message))
             }
             Some(c) => Hint::warn(format!("Violation: {}", c.message)),
             None if self.tool == PcbTool::Measure && self.settings.clearance => {
@@ -862,10 +871,9 @@ impl PcbPlacer {
         }
     }
 
-    /// How the leg is laid now: the mode, or Highlight while Shift is held (straight
-    /// through).
+    /// How the leg is laid now.
     fn mode(&self) -> RouteMode {
-        if self.force { RouteMode::Highlight } else { self.settings.route_mode }
+        self.settings.route_mode
     }
 
     /// A route leg is being shoved: the document holds its pushes as a preview. Else the
@@ -891,11 +899,13 @@ impl PcbPlacer {
         self.routed.as_ref().filter(|r| self.mode() != RouteMode::Highlight && !r.reached)
     }
 
-    /// Refuse a click that breaks a rule (unless allowed or forced).
-    fn refuse(&self) -> Result<(), String> {
+    /// Refuse a click at `p` that breaks a rule (unless allowed or forced), remembering
+    /// where for a double click.
+    fn refuse(&mut self, p: Point) -> Result<(), String> {
         match &self.clash {
             Some(c) if !self.allows_violations() => {
-                Err(format!("Not added: {} (Shift+click adds it anyway)", c.message))
+                self.refused = Some(p);
+                Err(format!("Not added: {} (a double click adds it anyway)", c.message))
             }
             _ => Ok(()),
         }
@@ -927,10 +937,14 @@ impl PcbPlacer {
             return;
         };
         match self.tool {
-            PcbTool::Route => {
+            PcbTool::Route if self.keys.objects() => {
                 let (q, item) = snap_to_copper(doc, raw, snapped, self.settings.layer, tol);
                 self.cursor = Some(q);
                 self.on_copper = item.is_some();
+            }
+            PcbTool::Route => {
+                self.cursor = Some(snapped);
+                self.on_copper = false;
             }
             PcbTool::Measure if self.settings.clearance => {
                 self.cursor = Some(raw);
@@ -944,7 +958,7 @@ impl PcbPlacer {
                     self.snap = Some(BoardSnap::build(doc.project(), doc.revision));
                 }
                 let snap = self.snap.as_ref().expect("built above");
-                let (q, on) = snap.snap(raw, snapped, tol, self.free);
+                let (q, on) = snap.snap(raw, snapped, tol, self.keys.objects());
                 self.cursor = Some(q);
                 self.on_copper = self.tool != PcbTool::Measure && on;
                 if let PcbTool::Draw(d) = self.tool {
@@ -960,9 +974,21 @@ impl PcbPlacer {
     }
 
     /// A click at the current cursor (see [`PcbPlacer::hover`]). Returns true when a
-    /// track was finished.
+    /// track was finished. The second click of a double click ([`PcbPlacer::again`]) where
+    /// the first was refused adds it anyway.
     pub fn click(&mut self, doc: &mut Document) -> Result<bool, String> {
+        let again = std::mem::take(&mut self.again);
         let Some(p) = self.cursor else { return Ok(false) };
+        let forced = again && self.refused == Some(p);
+        self.refused = None;
+        let force = self.force;
+        self.force |= forced;
+        let r = self.click_at(doc, p);
+        self.force = force;
+        r
+    }
+
+    fn click_at(&mut self, doc: &mut Document, p: Point) -> Result<bool, String> {
         match self.tool {
             PcbTool::Select => Ok(false),
             PcbTool::Measure if self.settings.clearance => {
@@ -995,7 +1021,7 @@ impl PcbPlacer {
                     self.via_to = None;
                     return Ok(true);
                 }
-                self.refuse()?;
+                self.refuse(p)?;
                 let segs = self.route_segments(start, p);
                 let Some(&(_, end, _)) = segs.last() else {
                     let why = self.routed.as_ref().and_then(|r| r.blocked.as_ref());
@@ -1036,7 +1062,7 @@ impl PcbPlacer {
                 Ok(ends)
             }
             PcbTool::Via => {
-                self.refuse()?;
+                self.refuse(p)?;
                 let span = self.tool_span(doc);
                 doc.execute(Command::AddVia { pos: p, diameter: None, drill: None, span })
                     .map_err(|e| e.to_string())?;

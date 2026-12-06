@@ -11,6 +11,25 @@ view. When the pointer reaches the edge of the view during a pan drag, it reappe
 the opposite edge, so one drag can pan any distance. (On Wayland, which doesn't let
 apps move the pointer, the pan stops at the edge instead.)
 
+## Snapping
+
+Tools and drags snap to what's near the pointer (pins, wire ends, pads, track ends,
+corners, depending on the editor), else to the grid. Held keys change that while you
+place, draw, route, measure or drag:
+
+| Hold | Snaps to |
+| --- | --- |
+| nothing | objects near the pointer, else the grid |
+| Shift | objects, else the fine grid |
+| Alt (Option) | the grid only (also when **Snap to grid** is off) |
+| Shift+Alt | the fine grid only |
+| Ctrl (Control) | nothing: the point is exactly where the pointer is |
+
+The grid menu (bottom left of each editor) sets both grid sizes: the grid you usually
+work on, and a finer one for tight spots. The bottom right shows the grid in effect. On
+Windows and Linux, Ctrl is also the key for shortcuts and Ctrl+click toggles the
+selection; while a tool is active or something is dragged it's only about snapping.
+
 ## Drawing wires and tracks
 
 The Wire, Bus and Route tools draw one leg per click. Each leg bends once: the first part
@@ -154,8 +173,9 @@ corners on the canvas:
 
 - Drag a corner, drag an edge's midpoint to add a corner, and Delete (or double-click) a
   corner under the pointer to remove it.
-- Corners snap to the grid and to pads, track ends and other corners; Alt drags freely,
-  Shift keeps the edges at 0°, 45° or 90°.
+- Corners snap to pads, track ends and other corners, then to where the edges next to
+  them run at 0°, 45° or 90°, then to the grid ([Snapping](#snapping): Alt the grid
+  only, Ctrl freely).
 - A rectangle (like the board outline) resizes by its corners and edges; right-click →
   **Convert to polygon** makes its corners editable one by one.
 - A circle has a radius handle; an arc has its two ends (they slide round the circle) and
@@ -168,7 +188,7 @@ The layout editors (PCB, the part editor's footprint, the Gerber tab) have a Mea
 ΔX, ΔY and angle in the current unit, a second click pins it, the next click starts a new
 one. Ends snap to pad and via centres, track ends and corners (in the Gerber tab: flash
 centres and line ends), from anywhere inside a pad, via or flash to its centre, else to
-the grid; hold Alt for a free point. ⌘C (Ctrl+C) copies the reading as text. Esc clears
+the grid; Alt takes the grid only and Ctrl a free point ([Snapping](#snapping)). ⌘C (Ctrl+C) copies the reading as text. Esc clears
 the measurement, a second Esc returns to Select.
 
 On the board, **E** (or Tool settings) switches the Measure tool to clearances: click two

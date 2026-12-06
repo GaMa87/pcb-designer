@@ -413,8 +413,12 @@ things to do **later**.
   end when the net isn't known yet (a route from free space takes the net it ends on).
   `Clash.at` is the point of the probe nearest the problem (the marker). A clash refuses
   the click unless `PcbPlacer::allows_violations`: the "Allow violations" setting, or
-  `force` (Shift held, set by the app every frame like `free`; Shift+L is a second
-  binding of next layer so the via of a forced L goes through too). Copper near a
+  `force` (set by the app around Shift+L, a second binding of next layer, so the via of
+  a forced L goes through too), or the second click of a double click where the first
+  was refused (`again`, set by the app from two presses within egui's double click
+  delay and distance; the placer only forces when `refused` is that same point, so a
+  double click elsewhere never adds a second via on top of the first). Forcing no
+  longer switches Shove / Walk around to a straight leg: the forced leg is the one shown. Copper near a
   probe comes from `BoardConnectivity::query`, an R-tree of item bounds built lazily on
   the first query after a rebuild (~2 ms for 20k items; `at` and `nearest_anchor` use
   it too); the route tool only rechecks when its inputs or the document revision change
@@ -1231,6 +1235,18 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   sheet returns an empty view. `LibraryDoc` wraps a document whose
   project holds only a library; the Project Library's `LibraryDoc` wraps the project
   document itself (one undo history).
+- **Snapping keys** (`SnapKeys`, set by the app every frame from the modifiers via
+  `canvas::snap_keys`, on `Interaction::keys`, `PcbPlacer::keys`, `GerberPane::keys`):
+  Shift the fine grid (`Interaction::fine`, per editor in the grid menu, shared by the
+  sheets like the grid; not saved, like the grid), Alt the grid only (no object snapping;
+  the grid even with snapping off), Ctrl nowhere (wins). `Interaction::snap` /
+  `step` / `snaps` apply them, so every grid point (tools, drags, carried pastes,
+  handles) follows; object snapping checks `SnapKeys::objects` (sch connection snap,
+  `measure::snap` / `BoardSnap::snap` take `objects`, Route's copper snap, library
+  drawing points, handles). Ctrl is `modifiers.ctrl`: on Windows and Linux it's also
+  `command` (Ctrl+click toggles selection there, Ctrl+wheel steps the route width), so
+  Ctrl means "free" only while placing or dragging. Shift used to force a route leg and
+  constrain handle angles; both moved (double click, `handles::align`).
 - `Interaction`: click/shift/cmd select, box (inside, or touching with Alt; modifiers
   count at the release; what it would select is highlighted live, searched again only
   when the box changes; `View::select_rect` leaves out reference and value fields and
@@ -1281,7 +1297,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   auto-increment; arc: centre, start, then the end follows the pointer with `sweep`
   accumulated from angle deltas so it can pass 180°, `/` (`flip_arc`) takes the other way
   round; polygon: closes on a click on its first or last corner, ≥ 3 corners; the drawing
-  tools snap to `Content::snap_points`, Alt grid only). The clicking of line chains,
+  tools snap to `Content::snap_points`; `SnapKeys`). The clicking of line chains,
   rectangles, circles, arcs and polygons is `drawing::Drawing` (state) with a `Draw` kind
   and a `Style` (width, `LineStyle`, fill), shared by the library `Placer`
   (`Tool::draw`), `SchTool::Draw(Draw)` and `PcbTool::Draw(Draw)`; `/` flips the arc
@@ -1294,7 +1310,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `snap_to_connection`: the nearest pin end, wire end, label, junction, bus entry end
   or sheet pin within 8 screen points, else the grid point projected onto a wire under
   the pointer, else the grid; the bus tools take buses instead of wires; candidates
-  from the sheet view's R-tree; Alt grid only, decided by the app), `pcb_tools` (route with copper snapping and the checks above: a clash
+  from the sheet view's R-tree; `SnapKeys::objects`, decided by the app), `pcb_tools` (route with copper snapping and the checks above: a clash
   turns the ghost to the flagged colour with a marker and refuses the click unless
   `allow_violations`; drawings are `BoardGraphic`s on `line_layer` (top silk; F other
   side), snapping like Measure (`BoardSnap`); L changes layer + via (through, or the two layers with
@@ -1318,7 +1334,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `Posture::start` on every leg click, so a flip before the first click is lost.
 - `measure`: the measure tool's state (`Measure`: click, live end, click pins, next
   click starts anew, Esc clears) and snapping (`snap`: nearest object point within the
-  pixel tolerance, else the grid point; Alt free). Object points: `board_points` (pad and
+  pixel tolerance, else the grid point; without `SnapKeys::objects` the grid point). Object points: `board_points` (pad and
   via centres, track ends, board graphic vertices), `footprint_points`,
   `GerberView::snap_points` (flash centres, stroke ends, via the R-tree). One
   measurement per editor, kept in `PcbPlacer` / `Placer` / `GerberPane`, cleared by
@@ -1341,7 +1357,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   ends (centre and radius fixed, the sweep changes) and a midpoint (radius changes, the
   ends stay put). The app (`corner_handles`) runs a drag
   as `Update`s in one undo group from the original object, on the board snapping like
-  Measure (a `BoardSnap` built once per drag), on sheets to the grid, Alt free, Shift 0°/45°/90° to the neighbours. The
+  Measure (a `BoardSnap` built once per drag), on sheets to the grid; `handles::snap_handle`: object points, else
+  `align` (0°/45°/90° from the neighbours within the tolerance, a crossing of two first,
+  along the line from the grid point), else the grid; `SnapKeys` as everywhere. The
   library editor does the same in `ItemEditor::graphic_handles` with `update_item`.
 - `array`: "Create array…" (⌘⇧D, context and Edit menu) on one selected pad or pin.
   `slots` lays out Linear, Dual row (the second row 90° counterclockwise of the first's

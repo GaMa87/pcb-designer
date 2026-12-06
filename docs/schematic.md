@@ -94,7 +94,7 @@ field wraps in the panel; only its line breaks start new lines in the frame.
   to what's near the pointer, within a few screen pixels at any zoom: pin ends, wire
   ends, labels, junctions and sheet pins, else onto a wire under the pointer (buses for
   the bus tools), else to the grid. That makes pins off the grid easy to wire. Alt snaps
-  to the grid only.
+  to the grid only, Shift to the fine grid ([Snapping](editing.md#snapping)).
 - **Labels:** local labels connect on their sheet only (nets are named `/Sheet/NAME`),
   global and power labels everywhere.
 - **Power ports** (Power tool, ⌘P) show the usual power symbols: pick the glyph

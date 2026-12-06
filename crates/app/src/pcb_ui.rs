@@ -213,7 +213,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                 }
                 fields::check_row(ui, "Allow violations", &mut s.allow_violations).on_hover_text(
                     "Add tracks and vias that break the clearance, keepout or board edge rules \
-                     (Shift+click does it once); DRC flags them",
+                     (a double click does it once); DRC flags them",
                 );
             });
             help = Some(
@@ -241,7 +241,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                 }
                 fields::check_row(ui, "Allow violations", &mut s.allow_violations).on_hover_text(
                     "Place vias that break the clearance, keepout or board edge rules \
-                     (Shift+click does it once); DRC flags them",
+                     (a double click does it once); DRC flags them",
                 );
             });
             help = Some((if layers > 2 {
@@ -358,7 +358,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
                      less). E switches to points, Esc clears."
                 } else {
                     "Click a start point, then an end point. Ends snap to pad and via centres (from anywhere \
-                     inside them), track ends and outline corners, else to the grid; hold Alt for a free \
+                     inside them), track ends and outline corners, else to the grid; Alt the grid only, Ctrl a free \
                      point. The next click starts a new measurement, E measures clearances, Esc clears."
                 })
                 .to_string(),

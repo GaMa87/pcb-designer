@@ -205,7 +205,11 @@ pub struct GerberPane {
     /// Why the files couldn't be shown.
     pub error: Option<String>,
     pub grid: model::Coord,
+    /// The fine grid (Shift held).
+    pub fine: model::Coord,
     pub snap: bool,
+    /// The snapping keys held, set every frame.
+    pub keys: view::SnapKeys,
     /// The Measure tool is on (else Select: hover readouts only).
     pub measuring: bool,
     pub measure: Measure,
@@ -218,7 +222,9 @@ impl Default for GerberPane {
             view: None,
             error: None,
             grid: model::mm(0.5),
+            fine: model::mm(0.1),
             snap: true,
+            keys: view::SnapKeys::default(),
             measuring: false,
             measure: Measure::default(),
         }
@@ -272,11 +278,21 @@ impl GerberPane {
         }
     }
 
+    /// The grid in effect: the fine one while Shift is held.
+    fn step(&self) -> model::Coord {
+        if self.keys.fine { self.fine } else { self.grid }
+    }
+
+    /// Snapping to the grid now (on, or Alt held; not with Ctrl).
+    fn snaps(&self) -> bool {
+        !self.keys.free && (self.snap || self.keys.grid_only)
+    }
+
     fn snap_point(&self, raw: Point) -> Point {
-        if !self.snap || self.grid <= 0 {
+        let g = self.step();
+        if !self.snaps() || g <= 0 {
             return raw;
         }
-        let g = self.grid;
         Point::new((raw.x as f64 / g as f64).round() as Coord * g, (raw.y as f64 / g as f64).round() as Coord * g)
     }
 
@@ -305,7 +321,8 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         None => &mut empty,
     };
     let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| pane.canvas.ui(ui, scene)).inner;
-    toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, None, pane.grid, pane.snap);
+    pane.keys = crate::canvas::snap_keys(ui);
+    toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, None, pane.step(), pane.snaps());
     let mut act = None;
 
     if let Some(v) = &mut pane.view {
@@ -320,6 +337,7 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
                 toolbar::grid_menu(
                     ui,
                     &mut pane.grid,
+                    &mut pane.fine,
                     &mut pane.snap,
                     &mut pane.canvas.background,
                     crate::units::GridKind::Board,
@@ -342,14 +360,14 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         }
         if pane.measuring {
             let tol = (8.0 / pane.canvas.camera.zoom * 1e6) as Coord;
-            let free = ui.input(|i| i.modifiers.alt);
+            let objects = pane.keys.objects();
             let at = response.hover_pos().map(|p| {
                 let [x, y] = pane.canvas.screen_to_world(p);
                 let raw = Point::mm(x, y);
                 let grid = pane.snap_point(raw);
                 let points = pane.view.as_ref().map(|v| v.snap_points(raw, tol)).unwrap_or_default();
                 let inside = pane.view.as_ref().and_then(|v| v.flash_at(raw));
-                view::measure::snap(raw, grid, points, inside, tol, free)
+                view::measure::snap(raw, grid, points, inside, tol, objects)
             });
             pane.measure.hover(at.map(|a| a.0), at.is_some_and(|a| a.1));
             if let Some((p, _)) = at

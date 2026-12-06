@@ -380,11 +380,12 @@ impl ItemEditor<'_> {
         self.tab.view.set_preview(&[]);
         self.tab.revision = self.lib.doc.revision;
         if let Some(item) = item {
-            let g = match item {
-                Item::Symbol(_) => 1.27,
-                Item::Footprint(_) => 0.25,
+            let (g, fine) = match item {
+                Item::Symbol(_) => (1.27, 0.635),
+                Item::Footprint(_) => (0.25, 0.05),
             };
             self.tab.it.grid = mm(g);
+            self.tab.it.fine = mm(fine);
             self.tab.canvas.background.grid = g as f32;
             self.tab.canvas.request_fit();
         }
@@ -631,7 +632,7 @@ impl ItemEditor<'_> {
             id.with("view_buttons"),
             keymap,
             |ui| toolbar::layer_menu(ui, scene, &entries),
-            |ui| toolbar::grid_menu(ui, &mut it.grid, &mut it.snap, &mut canvas.background, grid_kind),
+            |ui| toolbar::grid_menu(ui, &mut it.grid, &mut it.fine, &mut it.snap, &mut canvas.background, grid_kind),
         );
         if fit {
             self.tab.canvas.request_fit();
@@ -639,7 +640,8 @@ impl ItemEditor<'_> {
         let placing = self.tab.placer.position().filter(|_| self.tab.canvas.cursor_world.is_some());
         let dragged =
             self.tab.grip_drag.as_ref().and_then(|d| d.at).or_else(|| self.tab.it.drag_position()).or(placing);
-        toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, dragged, self.tab.it.grid, self.tab.it.snap);
+        let it = &self.tab.it;
+        toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, dragged, it.step(), it.snaps());
     }
 
     fn item_ui(&mut self, ui: &mut egui::Ui, item: Item, keymap: &Keymap) {
@@ -650,6 +652,7 @@ impl ItemEditor<'_> {
         let scene = &mut self.tab.view.scene;
         let canvas = &mut self.tab.canvas;
         let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| canvas.ui(ui, scene)).inner;
+        self.tab.it.keys = canvas::snap_keys(ui);
         self.item_toolbar(ui, rect, item, keymap);
         let on_edit = self.text_edit_pointer(ui, &response, item);
         if self.tab.placer.tool == Tool::Measure {
@@ -658,13 +661,13 @@ impl ItemEditor<'_> {
                 Item::Symbol(_) => None,
             };
             let tol = (8.0 / self.tab.canvas.camera.zoom * 1e6) as model::Coord;
-            let free = ui.input(|i| i.modifiers.alt);
+            let objects = self.tab.it.keys.objects();
             let at = response.hover_pos().map(|p| {
                 let [x, y] = self.tab.canvas.screen_to_world(p);
                 let raw = Point::mm(x, y);
                 let inside = fp.and_then(|fp| view::measure::footprint_pad_centre(fp, raw));
                 let points = fp.into_iter().flat_map(view::measure::footprint_points);
-                view::measure::snap(raw, self.tab.it.snap(raw), points, inside, tol, free)
+                view::measure::snap(raw, self.tab.it.snap(raw), points, inside, tol, objects)
             });
             self.tab.placer.measure.hover(at.map(|a| a.0), at.is_some_and(|a| a.1));
             if let Some((p, _)) = at
@@ -678,18 +681,22 @@ impl ItemEditor<'_> {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else if self.tab.placer.is_placing() {
-            // Drawing tools snap to pins, pads and vertices too (Alt: the grid only).
+            // Drawing tools snap to pins, pads and vertices too (Alt: the grid only, Ctrl:
+            // nowhere).
             let draws =
                 matches!(self.tab.placer.tool, Tool::Line | Tool::Rect | Tool::Circle | Tool::Arc | Tool::Polygon);
-            let free = ui.input(|i| i.modifiers.alt);
-            let points = if draws && !free { self.tab.view.content().map(|c| c.snap_points()) } else { None };
+            let points = if draws && self.tab.it.keys.objects() {
+                self.tab.view.content().map(|c| c.snap_points())
+            } else {
+                None
+            };
             let tol = (8.0 / self.tab.canvas.camera.zoom * 1e6) as model::Coord;
             let world = response.hover_pos().map(|p| {
                 let [x, y] = self.tab.canvas.screen_to_world(p);
                 let raw = Point::mm(x, y);
                 let grid = self.tab.it.snap(raw);
                 match &points {
-                    Some(pts) => view::measure::snap(raw, grid, pts.iter().copied(), None, tol, false).0,
+                    Some(pts) => view::measure::snap(raw, grid, pts.iter().copied(), None, tol, true).0,
                     None => grid,
                 }
             });
@@ -898,20 +905,13 @@ impl ItemEditor<'_> {
     }
 
     /// Handles of the one selected graphic: drawn and dragged (one undo step per drag;
-    /// Alt: no snapping, Shift: 0°/45°/90°). A double click on a polygon corner deletes
+    /// snapping to points, then 0°/45°/90°, then the grid; see [`handles::snap_handle`]). A double click on a polygon corner deletes
     /// it. Returns whether the pointer input went to a handle, and an error.
     fn graphic_handles(&mut self, ui: &egui::Ui, response: &egui::Response, item: Item) -> (bool, Option<String>) {
         use view::handles;
         let tol = (6.0 / self.tab.canvas.camera.zoom * 1e6) as Coord;
-        let (pos, pressed, down, alt, shift) = ui.input(|i| {
-            (
-                i.pointer.latest_pos(),
-                i.pointer.primary_pressed(),
-                i.pointer.primary_down(),
-                i.modifiers.alt,
-                i.modifiers.shift,
-            )
-        });
+        let (pos, pressed, down) =
+            ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
         let canvas = &self.tab.canvas;
         let world = |p: egui::Pos2| {
             let [x, y] = canvas.screen_to_world(p);
@@ -933,14 +933,13 @@ impl ItemEditor<'_> {
             }
             d.moved = true;
             let raw = world(pos) + d.offset;
-            let mut p = if alt {
-                raw
-            } else {
-                view::measure::snap(raw, self.tab.it.snap(raw), d.points.iter().copied(), None, tol, false).0
+            let grid = self.tab.it.snap(raw);
+            let on = match view::measure::snap(raw, grid, d.points.iter().copied(), None, tol, true) {
+                (q, true) => Some(q),
+                _ => None,
             };
-            if shift {
-                p = handles::constrain(p, &handles::shape_neighbours(&d.original, d.grip));
-            }
+            let neighbours = handles::shape_neighbours(&d.original, d.grip);
+            let p = handles::snap_handle(raw, grid, on, &neighbours, tol, self.tab.it.keys);
             d.at = Some(p);
             let Some(shape) = handles::shape_moved(&d.original, d.grip, p) else { return (true, None) };
             let index = d.index;

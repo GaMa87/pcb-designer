@@ -185,14 +185,38 @@ pub fn new_group() -> u64 {
     NEXT_GROUP.fetch_add(1, Ordering::Relaxed)
 }
 
+/// The modifier keys that change snapping while placing, drawing or dragging (held
+/// keys, set by the app every frame).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SnapKeys {
+    /// The secondary (fine) grid instead of the primary one (Shift).
+    pub fine: bool,
+    /// The grid only: no snapping to objects (pins, pads, wire ends, corners, angles),
+    /// and the grid even when snapping is off (Alt).
+    pub grid_only: bool,
+    /// No snapping at all (Ctrl): wins over the others.
+    pub free: bool,
+}
+
+impl SnapKeys {
+    /// Snap to objects (then the grid), as when nothing is held.
+    pub fn objects(self) -> bool {
+        !self.grid_only && !self.free
+    }
+}
+
 /// Selection state and pointer/keyboard handling for one canvas.
 pub struct Interaction<I> {
     pub selection: Vec<I>,
     pub hover: Option<I>,
     /// Snap grid in nm (0 disables snapping).
     pub grid: Coord,
+    /// The secondary grid in nm, used while Shift is held ([`SnapKeys::fine`]).
+    pub fine: Coord,
     /// Snap to the grid (off: positions are free; the grid stays for display).
     pub snap: bool,
+    /// The snapping keys held (see [`SnapKeys`]).
+    pub keys: SnapKeys,
     state: State<I>,
     /// Last error or remark from an edit (e.g. moving a locked footprint), for the status bar.
     pub message: Option<String>,
@@ -212,7 +236,9 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
             selection: Vec::new(),
             hover: None,
             grid,
+            fine: grid,
             snap: true,
+            keys: SnapKeys::default(),
             state: State::Idle,
             message: None,
             under: Vec::new(),
@@ -221,13 +247,26 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         }
     }
 
+    /// `p` on the grid in effect (the fine one with Shift), or `p` itself when snapping is
+    /// off (unless Alt) or Ctrl is held.
     pub fn snap(&self, p: Point) -> Point {
-        if !self.snap || self.grid <= 0 {
+        let g = self.step();
+        if !self.snaps() || g <= 0 {
             return p;
         }
-        let g = self.grid;
         let s = |v: Coord| (v as f64 / g as f64).round() as Coord * g;
         Point::new(s(p.x), s(p.y))
+    }
+
+    /// The grid in effect: the fine one while Shift is held.
+    pub fn step(&self) -> Coord {
+        if self.keys.fine { self.fine } else { self.grid }
+    }
+
+    /// Positions snap to the grid now: snapping is on (or Alt forces it) and Ctrl isn't
+    /// held.
+    pub fn snaps(&self) -> bool {
+        !self.keys.free && (self.snap || self.keys.grid_only)
     }
 
     /// No press, drag or box selection in progress.
@@ -529,11 +568,12 @@ impl<I: Copy + Eq + Ord + std::hash::Hash + std::fmt::Debug> Interaction<I> {
         }
         let (nx, ny) = (n.x as f64, n.y as f64);
         let k = (free.x as f64 * nx + free.y as f64 * ny) / (nx * nx + ny * ny);
-        if n.x.abs() == n.y.abs() && self.snap && self.grid > 0 {
+        let g = self.step();
+        if n.x.abs() == n.y.abs() && self.snaps() && g > 0 {
             // 45°: whole grid steps on both axes.
             let unit = Point::new(n.x.signum(), n.y.signum());
-            let steps = (k * nx.abs() / self.grid as f64).round() as Coord;
-            return Point::new(unit.x * steps * self.grid, unit.y * steps * self.grid);
+            let steps = (k * nx.abs() / g as f64).round() as Coord;
+            return Point::new(unit.x * steps * g, unit.y * steps * g);
         }
         Point::new((k * nx).round() as Coord, (k * ny).round() as Coord)
     }

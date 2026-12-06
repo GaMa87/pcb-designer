@@ -32,7 +32,7 @@ The drawing tools (the Draw button in the tool bar) draw lines, rectangles, circ
 and polygons on the Top Silkscreen, or on the layer chosen in the Properties panel. They
 are clicked like in the schematic ([Drawings](schematic.md#drawings)); F puts the next
 ones on the other side. Points snap to pad and via centres, track ends and the corners of
-other drawings (Alt: the grid only). Rectangles, circles and polygons can be **Filled**;
+other drawings, else to the grid ([Snapping](editing.md#snapping)). Rectangles, circles and polygons can be **Filled**;
 outlines are **Solid** or **Dashed**, with the **Dash** and **Gap** lengths in the
 current unit (a dash's length includes its round ends, and the Gerber files have exactly
 these dashes). Layer, fill and style can be changed afterwards in Properties, as can a
@@ -98,8 +98,10 @@ The Route tool has three modes (Tool settings, or **Shift+R** to cycle):
 
 In Shove and Walk around modes, a leg that can't get to the pointer stops at the furthest
 point that works (the status bar says what's in the way) and a click adds it up to there. In
-every mode, Shift+click adds the leg as drawn anyway (Shift+L for the via while routing), and **Allow violations** in
-the tool settings always does in Highlight mode; DRC then flags it.
+every mode, a double click adds a refused leg or via as drawn anyway (Shift+L for the via
+while routing), and **Allow violations** in the tool settings always does in Highlight
+mode; DRC then flags it. To go straight through what's in the way, switch to Highlight
+mode (Shift+R).
 
 The rules checked while routing and placing vias: clearance to other nets' pads, tracks
 and vias, keepouts and the board outline.

@@ -180,6 +180,9 @@ pub(crate) struct Pane {
     pub grip_drag: Option<GripDrag>,
     /// The list a long press opened of what lies under the pointer.
     pub pick: Option<PickMenu>,
+    /// When and where (screen) the last press of a board tool was: a second one soon
+    /// after at the same spot is a double click (see [`PcbPlacer::again`]).
+    last_press: Option<(f64, egui::Pos2)>,
 }
 
 /// What lies where a long press was (world `at`, screen `pos`), named, to pick one from.
@@ -209,20 +212,14 @@ pub(crate) struct GripDrag {
 
 impl Pane {
     fn new(view: ViewId) -> Self {
-        let grid = match view.kind() {
-            ViewKind::Schematic => 1.27,
-            ViewKind::Board => 0.5,
+        let (grid, fine) = match view.kind() {
+            ViewKind::Schematic => (1.27, 0.635),
+            ViewKind::Board => (0.5, 0.1),
         };
         let canvas = Canvas::new(view::view::editor_of(view.kind()), grid as f32);
-        Pane {
-            view,
-            canvas,
-            it: Interaction::new(mm(grid)),
-            text_drag: false,
-            grip_hover: None,
-            grip_drag: None,
-            pick: None,
-        }
+        let mut it = Interaction::new(mm(grid));
+        it.fine = mm(fine);
+        Pane { view, canvas, it, text_drag: false, grip_hover: None, grip_drag: None, pick: None, last_press: None }
     }
 }
 
@@ -284,6 +281,7 @@ impl Panes {
                 let mut pane = Pane::new(view);
                 if let Some(other) = self.list.iter().find(|p| p.view.kind() == view.kind()) {
                     pane.it.grid = other.it.grid;
+                    pane.it.fine = other.it.fine;
                     pane.it.snap = other.it.snap;
                     pane.canvas.background.grid = other.canvas.background.grid;
                 }
@@ -314,9 +312,10 @@ impl Panes {
     /// Grid settings changed in one schematic pane apply to all.
     fn share_grid(&mut self, from: ViewId) {
         let Some(p) = self.find(from) else { return };
-        let (grid, snap, bg) = (p.it.grid, p.it.snap, p.canvas.background.grid);
+        let (grid, fine, snap, bg) = (p.it.grid, p.it.fine, p.it.snap, p.canvas.background.grid);
         for q in self.list.iter_mut().filter(|q| q.view.kind() == from.kind()) {
             q.it.grid = grid;
+            q.it.fine = fine;
             q.it.snap = snap;
             q.canvas.background.grid = bg;
         }
@@ -1183,9 +1182,10 @@ impl PcbApp {
         self.last_sheet = root.sheet();
         self.panes.retain_sheets(self.project.lib.doc.project());
         for pane in self.panes.iter_mut() {
-            let snap = pane.it.snap;
+            let (snap, fine) = (pane.it.snap, pane.it.fine);
             pane.it = Interaction::new(pane.it.grid);
             pane.it.snap = snap;
+            pane.it.fine = fine;
             pane.canvas.request_fit();
         }
         self.close_missing_sheets();
@@ -2862,7 +2862,11 @@ impl PcbApp {
                 return true;
             }
             Action::PcbNextLayer => {
-                if let Err(e) = self.pcb.next_layer(&mut self.project.lib.doc) {
+                // Shift+L: the via even where it breaks a rule.
+                self.pcb.force = self.egui_ctx.input(|i| i.modifiers.shift);
+                let r = self.pcb.next_layer(&mut self.project.lib.doc);
+                self.pcb.force = false;
+                if let Err(e) = r {
                     self.set_status(e);
                 }
                 return true;
@@ -5142,6 +5146,7 @@ impl PcbApp {
         for p in &mut self.panes.list {
             let kind = if p.view.kind() == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
             toolbar::round_grid(&mut p.it.grid, &mut p.canvas.background, kind);
+            p.it.fine = kind.nearest_preset(p.it.fine, units::unit());
         }
         for l in self.all_libs_mut() {
             for t in &mut l.tabs {
@@ -5151,10 +5156,12 @@ impl PcbApp {
                     Open::Part(_) => continue,
                 };
                 toolbar::round_grid(&mut t.it.grid, &mut t.canvas.background, kind);
+                t.it.fine = kind.nearest_preset(t.it.fine, units::unit());
             }
         }
         let g = &mut self.gerber;
         toolbar::round_grid(&mut g.grid, &mut g.canvas.background, GridKind::Board);
+        g.fine = GridKind::Board.nearest_preset(g.fine, units::unit());
     }
 
     /// The project's folder name, or its name while unsaved.
@@ -5608,17 +5615,21 @@ impl TreeBehavior<'_> {
             *self.focus = Focus::Project;
         }
         let pane = self.panes.get(view);
+        pane.it.keys = canvas::snap_keys(ui);
         let entries = doc.view(view).layer_menu();
         let scene = &mut doc.view_mut(view).scene;
         let grid_kind = if kind == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
-        let (grid, snap) = (pane.it.grid, pane.it.snap);
+        let (grid, fine, snap) = (pane.it.grid, pane.it.fine, pane.it.snap);
         let fit = toolbar::view_buttons(
             ui,
             rect,
             egui::Id::unique(("view_buttons", view)),
             self.keymap,
             |ui| toolbar::layer_menu(ui, scene, &entries),
-            |ui| toolbar::grid_menu(ui, &mut pane.it.grid, &mut pane.it.snap, &mut pane.canvas.background, grid_kind),
+            |ui| {
+                let it = &mut pane.it;
+                toolbar::grid_menu(ui, &mut it.grid, &mut it.fine, &mut it.snap, &mut pane.canvas.background, grid_kind)
+            },
         );
         if fit {
             pane.canvas.request_fit();
@@ -5630,8 +5641,8 @@ impl TreeBehavior<'_> {
         }
         .filter(|_| pane.canvas.cursor_world.is_some());
         let dragged = pane.grip_drag.as_ref().and_then(|d| d.at).or_else(|| pane.it.drag_position()).or(placing);
-        toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.grid, pane.it.snap);
-        if (pane.it.grid, pane.it.snap) != (grid, snap) {
+        toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.step(), pane.it.snaps());
+        if (pane.it.grid, pane.it.fine, pane.it.snap) != (grid, fine, snap) {
             self.panes.share_grid(view);
         }
         if response.hovered() {
@@ -5727,15 +5738,15 @@ impl TreeBehavior<'_> {
             if tools_here {
                 let pixel = 1e6 / pane.canvas.camera.zoom;
                 // Snaps to pins, wires and labels within a few screen points, like
-                // routing does to copper; Alt: the grid only.
+                // routing does to copper; Alt: the grid only, Ctrl: nowhere.
                 let tol = (8.0 * pixel) as Coord;
-                let grid_only = ui.input(|i| i.modifiers.alt);
+                let objects = pane.it.keys.objects();
                 let world = hover_pos.map(|p| {
                     let [x, y] = pane.canvas.screen_to_world(p);
                     let raw = Point::mm(x, y);
                     self.sch.steer(raw, pixel);
                     let grid = pane.it.snap(raw);
-                    if grid_only { grid } else { self.sch.snap(doc, raw, grid, tol) }
+                    if objects { self.sch.snap(doc, raw, grid, tol) } else { grid }
                 });
                 self.sch.hover(doc, world);
                 if let Some(p) = world
@@ -5763,14 +5774,19 @@ impl TreeBehavior<'_> {
             if let Some(w) = self.pcb.step_width(doc, steps) {
                 pane.canvas.flash(format!("Width {}", units::fmt(w)));
             }
-            (self.pcb.free, self.pcb.force) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
+            self.pcb.keys = pane.it.keys;
             self.pcb.hover(doc, world, tol);
-            if world.is_some()
-                && place_click
-                && !on_edit
-                && let Err(e) = self.pcb.click(doc)
-            {
-                *self.status = Some((e, Instant::now()));
+            if world.is_some() && place_click && !on_edit {
+                // A second press soon after at the same spot: a double click, which adds
+                // what the first click was refused.
+                let (now, at) = ui.input(|i| (i.time, i.pointer.interact_pos()));
+                let opts = ui.ctx().options(|o| o.input_options);
+                self.pcb.again = matches!((pane.last_press, at), (Some((t, q)), Some(p))
+                    if now - t < opts.max_double_click_delay && q.distance(p) <= opts.max_click_dist);
+                pane.last_press = at.map(|p| (now, p));
+                if let Err(e) = self.pcb.click(doc) {
+                    *self.status = Some((e, Instant::now()));
+                }
             }
             if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -6884,15 +6900,8 @@ fn corner_handles(
     use view::handles;
     let nm_per_pt = 1e6 / pane.canvas.camera.zoom;
     let tol = (6.0 * nm_per_pt) as Coord;
-    let (pos, pressed, down, alt, shift) = ui.input(|i| {
-        (
-            i.pointer.latest_pos(),
-            i.pointer.primary_pressed(),
-            i.pointer.primary_down(),
-            i.modifiers.alt,
-            i.modifiers.shift,
-        )
-    });
+    let (pos, pressed, down) =
+        ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
     let world = |p: egui::Pos2| {
         let [x, y] = pane.canvas.screen_to_world(p);
         Point::mm(x, y)
@@ -6913,14 +6922,14 @@ fn corner_handles(
         }
         d.moved = true;
         let raw = world(pos) + d.offset;
-        let mut p = match &d.snap {
-            _ if alt => raw,
-            Some(snap) => snap.snap(raw, pane.it.snap(raw), tol, false).0,
-            None => pane.it.snap(raw),
+        // Pads, corners and track ends, else 0°/45°/90° to the neighbours, else the grid.
+        let grid = pane.it.snap(raw);
+        let on = match &d.snap {
+            Some(snap) => Some(snap.snap(raw, grid, tol, true)).filter(|s| s.1).map(|s| s.0),
+            None => None,
         };
-        if shift {
-            p = handles::constrain(p, &handles::neighbours(&d.original, d.grip));
-        }
+        let neighbours = handles::neighbours(&d.original, d.grip);
+        let p = handles::snap_handle(raw, grid, on, &neighbours, tol, pane.it.keys);
         d.at = Some(p);
         let Some(o) = handles::moved(&d.original, d.grip, p) else { return (true, None) };
         let err = doc.execute_grouped(Command::Update { objects: vec![o] }, Some(d.group)).err().map(|e| e.to_string());
