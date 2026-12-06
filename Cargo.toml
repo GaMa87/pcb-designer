@@ -14,6 +14,7 @@ editor-core = { path = "crates/editor-core" }
 view = { path = "crates/view" }
 mcp = { path = "crates/mcp" }
 kicad = { path = "crates/kicad" }
+easyeda = { path = "crates/easyeda" }
 gerber = { path = "crates/gerber" }
 sim = { path = "crates/sim" }
 
@@ -56,6 +57,7 @@ base64 = "0.23"
 env_logger = "0.11"
 ureq = "3"
 flate2 = "1"
+aes-gcm = "0.11"
 tar = "0.4"
 
 [profile.dev.package."*"]

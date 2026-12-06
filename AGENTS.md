@@ -51,7 +51,7 @@ don't rename those. Keymaps and MCP tools may still change; update tests and doc
 
 Dependency direction: `model` → `editor-core` → `view` → `mcp` → `app`. `render` is
 standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
-`editor-core` (under `mcp`), and `kicad` sits on `model` and `view`.
+`editor-core` (under `mcp`), `kicad` sits on `model` and `view`, and `easyeda` on `model`.
 
 - `model`: pure data. Lengths are integer nanometres (`Coord`), every object has a UUID,
   and `Store` keeps insertion order so saved files diff well.
@@ -67,6 +67,8 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
 - `sim`: circuit simulation: the schematic as a SPICE netlist, run by ngspice (its
   shared library or a process), results read back by net and pin.
 - `kicad`: imports KiCad symbols and footprints.
+- `easyeda`: LCSC parts from EasyEDA Pro's web API (search, fetch, decrypt) and its
+  symbol and footprint format.
 - `app`: the egui shell (binary `pcb-designer`). It holds tabs (egui_tiles), panels,
   menus, settings, keymap, chrome theme and floating tool bars.
 

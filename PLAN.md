@@ -1696,6 +1696,49 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
     (board and schematic) of the parts whose names start with a prefix, one component
     per variant.
 
+## LCSC parts (`easyeda`)
+
+- Source: EasyEDA Pro's web API, undocumented, no login (`api::Client`, desktop only:
+  `ureq`; the browser can't reach it). Search `POST /api/v2/devices/search` (`uid=path=
+  lcsc`: LCSC parts only; hits carry `product_code`, `attributes` with `Manufacturer`,
+  `Supplier Footprint`, `JLCPCB Part Class`). An LCSC number: `POST /api/v2/devices/
+  searchByCodes` (`codes[]`) → device uuid → `GET /api/devices/{uuid}` (attributes
+  `Symbol`, `Footprint`: component uuids) → `GET /api/v2/components/{uuid}`: the document
+  in `dataStr`, or at `dataStrId` AES-256-GCM encrypted (hex `key` / `iv` beside it, tag
+  last) and gzipped (`api::decrypt`). Footprints come encrypted, symbols inline.
+- Licence: every document's `HEAD.license` is EasyEDA's copyright notice (source must be
+  named and linked, notice kept). Imports keep it verbatim in `Attribution` (source
+  "JLCEDA/EasyEDA Official Library", or "EasyEDA, by NAME" for user uploads; links to
+  lceda.cn, easyeda.com and the LCSC page). Their data is never committed: tests use
+  hand-made documents (`tests/all/convert.rs`), `EASYEDA_LIVE=1` runs `live.rs` against the
+  API; the `fetch` and `convert` examples write parts and a `.pcblib` to look at locally.
+- Documents (`doc::Doc`): one JSON array per line, kind first. Symbols (`symbol.rs`): 10
+  mil units, y up; records after a `PART` are a unit; `PIN [id, shown, _, x, y, length,
+  rotation (= our direction)]` with `ATTR [id, parent, key, value, key shown, value
+  shown]` children `NAME`, `NUMBER`, `Pin Type` (IN, OUT, BI, …; Undefined → passive).
+  Pins sit on a 50 mil grid: each unit moves by its pins' most common offset from the
+  100 mil grid. Graphics: `POLY` (a repeated first point closes it), `RECT`, `CIRCLE`,
+  `ELLIPSE`, `ARC` (three points), `TEXT`; styles are ignored (outlines, our widths).
+  Numbers stay beside the symbol for the pads, as in the KiCad import.
+- Footprints (`footprint.rs`): mil, y up. `PAD [id, locked, net, layer (1 top, 2 bottom,
+  12 through), number, x, y, rotation, hole (null, ROUND w h, SLOT w h; size 0: none),
+  shape (RECT w h radius %, ELLIPSE, OVAL, POLY path in footprint coordinates), _, hole
+  offset x y, hole rotation (a slot turned 90° swaps its size), plated, _, mask ×2,
+  paste ×2]`. Pad mask/paste values are ignored (unverified; -3937 appears as "unset"),
+  the board's rules apply. `POLY [.., layer, width, path]` and `FILL [.., layer, width, _,
+  [paths]]`; paths `x y L x y … ARC sweep x y` (counterclockwise positive, checked on
+  SOIC notches), `CIRCLE x y r`. Layers: 3/4 silk, 5/6 mask, 7/8 paste (a pad under
+  paste drawn this way gets none of its own), 9/10/13/48/49 fabrication (fills as
+  outlines), 50–52 (3D pins, model) quietly dropped, others reported. No courtyard in
+  EasyEDA: a rectangle around pads and body, 0.25 mm out; `${REF}` above on silk,
+  `${VALUE}` below on fab.
+- Parts (`part.rs`): name = manufacturer part number, prefix from `Designator`, value
+  from `Value` else the name; properties `LCSC` (what the JLCPCB BOM reads),
+  `Manufacturer`, `MPN`, `Datasheet`, `JLCPCB part class`. Ids `Id::derived` of the LCSC
+  number (parts, symbols, pins) or the footprint uuid (footprints are shared between
+  parts), so re-imports update in place. `cache::Cache`: fetched parts as files, the
+  `fetch` example's layout.
+
 ## MCP (`mcp`)
 
 - rmcp Streamable HTTP on its own tokio thread, loopback only, browser Origins refused.
