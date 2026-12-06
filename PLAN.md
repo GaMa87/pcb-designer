@@ -1957,7 +1957,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   content (`finding_column_width`: messages and group titles measured each frame, the
   title with room for "n ignored" so it doesn't jump). Shades: rows none, group rows
   `theme::table_group`, column titles `table_header`; both titles bold (`theme::bold_text`, clickable for the group). A row's severity icon sits in
-  the `indent`-wide column of a group's arrow and its text starts where the group title
+  the `indent`-wide column of a group's arrow (both after `row_padding`, the space right
+  of the checkboxes) and its text starts where the group title
   does (the button's padding taken back). A row's checkbox excludes or includes its finding, a group's
   (indeterminate when mixed) all of the group's. Excluded findings stay in their group,
   dimmed. Exclusion comments are kept in files and MCP (`exclude_findings`) but the

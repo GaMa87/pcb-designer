@@ -270,6 +270,12 @@ enum TableAction {
 
 /// Width of the table's Ignore column.
 const IGNORE_COLUMN: f32 = 48.0;
+
+/// Space before a group's arrow and a finding's icon: as much as the Ignore column
+/// leaves right of its checkboxes.
+fn row_padding(ui: &egui::Ui) -> f32 {
+    (IGNORE_COLUMN - ui.spacing().icon_width) / 2.0
+}
 const SHOWN: usize = 300;
 
 fn more(ui: &mut egui::Ui, total: usize) {
@@ -345,8 +351,9 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
         ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x)
     };
     // Both: the arrow's (or icon's) column and the gap; a message's button pads its end.
-    let row_extra = spacing.indent + spacing.item_spacing.x + spacing.button_padding.x;
-    let group_extra = spacing.indent + spacing.item_spacing.x + theme::BOLD;
+    let pad = row_padding(ui) + spacing.item_spacing.x;
+    let row_extra = pad + spacing.indent + spacing.item_spacing.x + spacing.button_padding.x;
+    let group_extra = pad + spacing.indent + spacing.item_spacing.x + theme::BOLD;
     let mut width: f32 = 0.0;
     let mut last = None;
     for (i, r) in rows.iter().enumerate() {
@@ -401,6 +408,7 @@ fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
                 changed.then(|| TableAction::Exclude(set.map(|r| (r.key.into(), r.message.into())).collect(), all))
             },
             |ui| {
+                ui.add_space(row_padding(ui));
                 state.show_toggle_button(ui, egui::collapsing_header::paint_default_icon);
                 let text = match ignored {
                     0 => format!("{} ({n})", group.1),
@@ -425,6 +433,7 @@ fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
                     },
                     |ui| {
                         // The icon where a group's arrow is, the text where its title is.
+                        ui.add_space(row_padding(ui));
                         let size = egui::vec2(ui.spacing().indent, ui.spacing().icon_width);
                         let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                         checks_ui::paint_icon(ui.painter(), rect.center(), r.severity, r.excluded);
