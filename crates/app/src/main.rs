@@ -80,6 +80,8 @@ mod icons;
 mod item_tabs;
 mod keymap;
 mod kicad_import;
+#[cfg(not(target_arch = "wasm32"))]
+mod lcsc_import;
 mod libraries;
 mod library;
 mod menu;

@@ -163,8 +163,8 @@ impl Hit {
         Some(Hit {
             code,
             title: d["display_title"].as_str().unwrap_or("").to_string(),
-            manufacturer: attr("Manufacturer"),
-            package: attr("Supplier Footprint"),
+            manufacturer: crate::part::manufacturer(&attr("Manufacturer")),
+            package: Some(attr("Supplier Footprint")).filter(|p| p != "-").unwrap_or_default(),
             footprint: d["footprint"]["display_title"].as_str().unwrap_or("").to_string(),
             class: attr("JLCPCB Part Class"),
             description: d["description"].as_str().unwrap_or("").trim().to_string(),
@@ -200,9 +200,11 @@ impl Client {
             }
         }
         let r = self.search_raw(words, page, page_size)?;
-        let hits = r["lists"]["lcsc"].as_array().map(|a| a.iter().filter_map(Hit::of).collect()).unwrap_or_default();
-        let total = r["count"].as_u64().or_else(|| r["facets"]["lcsc"].as_u64()).unwrap_or(0) as usize;
-        let pages = r["totalPage"].as_u64().unwrap_or(1) as usize;
+        let hits: Vec<Hit> =
+            r["lists"]["lcsc"].as_array().map(|a| a.iter().filter_map(Hit::of).collect()).unwrap_or_default();
+        // `count` and `totalPage` cover all sources (users' parts too); `facets` has LCSC's.
+        let total = r["facets"]["lcsc"].as_u64().unwrap_or(hits.len() as u64) as usize;
+        let pages = total.div_ceil(page_size.max(1) as usize).max(1);
         Ok(Page { hits, total, pages })
     }
 

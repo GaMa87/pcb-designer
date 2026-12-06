@@ -31,7 +31,7 @@ or remove libraries.
 - **Search:** type, or click the search button, to filter the tree. ↑/↓ step through the
   matches and Esc ends the search.
 - **+ button:** New sheet…, Add simulation, New library… (asks for its file right away), Add library…,
-  Import KiCad parts… (the library entries are also on right-click of External Libraries
+  Import KiCad parts…, Import LCSC parts… (the library entries are also on right-click of External Libraries
   and in the File menu).
 
 ## The Project Library
@@ -126,9 +126,35 @@ edits their reference and value (as for every footprint). The Built-in Library h
 mounting holes (M2 to M4) and a fiducial. Remove a part's last unit in the part form to
 make one.
 
+## LCSC parts
+
+**File → Import LCSC parts…** (the **LCSC** source of the import window) searches LCSC's
+catalogue online, the parts JLCPCB assembles, with symbols and footprints from EasyEDA's
+library. Desktop only.
+
+- Type words ("ne555", "0603 10k") or an LCSC number ("C25804"); the search runs when you
+  stop typing. Results show the LCSC number, JLCPCB's class (Basic parts cost less to
+  assemble than Extended ones), the part number, package and manufacturer; **Previous**
+  and **Next** page through them.
+- Click a result to preview its symbol and footprint (it is downloaded for that, with
+  conversion warnings above the previews). **Add** (or Enter, or a double click) puts it
+  on the list to import.
+- **Import** downloads what isn't yet and adds each as a part, with its symbol and
+  footprint, to the chosen library. The part is named by its manufacturer part number
+  and gets the properties `LCSC` (read by the JLCPCB BOM), `Manufacturer`, `MPN`,
+  `Datasheet` and `JLCPCB part class`. Importing a part again updates it.
+- Pins are named by EasyEDA's pin names; their numbers connect them to the pads, as in
+  the KiCad import.
+
+Downloaded parts are kept in the configuration folder (`easyeda/`, e.g.
+`~/Library/Application Support/pcb-designer/easyeda/` on macOS). EasyEDA's library asks
+to be named as the source with its copyright notice kept; imported items carry both
+(below).
+
 ## Where parts come from
 
-Parts, symbols and footprints imported from another library ([KiCad's](kicad.md#kicad-libraries))
+Parts, symbols and footprints imported from another library ([KiCad's](kicad.md#kicad-libraries),
+[LCSC](#lcsc-parts))
 keep where they came from: the source, their name there, links and the source's licence
 or copyright notice. It shows in a **Source** section of the part form and of a symbol's
 or footprint's Properties (the notice under **Licence**), and in the Parts panel's preview.

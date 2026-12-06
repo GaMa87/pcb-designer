@@ -1,4 +1,4 @@
-//! "Import KiCad parts" window: search KiCad's symbol and footprint libraries, pick symbols
+//! The import window's KiCad source: search KiCad's symbol and footprint libraries, pick symbols
 //! (each with the footprints of its variants, making a part) and lone footprints, and
 //! import them into a library.
 //!
@@ -147,6 +147,16 @@ fn fit_note(fit: Option<Fit>) -> Option<String> {
 pub enum ImportAction {
     /// Import into the library with this key, or into a new library (`None`).
     Import(Option<u64>, Request),
+    /// Import fetched LCSC parts (desktop only).
+    #[cfg(not(target_arch = "wasm32"))]
+    Lcsc(Option<u64>, crate::lcsc_import::Fetch),
+}
+
+/// Where the window imports from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    Kicad,
+    Lcsc,
 }
 
 /// A download running in the background.
@@ -200,6 +210,9 @@ pub struct KicadImport {
     previews: Previews,
     /// Add folder…: the file dialog.
     dialog: crate::file_dialog::Dialog<()>,
+    pub origin: Origin,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub lcsc: crate::lcsc_import::LcscImport,
 }
 
 /// An item of the "To import" list to scroll into view.
@@ -238,7 +251,16 @@ impl KicadImport {
             reveal: None,
             previews: Previews::default(),
             dialog: Default::default(),
+            origin: Origin::Kicad,
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc: Default::default(),
         }
+    }
+
+    /// Open the window on `origin`.
+    pub fn open_on(&mut self, origin: Origin) {
+        self.origin = origin;
+        self.open = true;
     }
 
     /// Where libraries are downloaded to (the settings changed it).
@@ -609,10 +631,17 @@ impl KicadImport {
     }
 
     pub fn ui(&mut self, ctx: &egui::Context, libraries: &[(u64, String)]) -> Option<ImportAction> {
+        // An LCSC import finishes also when the window was closed or switched.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((target, fetch)) = self.lcsc.poll(ctx) {
+            return Some(ImportAction::Lcsc(target, fetch));
+        }
         if !self.open {
             if self.previews.doc.is_some() {
                 self.forget_previews();
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            self.lcsc.forget_previews();
             return None;
         }
         if let Some(((), Some(dir))) = self.dialog.poll() {
@@ -620,8 +649,22 @@ impl KicadImport {
             self.rescan();
         }
         let mut open = self.open;
-        let action =
-            theme::window(ctx, "Import KiCad parts", &mut open, [980.0, 780.0], |ui| self.contents(ui, libraries));
+        let action = theme::window(ctx, "Import parts", &mut open, [980.0, 780.0], |ui| {
+            ui.horizontal(|ui| {
+                ui.selectable_value(&mut self.origin, Origin::Kicad, "KiCad libraries");
+                ui.selectable_value(&mut self.origin, Origin::Lcsc, "LCSC");
+            });
+            match self.origin {
+                Origin::Kicad => self.contents(ui, libraries),
+                #[cfg(not(target_arch = "wasm32"))]
+                Origin::Lcsc => self.lcsc.contents(ui, libraries, &mut self.target),
+                #[cfg(target_arch = "wasm32")]
+                Origin::Lcsc => {
+                    hint(ui, "LCSC parts are imported in the desktop application.");
+                    None
+                }
+            }
+        });
         self.open = open;
         action.flatten()
     }

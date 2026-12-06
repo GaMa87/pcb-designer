@@ -1738,6 +1738,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   number (parts, symbols, pins) or the footprint uuid (footprints are shared between
   parts), so re-imports update in place. `cache::Cache`: fetched parts as files, the
   `fetch` example's layout.
+- Window (`app/src/lcsc_import.rs`, desktop only): the import window's second source
+  (`kicad_import::Origin`; the window owns `LcscImport`). The search runs 400 ms after
+  typing stops (or on Enter) on a `background` job; only the latest query's answer is
+  shown. Totals come from `facets.lcsc`: `count` and `totalPage` include users' parts.
+  The selected result is fetched (one at a time) through the cache in
+  `<config>/easyeda/` and converted for the previews. Import fetches all picks in a job
+  that `KicadImport::ui` polls every frame, also with the window closed or on the KiCad
+  source; the app converts them and inserts them like a KiCad import (`import_into`,
+  same report). Manufacturers lose their Chinese name in brackets (`part::manufacturer`;
+  the UI font has no CJK).
 
 ## MCP (`mcp`)
 
@@ -2518,6 +2528,8 @@ defers.
 - KiCad export: power flags where KiCad's ERC wants them (nets powered only by power
   ports), KiCad's standard power symbols (`power:GND`) instead of our own, filled zones,
   exclusions, custom pad primitives other than one polygon, De Morgan and alternate pins.
+- LCSC import: stock, price and basic/extended status beyond the search rows (a JLCPCB
+  API), offline search of the cache, 3D models, the browser (needs a proxy: no CORS).
 - KiCad import: back-side footprint content, text boxes, De Morgan bodies, alternate pin
   functions, exact oval drills, 3D models.
 

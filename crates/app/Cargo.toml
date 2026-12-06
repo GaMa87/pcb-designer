@@ -35,6 +35,7 @@ png.workspace = true
 arboard.workspace = true
 env_logger.workspace = true
 ureq.workspace = true
+easyeda.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"

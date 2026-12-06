@@ -249,3 +249,12 @@ fn encrypted_documents_decrypt() {
     assert_eq!(easyeda::api::decrypt(&sealed, &hex(&key), &hex(&iv)).unwrap(), footprint_doc());
     assert!(easyeda::api::decrypt(&sealed, &hex(&[8u8; 32]), &hex(&iv)).is_err(), "wrong key");
 }
+
+#[test]
+fn manufacturers_lose_their_chinese_name() {
+    use easyeda::part::manufacturer;
+    assert_eq!(manufacturer("TI(德州仪器)"), "TI");
+    assert_eq!(manufacturer("HXY MOSFET(华轩阳电子)"), "HXY MOSFET");
+    assert_eq!(manufacturer("Analog Devices (ADI)"), "Analog Devices (ADI)");
+    assert_eq!(manufacturer("UNI-ROYAL(厚声)"), "UNI-ROYAL");
+}

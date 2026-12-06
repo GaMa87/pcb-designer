@@ -56,6 +56,18 @@ fn attribution(doc: Option<&Doc>, device: &Value, code: &str) -> Attribution {
     Attribution { source, reference: code.to_string(), links, notice }
 }
 
+/// A manufacturer's name without its Chinese name in brackets ("TI(德州仪器)" → "TI").
+pub fn manufacturer(name: &str) -> String {
+    let name = name.trim();
+    if let Some(open) = name.rfind(['(', '（'])
+        && open > 0
+        && !name[open..].is_ascii()
+    {
+        return name[..open].trim().to_string();
+    }
+    name.to_string()
+}
+
 /// The part name: the manufacturer's part number, else EasyEDA's title.
 pub fn part_name(device: &Value, code: &str) -> String {
     let mpn = attribute(device, "Manufacturer Part");
@@ -135,7 +147,10 @@ fn import_one(item: &Fetched, out: &mut Imported) -> Result<(), String> {
     let mut properties = BTreeMap::new();
     properties.insert("LCSC".to_string(), code.to_string());
     for (key, attr) in [("Manufacturer", "Manufacturer"), ("MPN", "Manufacturer Part"), ("Datasheet", "Datasheet")] {
-        let v = attribute(device, attr);
+        let mut v = attribute(device, attr);
+        if key == "Manufacturer" {
+            v = manufacturer(&v);
+        }
         if !v.is_empty() {
             properties.insert(key.to_string(), v);
         }

@@ -34,7 +34,7 @@ use crate::dock::{Dock, DropZone, Group as DockGroup, Panel, Side, Unseen};
 use crate::icons::{self, Icon};
 use crate::item_tabs;
 use crate::keymap::{Action, Context, Keymap, Shortcut};
-use crate::kicad_import::{ImportAction, KicadImport};
+use crate::kicad_import::{ImportAction, KicadImport, Origin};
 use crate::libraries::Libraries;
 use crate::library::{ItemEditor, ItemTab, LibraryEditor, Open, PROJECT_LIB};
 use crate::menu::{self, Cmd, Menu, MenuState};
@@ -716,6 +716,13 @@ impl PcbApp {
         for name in &opts.show {
             if name == "about" {
                 app.about = Some(crate::about::About::default());
+            } else if let Some(rest) = name.strip_prefix("lcsc") {
+                app.kicad.open_on(Origin::Lcsc);
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(q) = rest.strip_prefix(':') {
+                    app.kicad.lcsc.set_query(q);
+                }
+                let _ = rest;
             } else if name == "gerber" {
                 app.refresh_outputs();
                 app.open_gerber(None);
@@ -2351,15 +2358,14 @@ impl PcbApp {
         self.open_item(key, open, false, true);
     }
 
-    /// Import from KiCad into library `target` (or a new library named `new_name`).
-    /// Returns the library key, what was imported and the (added, replaced) counts.
-    fn kicad_import_into(
+    /// Insert imported objects into library `target` (or a new library named `new_name`).
+    /// Returns the library key and the (added, replaced) counts.
+    fn import_into(
         &mut self,
         target: Option<u64>,
         new_name: &str,
-        req: &kicad::Request,
-    ) -> Result<(u64, kicad::Imported, usize, usize), String> {
-        let imported = self.kicad.import(req);
+        imported: &kicad::Imported,
+    ) -> Result<(u64, usize, usize), String> {
         if imported.symbols.is_empty() && imported.footprints.is_empty() {
             return Err(if imported.errors.is_empty() {
                 "nothing to import".into()
@@ -2383,18 +2389,50 @@ impl PcbApp {
         let l = self.lib(key).ok_or("library closed")?;
         let (added, replaced) =
             l.lib.upsert(imported.symbols.clone(), imported.footprints.clone(), imported.parts.clone())?;
+        Ok((key, added, replaced))
+    }
+
+    /// Import from KiCad into library `target` (or a new library named `new_name`).
+    /// Returns the library key, what was imported and the (added, replaced) counts.
+    fn kicad_import_into(
+        &mut self,
+        target: Option<u64>,
+        new_name: &str,
+        req: &kicad::Request,
+    ) -> Result<(u64, kicad::Imported, usize, usize), String> {
+        let imported = self.kicad.import(req);
+        let (key, added, replaced) = self.import_into(target, new_name, &imported)?;
         Ok((key, imported, added, replaced))
     }
 
     /// Import from the KiCad window.
     fn run_kicad_import(&mut self, target: Option<u64>, req: kicad::Request) {
-        match self.kicad_import_into(target, "KiCad import", &req) {
-            Ok((key, imported, added, replaced)) => {
+        let imported = self.kicad.import(&req);
+        self.finish_import(target, "KiCad", imported);
+    }
+
+    /// Import fetched LCSC parts.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn run_lcsc_import(&mut self, target: Option<u64>, fetch: crate::lcsc_import::Fetch) {
+        let easyeda::Imported { symbols, footprints, parts, warnings, mut errors } = easyeda::import(&fetch.parts);
+        errors.splice(0..0, fetch.errors);
+        let imported = kicad::Imported { symbols, footprints, parts, warnings, errors };
+        self.finish_import(target, "LCSC", imported);
+    }
+
+    /// Insert what the import window imported from `source`, report it and open the first item.
+    fn finish_import(&mut self, target: Option<u64>, source: &str, imported: kicad::Imported) {
+        match self.import_into(target, &format!("{source} import"), &imported) {
+            Ok((key, added, replaced)) => {
                 let name = self.lib(key).map(|l| l.lib.name().to_string()).unwrap_or_default();
                 self.kicad.target = Some(key);
-                self.kicad.finish();
-                self.import_report = Some(ImportReport::parts(&imported, &name, added, replaced));
-                self.set_status(format!("Imported from KiCad into {name}"));
+                match source {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    "LCSC" => self.kicad.lcsc.finish(),
+                    _ => self.kicad.finish(),
+                }
+                self.import_report = Some(ImportReport::parts(source, &imported, &name, added, replaced));
+                self.set_status(format!("Imported from {source} into {name}"));
                 let first = (imported.parts.first().map(|p| Open::Part(p.id)))
                     .or(imported.symbols.first().map(|s| Open::Item(Item::Symbol(s.id))))
                     .or(imported.footprints.first().map(|f| Open::Item(Item::Footprint(f.id))));
@@ -2403,7 +2441,7 @@ impl PcbApp {
                     None => self.show_library_node(key),
                 }
             }
-            Err(e) => self.import_report = Some(ImportReport::failed(e)),
+            Err(e) => self.import_report = Some(ImportReport::failed(source, e)),
         }
     }
 
@@ -3588,7 +3626,8 @@ impl PcbApp {
             }
             Cmd::NewLibrary => self.new_library(),
             Cmd::AddLibrary => self.open_library(),
-            Cmd::ImportKicad => self.kicad.open = true,
+            Cmd::ImportKicad => self.kicad.open_on(Origin::Kicad),
+            Cmd::ImportLcsc => self.kicad.open_on(Origin::Lcsc),
             Cmd::ImportKicadProject => self.import_kicad_project(),
             Cmd::ExportKicadProject => self.export_kicad_project(),
             Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -4109,7 +4148,8 @@ impl PcbApp {
             }
             Act::NewLibrary => self.new_library(),
             Act::AddLibrary => self.open_library(),
-            Act::ImportKicad => self.kicad.open = true,
+            Act::ImportKicad => self.kicad.open_on(Origin::Kicad),
+            Act::ImportLcsc => self.kicad.open_on(Origin::Lcsc),
             Act::OpenItem(key, open) => _ = self.open_item(key, open, false, true),
             Act::PreviewItem(key, open) => _ = self.open_item(key, open, true, false),
             Act::SaveLibrary(key) => {
@@ -6628,8 +6668,11 @@ impl eframe::App for PcbApp {
         }
         let libs: Vec<(u64, String)> = self.libraries.iter().map(|l| (l.key, l.lib.name().to_string())).collect();
         self.kicad.poll();
-        if let Some(ImportAction::Import(target, req)) = self.kicad.ui(&ctx, &libs) {
-            self.run_kicad_import(target, req);
+        match self.kicad.ui(&ctx, &libs) {
+            Some(ImportAction::Import(target, req)) => self.run_kicad_import(target, req),
+            #[cfg(not(target_arch = "wasm32"))]
+            Some(ImportAction::Lcsc(target, fetch)) => self.run_lcsc_import(target, fetch),
+            None => {}
         }
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
@@ -6656,7 +6699,7 @@ impl ImportReport {
     }
 
     /// The result of importing parts into library `target`.
-    fn parts(imported: &kicad::Imported, target: &str, added: usize, replaced: usize) -> Self {
+    fn parts(source: &str, imported: &kicad::Imported, target: &str, added: usize, replaced: usize) -> Self {
         let summary = format!(
             "{} part(s), {} symbol(s), {} footprint(s) into {target}: {added} added, {replaced} updated.",
             imported.parts.len(),
@@ -6664,7 +6707,7 @@ impl ImportReport {
             imported.footprints.len()
         );
         ImportReport {
-            title: "Imported KiCad parts".into(),
+            title: format!("Imported {source} parts"),
             summary: Some(summary),
             errors: imported.errors.clone(),
             report: kicad::Report { notes: imported.warnings.clone(), ..Default::default() },
@@ -6672,9 +6715,9 @@ impl ImportReport {
         }
     }
 
-    fn failed(error: String) -> Self {
+    fn failed(source: &str, error: String) -> Self {
         ImportReport {
-            title: "KiCad import failed".into(),
+            title: format!("{source} import failed"),
             summary: None,
             errors: vec![error],
             report: kicad::Report::default(),
