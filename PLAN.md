@@ -1953,7 +1953,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   table (`messages::findings_table`, `Row`): collapsible groups per (severity, rule)
   (`CollapsingState`, open by default, at most `SHOWN` rows each; ERC rules ranked by
   `ErcRule::ALL`), rows sorted by message within one so they don't move when ignored,
-  and an Ignore column: a row's checkbox excludes or includes its finding, a group's
+  and an Ignore column right after the Finding column, which is as wide as its widest
+  content (`finding_column_width`: messages and group titles measured each frame, the
+  title with room for "n ignored" so it doesn't jump): a row's checkbox excludes or includes its finding, a group's
   (indeterminate when mixed) all of the group's. Excluded findings stay in their group,
   dimmed. Exclusion comments are kept in files and MCP (`exclude_findings`) but the
   panel no longer edits or shows them.

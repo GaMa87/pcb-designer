@@ -313,21 +313,75 @@ fn table_row_of<T>(
 /// first) with the findings, and an Ignore checkbox per finding and per group (a group's
 /// sets all of its findings). `unused` exclusions match no finding any more.
 fn findings_table(ui: &mut egui::Ui, salt: &str, mut rows: Vec<Row>, unused: usize) -> Option<TableAction> {
-    let mut out = None;
     // Sorted by group; by message within one, so rows stay put when (un)ignored.
     rows.sort_by(|a, b| (a.severity, a.rank, a.message).cmp(&(b.severity, b.rank, b.message)));
+    let mut out = None;
     if !rows.is_empty() {
-        table_row_of::<()>(
-            ui,
-            12.0,
-            |ui| {
-                ui.label(RichText::new("Ignore").color(theme::text_dim()).small());
-                None
-            },
-            |_| None,
-        );
+        // As wide as the widest finding (or group title), so Ignore sits next to them.
+        let width = (finding_column_width(ui, &rows) + IGNORE_COLUMN).min(ui.available_width());
+        out = ui
+            .scope(|ui| {
+                ui.set_max_width(width);
+                table(ui, salt, &rows)
+            })
+            .inner;
     }
-    let mut rest = rows.as_slice();
+    if unused > 0 {
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let text = format!("{unused} ignored finding(s) no longer occur");
+            ui.label(RichText::new(text).color(theme::text_dim()));
+            if ui.button("Forget them").clicked() {
+                out = Some(TableAction::RemoveUnused);
+            }
+        });
+    }
+    out
+}
+
+/// The width the Finding column's content needs: a row's indent, icon and message
+/// button, or a group's arrow and title.
+fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
+    let spacing = ui.spacing();
+    let text_width = |text: String, style: egui::TextStyle| {
+        let font = style.resolve(ui.style());
+        ui.fonts_mut(|f| f.layout_no_wrap(text, font, egui::Color32::WHITE).size().x)
+    };
+    let row_extra = spacing.icon_width * 0.25 + 10.0 + spacing.item_spacing.x * 2.0 + spacing.button_padding.x * 2.0;
+    let group_extra = spacing.icon_width + spacing.item_spacing.x * 2.0;
+    let mut width: f32 = 0.0;
+    let mut last = None;
+    for (i, r) in rows.iter().enumerate() {
+        let group = (r.severity, r.group);
+        if last != Some(group) {
+            last = Some(group);
+            let n = rows[i..].iter().take_while(|o| (o.severity, o.group) == group).count();
+            // Room for "(n, n ignored)".
+            let title = format!("{} ({n}, {n} ignored)", r.group);
+            width = width.max(text_width(title, egui::TextStyle::Body) + group_extra);
+        }
+        width = width.max(text_width(r.message.to_string(), egui::TextStyle::Button) + row_extra);
+    }
+    width + spacing.item_spacing.x
+}
+
+/// [`findings_table`]'s rows: the column titles and the groups.
+fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
+    let mut out = None;
+    let title = |text: &str| RichText::new(text).color(theme::text_dim()).small();
+    table_row_of::<()>(
+        ui,
+        12.0,
+        |ui| {
+            ui.label(title("Ignore"));
+            None
+        },
+        |ui| {
+            ui.label(title("Finding"));
+            None
+        },
+    );
+    let mut rest = rows;
     while let Some(first) = rest.first() {
         let group = (first.severity, first.group);
         let n = rest.iter().position(|r| (r.severity, r.group) != group).unwrap_or(rest.len());
@@ -382,16 +436,6 @@ fn findings_table(ui: &mut egui::Ui, salt: &str, mut rows: Vec<Row>, unused: usi
                 out = out.take().or(action);
             }
             more(ui, n);
-        });
-    }
-    if unused > 0 {
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            let text = format!("{unused} ignored finding(s) no longer occur");
-            ui.label(RichText::new(text).color(theme::text_dim()));
-            if ui.button("Forget them").clicked() {
-                out = Some(TableAction::RemoveUnused);
-            }
         });
     }
     out
