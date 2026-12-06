@@ -64,6 +64,8 @@ pub enum Startup {
     ImportKicad(PathBuf),
     Example(view::demo::Example),
     Empty,
+    /// The project of the last window closed (`Settings::last_project`), else empty.
+    Last,
     Stress(usize),
 }
 
@@ -597,6 +599,14 @@ impl PcbApp {
             },
             Startup::Example(example) => example_document(example),
             Startup::Empty => Document::new(Project::new(UNTITLED)),
+            Startup::Last => match settings.last_project.clone().map(|p| (Document::open(&p), p)) {
+                Some((Ok(doc), _)) => doc,
+                Some((Err(e), p)) => {
+                    status = Some((format!("Could not open the last project {}: {e}", p.display()), Instant::now()));
+                    Document::new(Project::new(UNTITLED))
+                }
+                None => Document::new(Project::new(UNTITLED)),
+            },
             Startup::Stress(n) => {
                 let t = Instant::now();
                 let doc = Document::new(view::demo::stress_project(n));
@@ -1296,16 +1306,52 @@ impl PcbApp {
 
     /// Another instance of the app, with a new project.
     fn new_window(&mut self) {
+        self.spawn_window(&[]);
+    }
+
+    /// Another instance of the app, started with `args` (none: a new project).
+    fn spawn_window(&mut self, args: &[std::ffi::OsString]) {
         #[cfg(not(target_arch = "wasm32"))]
-        if let Err(e) = crate::desktop::spawn_window() {
+        if let Err(e) = crate::desktop::spawn_window(args) {
             self.set_status(format!("No new window: {e}"));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = args;
+    }
+
+    /// Where to open `name`: `Some(true)` a new window, `Some(false)` this one, `None`
+    /// cancelled. A blank window (a new project nothing was done to) is simply reused.
+    fn open_where(&self, name: &str) -> Option<bool> {
+        if cfg!(target_arch = "wasm32") || self.is_blank() {
+            return Some(false);
+        }
+        crate::ask::open_where(name)
+    }
+
+    fn is_blank(&self) -> bool {
+        is_blank(self.doc())
+    }
+
+    /// Open a project folder chosen in Open or Open recent: in this window or a new one.
+    fn open_project(&mut self, path: &std::path::Path) {
+        let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if self.doc().path.as_deref().is_some_and(|open| canonical(open) == canonical(path)) {
+            return self.set_status("The project is open in this window");
+        }
+        let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+        match self.open_where(&name) {
+            Some(true) => self.spawn_window(&[path.as_os_str().to_owned()]),
+            Some(false) => {
+                let retry = path.to_path_buf();
+                if self.confirm_discard(move |a| a.open_path(&retry)) {
+                    self.open_path(path);
+                }
+            }
+            None => {}
         }
     }
 
     fn open(&mut self) {
-        if !self.confirm_discard(Self::open) {
-            return;
-        }
         let dialog = crate::file_dialog::FileDialog::new().set_title("Open project folder");
         self.show_file_dialog(dialog, Kind::PickFolder, Chosen::OpenProject);
     }
@@ -1704,7 +1750,7 @@ impl PcbApp {
         };
         let then = match chosen {
             Chosen::Image { board } => return self.load_image(board, &path),
-            Chosen::OpenProject => return self.open_path(&path),
+            Chosen::OpenProject => return self.open_project(&path),
             Chosen::ImportKicadProject => return self.import_kicad_file(&path),
             Chosen::ExportKicadProject => return self.export_kicad_project_to(&path),
             Chosen::ExportKicadLibrary(key) => return self.export_kicad_library_to(key, &path),
@@ -3656,21 +3702,18 @@ impl PcbApp {
     fn run_menu_cmd(&mut self, ctx: &egui::Context, cmd: Cmd) {
         match cmd {
             Cmd::Action(a) => self.run_action(a),
-            Cmd::OpenRecent(p) => {
-                let retry = p.clone();
-                if self.confirm_discard(move |a| a.open_path(&retry)) {
-                    self.open_path(&p);
-                }
-            }
+            Cmd::OpenRecent(p) => self.open_project(&p),
             Cmd::ClearRecent => {
                 self.settings.recent.clear();
                 self.save_settings();
             }
-            Cmd::OpenExample(example) => {
-                if self.confirm_discard(move |a| a.replace_document(example_document(example))) {
+            Cmd::OpenExample(example) => match self.open_where(example.label()) {
+                Some(true) => self.spawn_window(&["--example".into(), example.name().into()]),
+                Some(false) if self.confirm_discard(move |a| a.replace_document(example_document(example))) => {
                     self.replace_document(example_document(example));
                 }
-            }
+                _ => {}
+            },
             Cmd::NewLibrary => self.new_library(),
             Cmd::AddLibrary => self.open_library(),
             Cmd::ImportKicad => self.kicad.open_on(Origin::Kicad),
@@ -6423,7 +6466,11 @@ impl eframe::App for PcbApp {
         if let Some(w) = self.window_state {
             self.settings.window = Some(w);
         }
-        self.save_settings();
+        // This window closed last (so far): its project opens at the next start.
+        self.settings.last_project = self.doc().path.clone();
+        if let Err(e) = self.settings.save_changes_always(&mut self.settings_base, &["last_project"]) {
+            log::warn!("settings not saved: {e}");
+        }
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -6810,6 +6857,21 @@ fn sheet_node(p: &Project, id: Id) -> TreeNode {
 
 /// An example project. The LED demo gets a demo library file (written to the temp
 /// folder) in its External Libraries.
+/// A new project nobody worked on: opening one replaces it without asking where.
+fn is_blank(doc: &Document) -> bool {
+    let p = doc.project();
+    doc.path.is_none()
+        && !doc.is_modified()
+        && p.name == UNTITLED
+        && p.schematic.symbols.is_empty()
+        && p.schematic.wires.is_empty()
+        && p.schematic.labels.is_empty()
+        && p.board.footprints.is_empty()
+        && p.board.tracks.is_empty()
+        && p.board.graphics.is_empty()
+        && p.board.texts.is_empty()
+}
+
 fn example_document(example: view::demo::Example) -> Document {
     let mut project = example.project();
     if example != view::demo::Example::Led {
@@ -7146,6 +7208,15 @@ mod tests {
     use super::*;
 
     const ROOT: ViewId = ViewId::Sheet(Id::from_u128(1));
+
+    #[test]
+    fn only_a_new_untouched_project_is_blank() {
+        assert!(is_blank(&Document::new(Project::new(UNTITLED))));
+        assert!(!is_blank(&example_document(view::demo::Example::Led)));
+        let mut named = Document::new(Project::new(UNTITLED));
+        named.path = Some("/tmp/somewhere".into());
+        assert!(!is_blank(&named));
+    }
 
     fn visible(tree: &Tree<Tab>) -> Vec<Tab> {
         tree.active_tiles().into_iter().filter_map(|t| tree.tiles.get_pane(&t).copied()).collect()

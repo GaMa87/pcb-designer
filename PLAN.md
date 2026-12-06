@@ -2171,6 +2171,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   menu, whose item comes back through muda's events. Gotcha: that relies on winit's
   delegate class name. A taken MCP port moves the server to the next free one (up to 20
   tries, `Agent::note` says so). Recovery slots are per process already.
+  Opening (Open, Open recent, Open example) asks This Window / New Window
+  (`ask::open_where`; a new window gets the path or `--example NAME` after
+  `--new-window`), except in a blank window (`is_blank`: untitled, unmodified, no
+  symbols, wires, footprints…). Quitting stores the window's project in
+  `Settings::last_project`, written even when unchanged (`save_changes_always`) so the
+  window closed last wins; a start without a project (`Startup::Last`) opens it.
+  `--new-window` and the headless server start empty.
 - **Window** size, position, maximized and fullscreen are tracked every frame
   (`track_window`) and saved in `on_exit` (eframe persistence stays off). Scripted and
   screenshot runs keep 1600×1000 and never write settings or workspaces. A position on a

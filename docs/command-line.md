@@ -6,7 +6,7 @@ The binary is `pcb-designer` (inside the macOS app:
 ## Opening the app
 
 ```sh
-pcb-designer                       # an empty project
+pcb-designer                       # the project of the last window closed (else an empty one)
 pcb-designer my-board              # open a project folder (or my-board/project.pcbproj)
 pcb-designer PROJECT.kicad_pro     # import a KiCad project at startup
 pcb-designer --demo                # the audio amplifier example

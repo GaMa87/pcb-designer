@@ -16,6 +16,22 @@ pub fn confirm(title: &str, description: &str, ok: &str) -> bool {
     }
 }
 
+/// Asks where to open the project `name`: `Some(false)` in this window, `Some(true)` in a
+/// new one, `None`: cancelled (desktop only).
+pub fn open_where(name: &str) -> Option<bool> {
+    let (this, new) = ("This Window", "New Window");
+    let answer = rfd::MessageDialog::new()
+        .set_title("Open project")
+        .set_description(format!("Open \"{name}\" in this window or in a new one?"))
+        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(this.into(), new.into(), "Cancel".into()))
+        .show();
+    match answer {
+        rfd::MessageDialogResult::Custom(b) if b == this => Some(false),
+        rfd::MessageDialogResult::Custom(b) if b == new => Some(true),
+        _ => None,
+    }
+}
+
 /// Asks whether to save unsaved changes: `Yes` saves, `No` discards, `Cancel` keeps
 /// them open. In the browser two OK/Cancel questions: save? if not, discard?
 pub fn save(question: &str) -> rfd::MessageDialogResult {

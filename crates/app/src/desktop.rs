@@ -24,8 +24,8 @@ fn attach_console() {}
 /// Start another instance of the app (File → New window), with a new project and its
 /// window offset from this one's. Directly started, so macOS doesn't bring this
 /// instance forward instead.
-pub fn spawn_window() -> std::io::Result<()> {
-    let mut child = std::process::Command::new(std::env::current_exe()?).arg(NEW_WINDOW).spawn()?;
+pub fn spawn_window(args: &[std::ffi::OsString]) -> std::io::Result<()> {
+    let mut child = std::process::Command::new(std::env::current_exe()?).arg(NEW_WINDOW).args(args).spawn()?;
     // Reaped when it quits.
     std::thread::spawn(move || child.wait());
     Ok(())
@@ -45,7 +45,8 @@ pub fn main() -> eframe::Result {
     }
     attach_console();
     env_logger::init();
-    let mut opts = Options::new(Startup::Empty);
+    // Without a project argument: the project of the last window closed.
+    let mut opts = Options::new(Startup::Last);
     let mut vsync = true;
     let mut stdio = false;
     let mut cascade = false;
@@ -131,7 +132,10 @@ pub fn main() -> eframe::Result {
             "--mcp-stdio" => stdio = true,
             "--stress" => opts.startup = Startup::Stress(args.next().and_then(|v| v.parse().ok()).unwrap_or(2_000)),
             "--no-vsync" => vsync = false,
-            NEW_WINDOW => cascade = true,
+            NEW_WINDOW => {
+                cascade = true;
+                opts.startup = Startup::Empty;
+            }
             "--side-by-side" => opts.side_by_side = true,
             "--screenshot" => opts.screenshot = args.next(),
             "--frames" => opts.screenshot_frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(30),
@@ -342,7 +346,7 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
             Document::new(import.project)
         }
         Startup::Example(example) => Document::new(example.project()),
-        Startup::Empty => Document::new(Project::new("Untitled")),
+        Startup::Empty | Startup::Last => Document::new(Project::new("Untitled")),
         Startup::Stress(n) => Document::new(view::demo::stress_project(n)),
     };
     log::info!("MCP on stdio: {}", doc.title());

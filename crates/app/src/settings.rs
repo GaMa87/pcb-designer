@@ -36,6 +36,9 @@ pub struct Settings {
     /// `board`, `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, serde_json::Value>,
+    /// The project of the last window closed: the app opens it when started without one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_project: Option<PathBuf>,
     /// Where downloaded libraries are kept, KiCad's in `kicad/` and LCSC's parts in
     /// `lcsc/`; `None`: [`default_library_cache`].
     pub library_cache: Option<PathBuf>,
@@ -179,13 +182,20 @@ impl Settings {
     /// them), keeping what other running instances of the app saved meanwhile.
     pub fn save_changes(&self, base: &mut Settings) -> Result<(), String> {
         let path = Self::path().ok_or("no configuration folder")?;
-        self.save_changes_to(base, &path)
+        self.save_changes_to(base, &path, &[])
+    }
+
+    /// [`save_changes`](Self::save_changes), writing the top-level settings `always`
+    /// even when this app didn't change them (the last project of a closing window).
+    pub fn save_changes_always(&self, base: &mut Settings, always: &[&str]) -> Result<(), String> {
+        let path = Self::path().ok_or("no configuration folder")?;
+        self.save_changes_to(base, &path, always)
     }
 
     /// [`save_changes`](Self::save_changes) to `path`. Each top-level setting is
     /// written when this app changed it, else the file's is kept; the recent projects
     /// are merged (the ones added here first, the ones removed here left out).
-    pub fn save_changes_to(&self, base: &mut Settings, path: &Path) -> Result<(), String> {
+    pub fn save_changes_to(&self, base: &mut Settings, path: &Path, always: &[&str]) -> Result<(), String> {
         use serde_json::{Map, Value};
         let object = |s: &Settings| match serde_json::to_value(s) {
             Ok(Value::Object(m)) => m,
@@ -200,8 +210,10 @@ impl Settings {
         let merged = match on_disk {
             None => self.clone(),
             Some((mut disk, disk_recent)) => {
-                for key in ours.keys().chain(before.keys()) {
-                    if ours.get(key) != before.get(key) {
+                let keys = ours.keys().chain(before.keys()).map(String::as_str).chain(always.iter().copied());
+                let keys: Vec<String> = keys.map(str::to_string).collect();
+                for key in &keys {
+                    if ours.get(key) != before.get(key) || always.contains(&key.as_str()) {
                         match ours.get(key) {
                             Some(v) => disk.insert(key.clone(), v.clone()),
                             None => disk.remove(key),
@@ -345,22 +357,27 @@ mod tests {
 
         a.theme = Theme::Light;
         a.add_recent(&p2);
-        a.save_changes_to(&mut a_base, &path).unwrap();
+        a.save_changes_to(&mut a_base, &path, &[]).unwrap();
         b.unit = Unit::Mil;
         b.add_recent(&p3);
-        b.save_changes_to(&mut b_base, &path).unwrap();
+        b.save_changes_to(&mut b_base, &path, &[]).unwrap();
         let saved = Settings::load_from(&path);
         assert_eq!((saved.theme, saved.unit), (Theme::Light, Unit::Mil));
         assert_eq!(saved.recent, vec![p3.clone(), p2.clone(), p1.clone()]);
 
         // A list cleared in one app keeps what the other added since.
         a.recent.clear();
-        a.save_changes_to(&mut a_base, &path).unwrap();
+        a.save_changes_to(&mut a_base, &path, &[]).unwrap();
         assert_eq!(Settings::load_from(&path).recent, vec![p3]);
         // Unchanged settings aren't written back: b's theme stays the file's.
         b.crosshair = true;
-        b.save_changes_to(&mut b_base, &path).unwrap();
+        b.save_changes_to(&mut b_base, &path, &[]).unwrap();
         assert_eq!(Settings::load_from(&path).theme, Theme::Light);
+        // The window closed last names the last project, changed or not.
+        a.last_project = Some(p1.clone());
+        a.save_changes_to(&mut a_base, &path, &[]).unwrap();
+        b.save_changes_to(&mut b_base, &path, &["last_project"]).unwrap();
+        assert_eq!(Settings::load_from(&path).last_project, None);
     }
 
     #[test]

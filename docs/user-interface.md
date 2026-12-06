@@ -21,7 +21,10 @@ system's title bar.
 
 A window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
 opens another one with a new project; on macOS the Dock icon's menu has **New Window**
-too. Each window is a separate instance of the app, so a crash in one leaves the others
+too. **Open project…**, **Open recent** and **Open example** ask whether to open the
+project in this window or a new one, unless the window shows a new project nothing was
+done to yet (it is simply replaced). The app starts with the project of the window
+closed last. Each window is a separate instance of the app, so a crash in one leaves the others
 running. Settings changed in one window are saved without undoing what another window
 saved; a window applies them at its next start. With the MCP server on in several
 windows, each finds its own port (see [Agents](agents.md)).
