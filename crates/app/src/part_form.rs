@@ -321,15 +321,20 @@ impl PartForm {
         fields::section(ui, "Properties", None);
         hint(ui, "Free key/value data copied to components (manufacturer, MPN, datasheet, …).");
         let mut remove_prop = None;
-        egui::Grid::new(("props", id)).num_columns(3).spacing([12.0, 6.0]).show(ui, |ui| {
+        // Values fill the form's width, their Remove button beside them.
+        let remove_width = crate::nav_list::button_width(ui, "Remove");
+        fields::grid(ui, ("props", id), |ui| {
             for (k, v) in part.properties.iter_mut() {
                 label(ui, k);
-                if let Some(new) = self.fields.text_sized(ui, ("prop", id, k.as_str()), v, 360.0) {
-                    *v = new;
-                }
-                if ui.button("Remove").clicked() {
-                    remove_prop = Some(k.clone());
-                }
+                let width = (fields::form_width(ui) - remove_width).max(120.0);
+                ui.horizontal(|ui| {
+                    if let Some(new) = self.fields.text_exact(ui, ("prop", id, k.as_str()), v, width) {
+                        *v = new;
+                    }
+                    if ui.button("Remove").clicked() {
+                        remove_prop = Some(k.clone());
+                    }
+                });
                 ui.end_row();
             }
         });

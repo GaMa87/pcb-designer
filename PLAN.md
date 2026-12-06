@@ -2660,6 +2660,9 @@ defers.
   callback resources).
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
+- CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so
+  Chinese part names, values and texts on sheets and boards show boxes (the UI around them
+  uses system fonts). Needs SDF glyphs for a CJK font, generated on demand.
 
 **Other**
 - Recovery copies of modified external libraries (only the project is kept now), and a

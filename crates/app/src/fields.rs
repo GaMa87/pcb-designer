@@ -65,6 +65,19 @@ impl Fields {
         committed(ui, id, current, false, |e| e.desired_width(width).hint_text(hint)).1
     }
 
+    /// A text field exactly `width` points wide (also in a [`grid`]: for a value cell
+    /// shared with buttons).
+    pub fn text_exact(
+        &mut self,
+        ui: &mut egui::Ui,
+        salt: impl std::hash::Hash + std::fmt::Debug,
+        current: &str,
+        width: f32,
+    ) -> Option<String> {
+        let id = ui.make_persistent_id(salt);
+        committed(ui, id, current, false, |e| e.desired_width(width)).1
+    }
+
     /// Monospace multi-line text, committed on focus loss or ⌘Enter. Returns the new
     /// text if it changed.
     pub fn multiline(
