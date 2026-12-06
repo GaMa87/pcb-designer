@@ -128,7 +128,6 @@ pub enum Act {
     NewLibrary,
     AddLibrary,
     ImportKicad,
-    ImportLcsc,
     /// Open an item in a tab of its own.
     OpenItem(u64, Open),
     /// Show an item in the preview tab.
@@ -203,8 +202,7 @@ pub fn add_menu() -> Vec<Entry> {
     vec![
         Entry::Act("New library…", Act::NewLibrary),
         Entry::Act("Add library…", Act::AddLibrary),
-        Entry::Act("Import KiCad parts…", Act::ImportKicad),
-        Entry::Act("Import LCSC parts…", Act::ImportLcsc),
+        Entry::Act("Import parts…", Act::ImportKicad),
     ]
 }
 

@@ -31,7 +31,7 @@ or remove libraries.
 - **Search:** type, or click the search button, to filter the tree. ↑/↓ step through the
   matches and Esc ends the search.
 - **+ button:** New sheet…, Add simulation, New library… (asks for its file right away), Add library…,
-  Import KiCad parts…, Import LCSC parts… (the library entries are also on right-click of External Libraries
+  Import parts… (the library entries are also on right-click of External Libraries
   and in the File menu).
 
 ## The Project Library
@@ -101,9 +101,10 @@ library or category row to open or close it.
   type, ↓, Enter, then click on the canvas. Esc clears the search, a second Esc goes back
   to the canvas.
 - Its context menu also opens a part in its library or copies it to the Project Library.
-- A link under the search field counts the matches in the KiCad libraries ("79 matches in
-  the KiCad libraries", or "Import KiCad libraries" without a search); clicking it opens
-  the [KiCad import](kicad.md#kicad-libraries) with the same search.
+- Under the search field, **Import libraries** opens the import window. While you search,
+  two links count what the [KiCad libraries](kicad.md#kicad-libraries) and
+  [LCSC](#lcsc-parts) have ("KiCad: 2 matches", "LCSC: 53 matches"); clicking one opens
+  the import window on that source with the same search.
 
 ## Kinds of parts
 
@@ -128,9 +129,11 @@ make one.
 
 ## LCSC parts
 
-**File → Import LCSC parts…** (the **LCSC** source of the import window) searches LCSC's
-catalogue online, the parts JLCPCB assembles, with symbols and footprints from EasyEDA's
-library. Desktop only.
+**File → Import parts…**, then **LCSC** (the import window opens on the KiCad libraries),
+searches LCSC's catalogue online, the parts JLCPCB assembles, with symbols and footprints
+from EasyEDA's library. Desktop only. **Settings → Libraries → Include LCSC parts** turns
+it off: LCSC then isn't offered (import window, Parts panel, agents) and nothing is sent
+to EasyEDA.
 
 - The window's search field, at the top, serves both sources: switch between **KiCad
   libraries** and **LCSC** to check a part in both without typing it again.

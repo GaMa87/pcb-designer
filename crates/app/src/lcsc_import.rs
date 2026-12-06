@@ -75,11 +75,17 @@ pub struct LcscImport {
     previews: Previews,
     /// The picks being fetched for the import, into the target library.
     importing: Option<(Option<u64>, Job<Imported>)>,
+    /// The Parts panel's count: the query typed last and when, the search running, the
+    /// last answer.
+    count_query: String,
+    count_edited: Option<Instant>,
+    counting: Option<(String, Job<Result<usize, String>>)>,
+    counted: Option<(String, Result<usize, String>)>,
     /// Agents' imports being fetched.
     agents: Vec<(mcp::host::LcscImport, Responder, Job<Imported>)>,
 }
 
-use crate::kicad_import::search_id;
+use crate::kicad_import::{LcscMatches, search_id};
 
 impl Default for LcscImport {
     fn default() -> Self {
@@ -107,6 +113,10 @@ impl LcscImport {
             previews: Previews::default(),
             importing: None,
             agents: Vec::new(),
+            count_query: String::new(),
+            count_edited: None,
+            counting: None,
+            counted: None,
         }
     }
 
@@ -192,6 +202,39 @@ impl LcscImport {
     fn start_import(&mut self, target: Option<u64>) {
         let codes: Vec<String> = self.picks.iter().map(|h| h.code.clone()).collect();
         self.importing = Some((target, self.fetch_job(codes)));
+    }
+
+    /// How many LCSC parts match a Parts panel `query`: searched after a pause in typing,
+    /// in the background (`None`: no query).
+    pub fn match_count(&mut self, ctx: &egui::Context, query: &str) -> Option<LcscMatches> {
+        let q = query.trim();
+        if q.is_empty() {
+            return None;
+        }
+        if self.counting.as_ref().is_some_and(|(_, j)| j.is_finished()) {
+            let (key, job) = self.counting.take().unwrap();
+            self.counted = Some((key, job.join().unwrap_or_else(|_| Err("the search failed".into()))));
+        }
+        if let Some((key, r)) = &self.counted
+            && key == q
+        {
+            return Some(match r {
+                Ok(n) => LcscMatches::Found(*n),
+                Err(e) => LcscMatches::Failed(e.clone()),
+            });
+        }
+        if self.count_query != q {
+            self.count_query = q.to_string();
+            self.count_edited = Some(Instant::now());
+        }
+        let due = self.count_edited.is_some_and(|t| t.elapsed() >= DEBOUNCE);
+        if due && self.counting.as_ref().is_none_or(|(key, _)| key != q) {
+            let (client, key) = (self.client.clone(), q.to_string());
+            let job = background::spawn(move || client.search(&key, 1, 1).map(|p| p.total).map_err(|e| e.to_string()));
+            self.counting = Some((q.to_string(), job));
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
+        Some(LcscMatches::Searching)
     }
 
     /// An agent's import: fetched in the background, then inserted by the application.

@@ -604,6 +604,8 @@ impl PcbApp {
         let mcp_port = opts.mcp.unwrap_or(settings.mcp.port);
         let start_mcp = opts.mcp.is_some() || (settings.mcp.start && opts.screenshot.is_none());
         let kicad_root = settings.kicad_dir();
+        let mut kicad = KicadImport::new(opts.kicad_paths.clone(), kicad_root.clone());
+        kicad.set_lcsc(!settings.no_lcsc);
         let mut sch = SchPlacer::default();
         sch.settings = view::tool_memory::recall(settings.tools.get("schematic"));
         let mut pcb = PcbPlacer::default();
@@ -655,7 +657,7 @@ impl PcbApp {
             window_state: None,
             import_report,
             agent: Agent::new(mcp_port),
-            kicad: KicadImport::new(opts.kicad_paths.clone(), kicad_root),
+            kicad,
             sch,
             name_prompt: None,
             sheet_picker: None,
@@ -717,12 +719,7 @@ impl PcbApp {
             if name == "about" {
                 app.about = Some(crate::about::About::default());
             } else if let Some(rest) = name.strip_prefix("lcsc") {
-                app.kicad.open_on(Origin::Lcsc);
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Some(q) = rest.strip_prefix(':') {
-                    app.kicad.open_lcsc(q);
-                }
-                let _ = rest;
+                app.kicad.open_searching(Origin::Lcsc, rest.strip_prefix(':').unwrap_or(""), false);
             } else if name == "gerber" {
                 app.refresh_outputs();
                 app.open_gerber(None);
@@ -3644,7 +3641,6 @@ impl PcbApp {
             Cmd::NewLibrary => self.new_library(),
             Cmd::AddLibrary => self.open_library(),
             Cmd::ImportKicad => self.kicad.open_on(Origin::Kicad),
-            Cmd::ImportLcsc => self.kicad.open_on(Origin::Lcsc),
             Cmd::ImportKicadProject => self.import_kicad_project(),
             Cmd::ExportKicadProject => self.export_kicad_project(),
             Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -3756,6 +3752,9 @@ impl PcbApp {
         }
         if c.ngspice {
             self.sim.forget_ngspice();
+        }
+        if c.lcsc {
+            self.kicad.set_lcsc(!self.settings.no_lcsc);
         }
         if c.save {
             self.save_settings();
@@ -4166,7 +4165,6 @@ impl PcbApp {
             Act::NewLibrary => self.new_library(),
             Act::AddLibrary => self.open_library(),
             Act::ImportKicad => self.kicad.open_on(Origin::Kicad),
-            Act::ImportLcsc => self.kicad.open_on(Origin::Lcsc),
             Act::OpenItem(key, open) => _ = self.open_item(key, open, false, true),
             Act::PreviewItem(key, open) => _ = self.open_item(key, open, true, false),
             Act::SaveLibrary(key) => {
@@ -4744,6 +4742,7 @@ impl PcbApp {
         // Board parts are made from footprints, schematic parts from symbols.
         let board = kind == crate::parts_ui::Kind::Board;
         let kicad = self.kicad.match_count(ui.ctx(), self.parts.query(), board);
+        let lcsc = self.kicad.lcsc_matches(ui.ctx(), self.parts.query());
         let issues: Vec<Option<String>> =
             self.all_libs_mut().map(|l| l.issues().first().map(|(_, m)| m.clone())).collect();
         // The fields, not `all_libs`: the panel is borrowed mutably alongside.
@@ -4765,7 +4764,7 @@ impl PcbApp {
             .collect();
         // Project Library first, Built-in last.
         sources.sort_by_key(|s| (s.key != PROJECT_LIB, s.doc.is_builtin()));
-        self.parts.ui(ui, kind, &sources, kicad)
+        self.parts.ui(ui, kind, &sources, kicad, lcsc)
     }
 
     fn panel_ui(&mut self, ui: &mut egui::Ui, panel: Panel) {
@@ -4814,10 +4813,10 @@ impl PcbApp {
             }
             Panel::Parts => match self.parts_ui(ui) {
                 Some(crate::parts_ui::PartsAct::Tree(act)) => self.tree_act(act),
-                Some(crate::parts_ui::PartsAct::Kicad) => {
+                Some(crate::parts_ui::PartsAct::Import(origin)) => {
                     let board = self.active.kind() == ViewKind::Board;
                     let query = self.parts.query().to_string();
-                    self.kicad.open_with(&query, board);
+                    self.kicad.open_searching(origin, &query, board);
                 }
                 None => {}
             },

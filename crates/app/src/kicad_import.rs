@@ -152,6 +152,25 @@ pub enum ImportAction {
     Lcsc(crate::lcsc_import::Done),
 }
 
+/// LCSC parts are offered (Settings → Libraries; never in the browser).
+static LCSC_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(!cfg!(target_arch = "wasm32"));
+
+/// Are LCSC parts offered (import window, Parts panel, menus, agents)? When not, nothing
+/// asks EasyEDA's API.
+pub fn lcsc_enabled() -> bool {
+    !cfg!(target_arch = "wasm32") && LCSC_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What LCSC has for a Parts panel search.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LcscMatches {
+    /// Waiting for a pause in typing, or for the answer.
+    Searching,
+    Found(usize),
+    /// The search failed (offline): why.
+    Failed(String),
+}
+
 /// Where the window imports from.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -274,18 +293,38 @@ impl KicadImport {
         }
     }
 
-    /// Open the window on LCSC, searching `query` right away (startup automation).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn open_lcsc(&mut self, query: &str) {
-        self.query = query.to_string();
-        self.lcsc.set_query(query);
-        self.open_on(Origin::Lcsc);
-    }
-
     /// Open the window on `origin`.
     pub fn open_on(&mut self, origin: Origin) {
-        self.origin = origin;
+        self.origin = if lcsc_enabled() { origin } else { Origin::Kicad };
         self.open = true;
+    }
+
+    /// Offer LCSC parts or not (the setting changed).
+    pub fn set_lcsc(&mut self, on: bool) {
+        LCSC_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+        if !lcsc_enabled() {
+            self.origin = Origin::Kicad;
+        }
+    }
+
+    /// LCSC's matches of a Parts panel `query` (`None`: LCSC is off, or no query).
+    pub fn lcsc_matches(&mut self, ctx: &egui::Context, query: &str) -> Option<LcscMatches> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if lcsc_enabled() {
+            return self.lcsc.match_count(ctx, query);
+        }
+        let _ = (ctx, query);
+        None
+    }
+
+    /// Open the window on `origin` searching `query` (`footprints`: KiCad's footprints).
+    pub fn open_searching(&mut self, origin: Origin, query: &str, footprints: bool) {
+        self.open_with(query, footprints);
+        self.open_on(origin);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.origin == Origin::Lcsc {
+            self.lcsc.set_query(query.trim());
+        }
     }
 
     /// Where libraries are downloaded to (the settings changed it).
@@ -684,10 +723,14 @@ impl KicadImport {
             };
             let keys = nav_list::field_keys(ui, search_id());
             crate::fields::search_field(ui, &mut self.query, |e| e.id(search_id()).hint_text(hint_text));
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.origin, Origin::Kicad, "KiCad libraries");
-                ui.selectable_value(&mut self.origin, Origin::Lcsc, "LCSC");
-            });
+            if lcsc_enabled() {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.origin, Origin::Kicad, "KiCad libraries");
+                    ui.selectable_value(&mut self.origin, Origin::Lcsc, "LCSC");
+                });
+            } else {
+                self.origin = Origin::Kicad;
+            }
             match self.origin {
                 Origin::Kicad => self.contents(ui, libraries, keys),
                 #[cfg(not(target_arch = "wasm32"))]

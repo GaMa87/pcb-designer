@@ -103,6 +103,7 @@ const ENTRIES: &[Entry] = &[
     entry(Page::Agent, "Headless mode", "stdio claude code command copy window"),
     entry(Page::Libraries, "Most library tabs", "tabs preview limit maximum open items parts symbols footprints"),
     entry(Page::Libraries, "KiCad library folder", "download path directory kicad"),
+    entry(Page::Libraries, "Include LCSC parts", "lcsc jlcpcb easyeda online import search"),
     entry(Page::Simulation, "Run simulations", "spice ngspice app separate process worker crash in use version"),
     entry(Page::Simulation, "ngspice library", "spice simulator path libngspice dll dylib shared bundled own"),
 ];
@@ -205,6 +206,8 @@ pub struct Changes {
     pub library_tabs: bool,
     /// The ngspice path changed: look for it again.
     pub ngspice: bool,
+    /// LCSC parts were turned on or off.
+    pub lcsc: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -656,11 +659,26 @@ impl SettingsWindow {
                 self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::Kicad);
             }
         });
+        // The browser can't reach EasyEDA's API: no LCSC parts there.
+        if !cfg!(target_arch = "wasm32") {
+            let help = "LCSC's parts (the parts JLCPCB assembles) in the import window and the Parts \
+                        panel, searched online at EasyEDA. Off: they aren't offered and nothing is sent.";
+            rows.row(ui, "Include LCSC parts", Some(help), |ui| {
+                let mut on = !settings.no_lcsc;
+                if ui.checkbox(&mut on, "Search and import LCSC parts").changed() {
+                    settings.no_lcsc = !on;
+                    changes.lcsc = true;
+                    changes.save = true;
+                }
+            });
+        }
         reset(ui, rows, || {
             settings.kicad_dir = None;
             settings.library_tabs = None;
+            settings.no_lcsc = false;
             changes.kicad_dir = true;
             changes.library_tabs = true;
+            changes.lcsc = true;
             changes.save = true;
         });
     }

@@ -202,6 +202,10 @@ impl Agent {
     }
 }
 
+/// Why agents get no LCSC parts.
+#[cfg(not(target_arch = "wasm32"))]
+const LCSC_OFF: &str = "LCSC parts are turned off (Settings → Libraries → Include LCSC parts)";
+
 struct AppHost<'a> {
     ctx: &'a egui::Context,
     doc: &'a mut Document,
@@ -295,11 +299,19 @@ impl Host for AppHost<'_> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn lcsc_search(&mut self, query: String, page: u32, reply: Responder) {
+        if !crate::kicad_import::lcsc_enabled() {
+            let _ = reply.send(Err(LCSC_OFF.into()));
+            return;
+        }
         self.kicad.lcsc.agent_search(query, page, reply);
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn lcsc_import(&mut self, request: mcp::host::LcscImport, reply: Responder) {
+        if !crate::kicad_import::lcsc_enabled() {
+            let _ = reply.send(Err(LCSC_OFF.into()));
+            return;
+        }
         self.kicad.lcsc.agent_import(request, reply);
         self.ctx.request_repaint();
     }

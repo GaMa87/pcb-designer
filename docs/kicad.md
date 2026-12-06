@@ -6,7 +6,7 @@ to KiCad.
 
 ## KiCad libraries
 
-**File → Import KiCad parts** imports symbols (as parts with a variant per checked
+**File → Import parts** (its **KiCad libraries** source) imports symbols (as parts with a variant per checked
 footprint, or a "No footprint" variant for parts that stay off the board) and footprints
 from KiCad's libraries.
 

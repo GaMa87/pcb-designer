@@ -57,6 +57,9 @@ pub struct Settings {
     /// The editors show a crosshair at the pointer.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub crosshair: bool,
+    /// LCSC parts are left out: not offered for import, never searched online.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_lcsc: bool,
 }
 
 /// The default and the range of [`Settings::library_tabs`].

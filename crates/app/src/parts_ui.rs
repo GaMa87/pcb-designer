@@ -11,7 +11,7 @@ use view::LibraryDoc;
 use view::item::Item;
 
 use crate::icons::{self, Icon};
-use crate::kicad_import::{KicadMatches, MATCH_LIMIT};
+use crate::kicad_import::{KicadMatches, LcscMatches, MATCH_LIMIT, Origin};
 use crate::library::{Open, PROJECT_LIB};
 use crate::nav_list;
 use crate::preview::{Empty, Preview};
@@ -76,37 +76,81 @@ pub enum Fold {
 pub enum PartsAct {
     /// A Project panel action (place, open, copy).
     Tree(Act),
-    /// Open the KiCad import window with the panel's query.
-    Kicad,
+    /// Open the import window on a source, with the panel's query.
+    Import(Origin),
 }
 
-/// The KiCad link's text.
-fn kicad_label(m: KicadMatches) -> String {
+/// The KiCad link's text, for a query.
+fn kicad_label(m: &KicadMatches) -> String {
     match m {
-        KicadMatches::Scanning => "Searching the KiCad libraries…".into(),
-        KicadMatches::NoLibraries | KicadMatches::Available => "Import KiCad libraries".into(),
-        KicadMatches::Found(0) => "No matches in the KiCad libraries".into(),
-        KicadMatches::Found(1) => "1 match in the KiCad libraries".into(),
-        KicadMatches::Found(n) if n >= MATCH_LIMIT => format!("{MATCH_LIMIT}+ matches in the KiCad libraries"),
-        KicadMatches::Found(n) => format!("{n} matches in the KiCad libraries"),
+        KicadMatches::Scanning => "KiCad: searching…".into(),
+        KicadMatches::NoLibraries => "KiCad: no libraries".into(),
+        KicadMatches::Available | KicadMatches::Found(0) => "KiCad: no matches".into(),
+        KicadMatches::Found(n) if *n >= MATCH_LIMIT => format!("KiCad: {MATCH_LIMIT}+ matches"),
+        KicadMatches::Found(n) => format!("KiCad: {}", matches_text(*n)),
     }
 }
 
-/// The KiCad link under the search field: a full-width row with the matches in the
-/// KiCad libraries (a click opens the import window with the query).
-fn kicad_link(ui: &mut Ui, kicad: KicadMatches) -> egui::Response {
+/// The LCSC link's text, for a query.
+fn lcsc_label(m: &LcscMatches) -> String {
+    match m {
+        LcscMatches::Searching => "LCSC: searching…".into(),
+        LcscMatches::Found(0) => "LCSC: no matches".into(),
+        LcscMatches::Found(n) => format!("LCSC: {}", matches_text(*n)),
+        LcscMatches::Failed(_) => "LCSC: offline".into(),
+    }
+}
+
+fn matches_text(n: usize) -> String {
+    if n == 1 { "1 match".into() } else { format!("{n} matches") }
+}
+
+/// A link under the search field, `width` wide: a search icon and `text` (dim: `busy`).
+fn import_link(ui: &mut Ui, width: f32, text: &str, busy: bool) -> egui::Response {
     let height = nav_list::row_height(ui);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
-    let color = if kicad == KicadMatches::Scanning { theme::text_dim() } else { theme::accent() };
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    let color = if busy { theme::text_dim() } else { theme::accent() };
     if response.hovered() {
         ui.painter().rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
     }
     let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 10.0, rect.center().y), egui::vec2(12.0, 12.0));
     icons::paint(ui.painter(), icon, Icon::Search, color);
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let text = ui.painter().layout_no_wrap(kicad_label(kicad), font, color);
-    ui.painter().galley(egui::pos2(icon.right() + 6.0, rect.center().y - text.size().y / 2.0), text, color);
+    let wrap = egui::text::TextWrapping::truncate_at_width(rect.right() - icon.right() - 8.0);
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = wrap;
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(egui::pos2(icon.right() + 6.0, rect.center().y - galley.size().y / 2.0), galley, color);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// The links under the search field. Without a query: "Import libraries". With one:
+/// what each source has ("KiCad: 12 matches", "LCSC: 340 matches", side by side; LCSC
+/// only when it's on). A click opens the import window on that source.
+fn import_links(ui: &mut Ui, query: &str, kicad: &KicadMatches, lcsc: Option<&LcscMatches>) -> Option<Origin> {
+    let width = ui.available_width();
+    if query.trim().is_empty() {
+        return import_link(ui, width, "Import libraries", false).clicked().then_some(Origin::Kicad);
+    }
+    let mut out = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let half = if lcsc.is_some() { (width - 4.0) / 2.0 } else { width };
+        if import_link(ui, half, &kicad_label(kicad), *kicad == KicadMatches::Scanning).clicked() {
+            out = Some(Origin::Kicad);
+        }
+        if let Some(m) = lcsc {
+            let r = import_link(ui, half, &lcsc_label(m), *m == LcscMatches::Searching);
+            let r = match m {
+                LcscMatches::Failed(e) => r.on_hover_text(e),
+                _ => r,
+            };
+            if r.clicked() {
+                out = Some(Origin::Lcsc);
+            }
+        }
+    });
+    out
 }
 
 /// Does `part` match every word of `query` (lower case), in its name, category,
@@ -214,7 +258,14 @@ impl PartsPanel {
         self.focus_search = true;
     }
 
-    pub fn ui(&mut self, ui: &mut Ui, kind: Kind, sources: &[Source], kicad: KicadMatches) -> Option<PartsAct> {
+    pub fn ui(
+        &mut self,
+        ui: &mut Ui,
+        kind: Kind,
+        sources: &[Source],
+        kicad: KicadMatches,
+        lcsc: Option<LcscMatches>,
+    ) -> Option<PartsAct> {
         // The list may overflow (and widen the ui); the preview keeps the panel's width.
         let width = ui.available_width();
         let title = match kind {
@@ -241,8 +292,8 @@ impl PartsPanel {
             }
         }
         crate::fields::summary(ui, title);
-        if kicad_link(ui, kicad).clicked() {
-            return Some(PartsAct::Kicad);
+        if let Some(origin) = import_links(ui, &self.query, &kicad, lcsc.as_ref()) {
+            return Some(PartsAct::Import(origin));
         }
         ui.add_space(2.0);
 
@@ -539,11 +590,15 @@ mod tests {
     }
 
     #[test]
-    fn kicad_link_says_what_a_click_finds() {
-        assert_eq!(kicad_label(KicadMatches::Available), "Import KiCad libraries");
-        assert_eq!(kicad_label(KicadMatches::NoLibraries), "Import KiCad libraries");
-        assert_eq!(kicad_label(KicadMatches::Found(1)), "1 match in the KiCad libraries");
-        assert_eq!(kicad_label(KicadMatches::Found(17)), "17 matches in the KiCad libraries");
-        assert_eq!(kicad_label(KicadMatches::Found(MATCH_LIMIT)), "1000+ matches in the KiCad libraries");
+    fn import_links_say_what_a_click_finds() {
+        assert_eq!(kicad_label(&KicadMatches::Scanning), "KiCad: searching…");
+        assert_eq!(kicad_label(&KicadMatches::NoLibraries), "KiCad: no libraries");
+        assert_eq!(kicad_label(&KicadMatches::Found(0)), "KiCad: no matches");
+        assert_eq!(kicad_label(&KicadMatches::Found(1)), "KiCad: 1 match");
+        assert_eq!(kicad_label(&KicadMatches::Found(17)), "KiCad: 17 matches");
+        assert_eq!(kicad_label(&KicadMatches::Found(MATCH_LIMIT)), "KiCad: 1000+ matches");
+        assert_eq!(lcsc_label(&LcscMatches::Searching), "LCSC: searching…");
+        assert_eq!(lcsc_label(&LcscMatches::Found(456)), "LCSC: 456 matches");
+        assert_eq!(lcsc_label(&LcscMatches::Failed("no network".into())), "LCSC: offline");
     }
 }

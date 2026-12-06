@@ -1760,6 +1760,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (`fields::notice_sections`). The desktop UI finds glyphs its fonts lack (CJK) in the
   system's fonts (eframe's `system_fonts`, memory-mapped on demand); the browser and the
   canvas font (SDF) have none.
+- Settings → Libraries → Include LCSC parts (`no_lcsc`, default on): off, the source
+  switch, the Parts panel count and the MCP tools are gone (`kicad_import::lcsc_enabled`,
+  a global flag: the agent host checks it too) and no request is made; the headless
+  mode gets no cache folder (refused). One menu entry, "Import parts…", opens on KiCad.
 - MCP: `search_lcsc` and `import_lcsc` (deferred `Request`s, `Host::lcsc_search` /
   `lcsc_import`). The app answers searches from a background thread and fetches imports
   in `LcscImport::agent_import`; it inserts them on the main thread
@@ -1928,7 +1932,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   it (`toggled`: a set of `Fold`s changed from the default, libraries open and
   categories closed; not while searching, when everything with matches is open). Labels
   in rows truncate: an overflowing row would widen the panel's ui, so the preview takes
-  the width from before the list. Actions are the Project
+  the width from before the list. Under the search field: "Import libraries", or per
+  source what it has for the query (`KicadMatches`; `LcscMatches` from
+  `LcscImport::match_count`, a search of page size 1 after a pause, separate from the
+  window's); a click opens the window on that source (`open_searching`). Actions are the Project
   panel's `Act`s (`Place` imports into the Project Library like the tree). Placing
   surrenders the field's and list's focus so the canvas gets R / X / Esc. Drag and drop
   (the Parts panel and the Project tree's part rows): part rows sense clicks and drags
