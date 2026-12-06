@@ -240,11 +240,17 @@ pub const BOLD: f32 = 0.8;
 /// Text in a bolder weight. egui ships no bold face, so the text is drawn three times,
 /// smeared sideways by `BOLD` points.
 pub fn bold_label(ui: &mut egui::Ui, text: &str, size: f32, color: Color32) {
+    bold_text(ui, text, size, color, egui::Sense::hover());
+}
+
+/// [`bold_label`] sensing `sense` (a clickable title).
+pub fn bold_text(ui: &mut egui::Ui, text: &str, size: f32, color: Color32, sense: egui::Sense) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(text.to_string(), egui::FontId::proportional(size), color);
-    let (rect, _) = ui.allocate_exact_size(galley.size() + egui::vec2(BOLD, 0.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(galley.size() + egui::vec2(BOLD, 0.0), sense);
     for dx in [0.0, BOLD / 2.0, BOLD] {
         ui.painter().galley(rect.min + egui::vec2(dx, 0.0), galley.clone(), color);
     }
+    response
 }
 
 /// Round the corners of `rect` after its content was painted (content that can't be

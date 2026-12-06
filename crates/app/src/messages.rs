@@ -346,7 +346,7 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
     };
     // Both: the arrow's (or icon's) column and the gap; a message's button pads its end.
     let row_extra = spacing.indent + spacing.item_spacing.x + spacing.button_padding.x;
-    let group_extra = spacing.indent + spacing.item_spacing.x;
+    let group_extra = spacing.indent + spacing.item_spacing.x + theme::BOLD;
     let mut width: f32 = 0.0;
     let mut last = None;
     for (i, r) in rows.iter().enumerate() {
@@ -366,17 +366,18 @@ fn finding_column_width(ui: &egui::Ui, rows: &[Row]) -> f32 {
 /// [`findings_table`]'s rows: the column titles and the groups.
 fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
     let mut out = None;
-    let title = |text: &str| RichText::new(text).color(theme::text_dim());
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    let title = |ui: &mut egui::Ui, text: &str| theme::bold_label(ui, text, size, theme::text_dim());
     table_row::<()>(
         ui,
         Some(theme::table_header()),
         |ui| {
-            ui.label(title("Ignore"));
+            title(ui, "Ignore");
             None
         },
         |ui| {
             ui.add_space(ui.spacing().item_spacing.x);
-            ui.label(title("Finding"));
+            title(ui, "Finding");
             None
         },
     );
@@ -405,8 +406,7 @@ fn table(ui: &mut egui::Ui, salt: &str, rows: &[Row]) -> Option<TableAction> {
                     0 => format!("{} ({n})", group.1),
                     i => format!("{} ({n}, {i} ignored)", group.1),
                 };
-                let label = egui::Label::new(RichText::new(text).color(theme::text_dim())).sense(egui::Sense::click());
-                if ui.add(label).clicked() {
+                if theme::bold_text(ui, &text, size, theme::text_dim(), egui::Sense::click()).clicked() {
                     state.toggle(ui);
                 }
                 None
