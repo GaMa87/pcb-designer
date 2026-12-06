@@ -1490,9 +1490,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   rebuilt when the target changes; it follows the last clicked search result or lone
   footprint, else the active pick. A clicked symbol result shows its first suggested
   footprint. The cache is dropped on rescan and when the window closes.
-- Import window layout: the search and selection columns get exactly the height left
-  between the rows above and the import row (lists scroll inside), so expanding
-  anything never grows the window. The import result (summary, failures, notes) opens
+- Import window layout: both sources draw through `kicad_import::source_layout` (areas
+  Summary, Results, Selection, Bottom): a summary row of fixed height with **Library
+  settings…** (`ImportAction::Settings` opens Settings → Libraries), results 60 % /
+  selection 40 % in exactly the height left above the import row (lists scroll inside),
+  and a fixed `status_row` under each table (count left, Symbols/Footprints or pages
+  right). Nothing estimates heights, so expanding anything never grows the window.
+  Downloads, updates, Rescan and added folders live in Settings → Libraries
+  (`KicadImport::settings_ui`; `SettingsWindow::ui` gets the `KicadImport`). Added
+  folders are saved (`Settings::kicad_folders`, also read by the headless server);
+  `--kicad` folders are added for the run only. The import result (summary, failures, notes) opens
   in the same report dialog as a project import (`ImportReport`).
 - The catalog indexes names only (~0.1 s) and parses lazily. Footprint suggestion: the
   default footprint, else the best `ki_fp_filters` match. `Catalog::ranked_footprints`
@@ -1743,8 +1750,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   serves both sources (`KicadImport::query`); `LcscImport` sees a changed query and
   searches 400 ms later on a `background` job (also a query typed on the KiCad side,
   once LCSC is shown); only the latest query's answer is shown. Both sources lay out
-  with `fill_above_bottom_row`: the import row first (bottom up), the middle in exactly
-  the height left; rows that change (spinners, warnings, the count and pages under the
+  with `source_layout` (KiCad section, "Import window layout"); rows that change (spinners, warnings, the count and pages under the
   LCSC table) have fixed rectangles. The window is centred, so content that outgrows it
   grows it on both sides: it visibly moves. Totals come from `facets.lcsc`: `count` and `totalPage` include users' parts.
   The selected result is fetched (one at a time) through the cache in

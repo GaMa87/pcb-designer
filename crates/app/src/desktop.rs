@@ -333,6 +333,6 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
     // Without a cache folder, LCSC requests are refused (also when they are turned off).
     host.lcsc_cache = crate::settings::config_dir().filter(|_| !settings.no_lcsc).map(|d| d.join("easyeda"));
     host.engine = settings.engine();
-    host.kicad_paths = kicad_paths;
+    host.kicad_paths = settings.kicad_folders.iter().cloned().chain(kicad_paths).collect();
     mcp::stdio::serve_stdio(&mut host)
 }

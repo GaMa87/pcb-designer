@@ -606,6 +606,7 @@ impl PcbApp {
         let kicad_root = settings.kicad_dir();
         let mut kicad = KicadImport::new(opts.kicad_paths.clone(), kicad_root.clone());
         kicad.set_lcsc(!settings.no_lcsc);
+        kicad.set_folders(&settings.kicad_folders);
         let mut sch = SchPlacer::default();
         sch.settings = view::tool_memory::recall(settings.tools.get("schematic"));
         let mut pcb = PcbPlacer::default();
@@ -718,6 +719,8 @@ impl PcbApp {
         for name in &opts.show {
             if name == "about" {
                 app.about = Some(crate::about::About::default());
+            } else if let Some(rest) = name.strip_prefix("kicad").filter(|r| r.is_empty() || r.starts_with(':')) {
+                app.kicad.open_searching(Origin::Kicad, rest.strip_prefix(':').unwrap_or(""), false);
             } else if let Some(rest) = name.strip_prefix("lcsc") {
                 app.kicad.open_searching(Origin::Lcsc, rest.strip_prefix(':').unwrap_or(""), false);
             } else if name == "gerber" {
@@ -3699,7 +3702,7 @@ impl PcbApp {
             error: self.agent.error.clone(),
             headless_command: self.headless_command(),
         };
-        let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status);
+        let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status, &mut self.kicad);
         if let Some(t) = c.theme {
             self.set_theme(ctx, t);
         }
@@ -3749,6 +3752,9 @@ impl PcbApp {
         }
         if c.kicad_dir {
             self.kicad.set_root(self.settings.kicad_dir());
+        }
+        if c.kicad_folders {
+            self.kicad.set_folders(&self.settings.kicad_folders);
         }
         if c.ngspice {
             self.sim.forget_ngspice();
@@ -6688,6 +6694,9 @@ impl eframe::App for PcbApp {
             Some(ImportAction::Import(target, req)) => self.run_kicad_import(target, req),
             #[cfg(not(target_arch = "wasm32"))]
             Some(ImportAction::Lcsc(done)) => self.lcsc_done(done),
+            Some(ImportAction::Settings) => {
+                self.settings_win.show(Some(SettingsPage::Libraries), &mut self.settings);
+            }
             None => {}
         }
         self.update_title(&ctx);

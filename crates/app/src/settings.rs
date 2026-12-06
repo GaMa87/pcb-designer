@@ -38,6 +38,10 @@ pub struct Settings {
     pub tools: BTreeMap<String, serde_json::Value>,
     /// Where KiCad's libraries are downloaded to; `None`: `<config>/kicad`.
     pub kicad_dir: Option<PathBuf>,
+    /// More KiCad library folders searched (symbols or footprints folders, or single
+    /// libraries), besides the downloaded ones.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kicad_folders: Vec<PathBuf>,
     /// The settings window's page and size.
     pub settings_window: crate::settings_ui::WindowMemory,
     /// Size of the user interface (egui's zoom factor; the canvases keep their zoom);
@@ -228,6 +232,7 @@ mod tests {
             theme: Theme::Light,
             unit: Unit::Mil,
             editor_themes: BTreeMap::from([(view::style::Editor::Pcb, Theme::Dark)]),
+            kicad_folders: vec![dir.path().join("my.pretty")],
             ..Default::default()
         };
         for i in 0..12 {

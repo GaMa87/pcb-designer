@@ -13,8 +13,8 @@ Simulation runs ngspice inside the browser, with its code models (POLY sources o
 vendor op amp models, digital parts), a little slower than on the desktop.
 
 Not in the browser (yet): the MCP server for agents,
-downloading KiCad's libraries (upload library folders instead, and choose them in the
-KiCad import window), recovery copies after a crash, and Paste from the Edit menu
+downloading KiCad's libraries (upload library folders instead, and add them under
+**Settings → Libraries → More KiCad folders**), recovery copies after a crash, and Paste from the Edit menu
 (Cmd/Ctrl+V works).
 
 To import a KiCad project, drop its folder onto a folder in the **Files** panel (or

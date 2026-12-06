@@ -85,7 +85,7 @@ pub struct LcscImport {
     agents: Vec<(mcp::host::LcscImport, Responder, Job<Imported>)>,
 }
 
-use crate::kicad_import::{LcscMatches, search_id};
+use crate::kicad_import::{Area, LcscMatches, search_id};
 
 impl Default for LcscImport {
     fn default() -> Self {
@@ -312,56 +312,35 @@ impl LcscImport {
         keys: nav_list::Keys,
     ) -> Option<crate::kicad_import::ImportAction> {
         let mut keys = Some(keys);
-        ui.horizontal_wrapped(|ui| {
-            let text = "LCSC's catalogue, with symbols and footprints from EasyEDA's library, searched online.";
-            ui.label(RichText::new(text).color(theme::text_dim()));
-        });
-        ui.separator();
-
-        crate::kicad_import::fill_above_bottom_row(ui, |ui, bottom| {
-            if !bottom {
-                // The results' table gets the wider share.
-                let height = ui.available_height();
-                let gap = ui.spacing().item_spacing.x;
-                let left = ((ui.available_width() - gap) * 0.6).round();
-                let right = ui.available_width() - gap - left;
-                ui.horizontal_top(|ui| {
-                    let layout = egui::Layout::top_down(egui::Align::Min);
-                    ui.allocate_ui_with_layout(egui::vec2(left, height), layout, |ui| {
-                        ui.set_width(left);
-                        self.search_ui(ui, query, keys.take().unwrap_or_default());
-                    });
-                    ui.allocate_ui_with_layout(egui::vec2(right, height), layout, |ui| {
-                        ui.set_width(right);
-                        self.selection_ui(ui);
-                    });
-                });
-                return;
-            }
-            ui.label("Import into");
-            let mut options: Vec<(Option<u64>, String)> = vec![(None, "New library".into())];
-            options.extend(libraries.iter().map(|(k, n)| (Some(*k), n.clone())));
-            if target.is_some_and(|t| !libraries.iter().any(|l| l.0 == t)) {
-                *target = None;
-            }
-            if let Some(t) = fields::combo(ui, "lcsc_target", target, &options) {
-                *target = t;
-            }
-            let n = self.picks.len();
-            if self.importing.is_some() {
-                ui.add(egui::Spinner::new().size(12.0));
-                ui.label(RichText::new(format!("Fetching {n} part(s)…")).color(theme::text_dim()));
-            } else {
-                let label = format!("Import {n} part{}", if n == 1 { "" } else { "s" });
-                if ui.add_enabled(n > 0, egui::Button::new(RichText::new(label).strong())).clicked() {
-                    self.start_import(*target);
+        let mut action = None;
+        crate::kicad_import::source_layout(ui, |ui, area| match area {
+            Area::Summary => {
+                let text = "LCSC's catalogue, with symbols and footprints from EasyEDA's library, searched online.";
+                if crate::kicad_import::summary_row(ui, RichText::new(text).color(theme::text_dim()), false) {
+                    action = Some(crate::kicad_import::ImportAction::Settings);
                 }
-                if n > 0 && ui.button("Clear").clicked() {
-                    self.picks.clear();
+            }
+            Area::Results => self.search_ui(ui, query, keys.take().unwrap_or_default()),
+            Area::Selection => self.selection_ui(ui),
+            Area::Bottom => {
+                crate::kicad_import::target_combo(ui, "lcsc_target", target, libraries);
+                let n = self.picks.len();
+                if self.importing.is_some() {
+                    ui.add(egui::Spinner::new().size(12.0));
+                    let s = if n == 1 { "" } else { "s" };
+                    ui.label(RichText::new(format!("Fetching {n} part{s}…")).color(theme::text_dim()));
+                } else {
+                    let label = crate::kicad_import::import_label(n);
+                    if ui.add_enabled(n > 0, egui::Button::new(RichText::new(label).strong())).clicked() {
+                        self.start_import(*target);
+                    }
+                    if n > 0 && ui.button("Clear").clicked() {
+                        self.picks.clear();
+                    }
                 }
             }
         });
-        None
+        action
     }
 
     /// The results of the window's `query` (searched after a pause in typing), with the
@@ -397,9 +376,8 @@ impl LcscImport {
                 columns.header(ui);
             });
         }
-        // The count and pages go below, in a row of fixed height.
-        let status_height = ui.spacing().interact_size.y;
-        let height = ui.available_height() - 2.0 * f32::from(MARGIN) - status_height - ui.spacing().item_spacing.y;
+        // The count and pages go below.
+        let height = ui.available_height() - 2.0 * f32::from(MARGIN) - crate::kicad_import::status_row_height(ui);
         let out = egui::Frame::NONE
             .fill(theme::panel_dark())
             .corner_radius(4)
@@ -424,9 +402,7 @@ impl LcscImport {
                 )
             })
             .inner;
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), status_height), egui::Sense::hover());
-        let layout = egui::Layout::left_to_right(egui::Align::Center);
-        self.status_ui(&mut ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout)));
+        self.status_ui(ui);
         if out.escape {
             ui.memory_mut(|m| m.request_focus(search_id()));
         }
@@ -441,11 +417,11 @@ impl LcscImport {
 
     /// Searching, failed, or how many parts were found, with the page buttons.
     fn status_ui(&mut self, ui: &mut egui::Ui) {
-        if self.search.is_some() {
-            ui.add(egui::Spinner::new().size(12.0));
-            ui.label(RichText::new("Searching…").color(theme::text_dim()));
+        let searching = self.search.is_some();
+        let text = if searching {
+            Some(RichText::new("Searching…").color(theme::text_dim()))
         } else if let Some(e) = &self.error {
-            ui.add(egui::Label::new(RichText::new(e).color(theme::warn())).truncate());
+            Some(RichText::new(e).color(theme::warn()))
         } else if self.searched.as_ref().is_some_and(|s| !s.0.is_empty()) {
             let total = self.page.total.max(self.page.hits.len());
             let text = match total {
@@ -453,11 +429,26 @@ impl LcscImport {
                 1 => "1 part".to_string(),
                 n => format!("{n} parts"),
             };
-            ui.label(RichText::new(text).color(theme::text_dim()));
-        }
+            Some(RichText::new(text).color(theme::text_dim()))
+        } else {
+            None
+        };
         let pages = self.page.pages.max(1) as u32;
-        if pages > 1 && self.search.is_none() {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        crate::kicad_import::status_row(
+            ui,
+            |ui| {
+                if searching {
+                    ui.add(egui::Spinner::new().size(12.0));
+                }
+                if let Some(t) = text {
+                    ui.add(egui::Label::new(t).truncate());
+                }
+            },
+            |ui| {
+                if pages <= 1 || searching {
+                    return;
+                }
+                // Right to left.
                 let q = self.searched.as_ref().map(|s| s.0.clone()).unwrap_or_default();
                 let mut go = None;
                 if ui.add_enabled(self.page_no < pages, egui::Button::new("Next")).clicked() {
@@ -470,8 +461,8 @@ impl LcscImport {
                 if let Some(p) = go {
                     self.start_search((q, p));
                 }
-            });
-        }
+            },
+        );
     }
 
     /// The picks above the preview strip.

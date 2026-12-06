@@ -136,7 +136,9 @@ it off: LCSC then isn't offered (import window, Parts panel, agents) and nothing
 to EasyEDA.
 
 - The window's search field, at the top, serves both sources: switch between **KiCad
-  libraries** and **LCSC** to check a part in both without typing it again.
+  libraries** and **LCSC** to check a part in both without typing it again. Both are laid
+  out alike: a line about the source with **Library settings…**, the results with their
+  count below, what you add under **To import**, and **Import N items**.
 - Type words ("ne555", "0603 10k") or an LCSC number ("C25804"); the search runs when you
   stop typing. Results show the part number, package, manufacturer, LCSC number and
   JLCPCB's class: Basic parts stay loaded on JLCPCB's assembly machines, Extended ones

@@ -13,6 +13,8 @@ from KiCad's libraries.
 - A symbol's footprint list shows those matching its filters whose pads fit its pins,
   exact fits first; footprints missing pins are hidden unless you ask for them, and
   **Use** in the footprint search adds any footprint.
+- **Symbols** and **Footprints**, under the results beside their count, switch what the
+  search finds.
 - The lists work with the keyboard: ↑/↓ (also from the search field) select and preview,
   Enter or a double click adds a result or toggles a footprint (Space too), Esc returns
   to the search field.
@@ -26,9 +28,12 @@ from KiCad's libraries.
 
 It uses an installed KiCad's libraries, or downloads KiCad's official symbol and footprint
 libraries (about 24 MB, 450 MB on disk, no 3D models) into the configuration folder, e.g.
-`~/Library/Application Support/pcb-designer/kicad/10.0.8/` on macOS. The window offers the
-download when no libraries are found, and **Check for updates** afterwards; the app only
-goes online when you click one of these. `--kicad DIR` adds more library folders.
+`~/Library/Application Support/pcb-designer/kicad/10.0.8/` on macOS. The import window
+shows how many symbols and footprints it found; its **Library settings…** opens
+**Settings → Libraries**, which offers the download (desktop only), **Check for updates**
+afterwards, **Rescan**, and **More KiCad folders**: library folders of your own, kept
+in the settings. The app only goes online when you click download or update.
+`--kicad DIR` adds a folder for one run.
 
 KiCad's libraries are licensed CC-BY-SA 4.0, with an exception that allows using them in
 your designs without restrictions (see the KiCad library license). Imported parts, symbols

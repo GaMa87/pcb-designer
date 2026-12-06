@@ -102,7 +102,9 @@ const ENTRIES: &[Entry] = &[
     entry(Page::Agent, "Connect a client", "claude code json config copy command url"),
     entry(Page::Agent, "Headless mode", "stdio claude code command copy window"),
     entry(Page::Libraries, "Most library tabs", "tabs preview limit maximum open items parts symbols footprints"),
-    entry(Page::Libraries, "KiCad library folder", "download path directory kicad"),
+    entry(Page::Libraries, "KiCad libraries", "kicad download update rescan symbols footprints"),
+    entry(Page::Libraries, "KiCad download folder", "download path directory kicad"),
+    entry(Page::Libraries, "More KiCad folders", "kicad library folders add remove path directory symbols footprints"),
     entry(Page::Libraries, "Include LCSC parts", "lcsc jlcpcb easyeda online import search"),
     entry(Page::Simulation, "Run simulations", "spice ngspice app separate process worker crash in use version"),
     entry(Page::Simulation, "ngspice library", "spice simulator path libngspice dll dylib shared bundled own"),
@@ -202,6 +204,8 @@ pub struct Changes {
     pub forget_tools: bool,
     /// The KiCad download folder changed.
     pub kicad_dir: bool,
+    /// The added KiCad library folders changed.
+    pub kicad_folders: bool,
     /// The most library item tabs changed.
     pub library_tabs: bool,
     /// The ngspice path changed: look for it again.
@@ -247,6 +251,7 @@ pub struct SettingsWindow {
 #[derive(Clone, Copy)]
 enum PathField {
     Kicad,
+    KicadFolder,
     NgspiceLibrary,
 }
 
@@ -269,6 +274,7 @@ impl SettingsWindow {
         settings: &mut Settings,
         keymap: &Keymap,
         agent: &AgentStatus,
+        kicad: &mut crate::kicad_import::KicadImport,
     ) -> Changes {
         let mut changes = Changes::default();
         if let Some((field, Some(path))) = self.dialog.poll() {
@@ -276,6 +282,12 @@ impl SettingsWindow {
                 PathField::Kicad => {
                     settings.kicad_dir = Some(path);
                     changes.kicad_dir = true;
+                }
+                PathField::KicadFolder => {
+                    if !settings.kicad_folders.contains(&path) {
+                        settings.kicad_folders.push(path);
+                    }
+                    changes.kicad_folders = true;
                 }
                 PathField::NgspiceLibrary => {
                     settings.ngspice_library = Some(path);
@@ -353,7 +365,7 @@ impl SettingsWindow {
                             Page::Keymap => self.keymap(ui, &filter, settings, keymap, &mut changes),
                             Page::Tools => tools(ui, &mut rows, settings, &mut changes),
                             Page::Agent => self.agent(ui, &mut rows, settings, agent, &mut changes),
-                            Page::Libraries => self.libraries(ui, &mut rows, settings, &mut changes),
+                            Page::Libraries => self.libraries(ui, &mut rows, settings, kicad, &mut changes),
                             Page::Simulation => self.simulation(ui, &mut rows, settings, &mut changes),
                         }
                     });
@@ -635,7 +647,14 @@ impl SettingsWindow {
         });
     }
 
-    fn libraries(&mut self, ui: &mut Ui, rows: &mut Rows, settings: &mut Settings, changes: &mut Changes) {
+    fn libraries(
+        &mut self,
+        ui: &mut Ui,
+        rows: &mut Rows,
+        settings: &mut Settings,
+        kicad: &mut crate::kicad_import::KicadImport,
+        changes: &mut Changes,
+    ) {
         let help = "Parts, symbols and footprints open in tabs of their own; past this many, the tabs used \
                     longest ago close (nothing is lost).";
         rows.row(ui, "Most library tabs", Some(help), |ui| {
@@ -646,18 +665,50 @@ impl SettingsWindow {
                 changes.save = true;
             }
         });
-        let shown = settings.kicad_dir().map(|p| p.display().to_string()).unwrap_or_default();
-        rows.row(ui, "KiCad library folder", Some("Where File → Download KiCad libraries puts them."), |ui| {
-            let id = ui.make_persistent_id("kicad_dir");
-            if let (_, Some(text)) = crate::fields::committed(ui, id, &shown, false, |e| e.desired_width(320.0)) {
-                settings.kicad_dir = (!text.trim().is_empty()).then(|| text.trim().into());
-                changes.kicad_dir = true;
-                changes.save = true;
-            }
-            if ui.button("Choose…").clicked() {
-                let dialog = crate::file_dialog::FileDialog::new().set_title("KiCad library folder");
-                self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::Kicad);
-            }
+        let help = "The symbols and footprints File → Import parts offers from KiCad's libraries.";
+        rows.row(ui, "KiCad libraries", Some(help), |ui| kicad.settings_ui(ui));
+        // No downloads in the browser.
+        if !cfg!(target_arch = "wasm32") {
+            let shown = settings.kicad_dir().map(|p| p.display().to_string()).unwrap_or_default();
+            rows.row(ui, "KiCad download folder", Some("Where KiCad's libraries are downloaded to."), |ui| {
+                let id = ui.make_persistent_id("kicad_dir");
+                if let (_, Some(text)) = crate::fields::committed(ui, id, &shown, false, |e| e.desired_width(320.0)) {
+                    settings.kicad_dir = (!text.trim().is_empty()).then(|| text.trim().into());
+                    changes.kicad_dir = true;
+                    changes.save = true;
+                }
+                if ui.button("Choose…").clicked() {
+                    let dialog = crate::file_dialog::FileDialog::new().set_title("KiCad download folder");
+                    self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::Kicad);
+                }
+            });
+        }
+        let help = "KiCad symbol or footprint folders, or single libraries (.kicad_sym files, .pretty \
+                    folders), searched besides the downloaded ones.";
+        rows.row(ui, "More KiCad folders", Some(help), |ui| {
+            ui.vertical(|ui| {
+                let mut remove = None;
+                for (i, p) in settings.kicad_folders.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.button("Remove").clicked() {
+                            remove = Some(i);
+                        }
+                        ui.label(RichText::new(p.display().to_string()).monospace());
+                    });
+                }
+                for p in kicad.command_line_folders() {
+                    ui.label(RichText::new(format!("{} (command line)", p.display())).monospace());
+                }
+                if let Some(i) = remove {
+                    settings.kicad_folders.remove(i);
+                    changes.kicad_folders = true;
+                    changes.save = true;
+                }
+                if ui.button("Add folder…").clicked() {
+                    let dialog = crate::file_dialog::FileDialog::new().set_title("KiCad library folder");
+                    self.dialog.open(ui.ctx(), dialog, Kind::PickFolder, PathField::KicadFolder);
+                }
+            });
         });
         // The browser can't reach EasyEDA's API: no LCSC parts there.
         if !cfg!(target_arch = "wasm32") {
