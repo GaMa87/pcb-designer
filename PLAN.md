@@ -2697,6 +2697,19 @@ defers.
   would save each window's tabs and frame. Desktop only (the browser shows viewports as
   embedded windows). Prototype first: a canvas in a second viewport (shared wgpu
   callback resources).
+- Several projects in one process (one Dock icon, Cmd+` between project windows, as
+  today New window starts another process with its own icon). Builds on the entry above
+  (same viewports) and should come with it, so a project's tabs can also spread over
+  two screens (schematic on one, board on the other). Work: split `PcbApp` into shared
+  state (settings, keymap, libraries and catalogs, KiCad/LCSC import, agent server,
+  native menu) and per-project-window state (document, tiles, panes, panels, dialogs,
+  file dialogs, recovery slot, status); salt egui ids per window (fixed `Id::unique`
+  ids would share scroll and collapse state); the native menu follows the focused
+  window; the macOS and Windows title bars per viewport (they use the root window's
+  handle); MCP tools target the focused project or take a project parameter (headless
+  and docs too); quit and unsaved-changes prompts across windows; `--screenshot` /
+  `--script`. Loses the crash isolation of separate processes. Several days, mostly the
+  `PcbApp` split.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so
