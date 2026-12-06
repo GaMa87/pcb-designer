@@ -271,10 +271,10 @@ enum TableAction {
 /// Width of the table's Ignore column.
 const IGNORE_COLUMN: f32 = 48.0;
 
-/// Space before a group's arrow and a finding's icon: as much as the Ignore column
-/// leaves right of its checkboxes.
+/// Space before a group's arrow and a finding's icon (a bit less than the Ignore column
+/// leaves right of its checkboxes: the arrow is inset in its slot).
 fn row_padding(ui: &egui::Ui) -> f32 {
-    (IGNORE_COLUMN - ui.spacing().icon_width) / 2.0
+    (IGNORE_COLUMN - ui.spacing().icon_width) / 2.0 - 6.0
 }
 const SHOWN: usize = 300;
 
