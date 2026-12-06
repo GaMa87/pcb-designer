@@ -128,8 +128,8 @@ once; each page has a **Reset to defaults**.
   **Colours of** picks the theme whose colours you edit.
 - **Keymap:** click `+` next to an action and press the new shortcut, × removes one.
 - **Tools:** the drawing tools' style choices (corner styles, widths, sizes, layers, array
-  layouts) are remembered across sessions; rotation, the next name and the routing layer
-  are not. Reset forgets them.
+  layouts) are remembered with each project; rotation, the next name and the routing layer
+  are not. Reset forgets the open project's.
 - **Agent access:** start or stop the MCP server, its port, starting it on launch, and the
   commands and config to connect a client.
 - **Libraries:** the most library tabs open at once (1–50, 10 by default), KiCad's
@@ -138,8 +138,7 @@ once; each page has a **Reset to defaults**.
 - **Simulation:** run simulations in the app or in a separate process; another ngspice
   library (empty: the one that comes with the app); shows what's in use with its version.
 
-These, the recent projects and the library editors' tool settings are saved
-in `settings.json` in the configuration folder (macOS:
+These and the recent projects are saved in `settings.json` in the configuration folder (macOS:
 `~/Library/Application Support/pcb-designer`). `PCB_DESIGNER_CONFIG=DIR` uses another
 folder; `--keymap FILE.json` loads key bindings and `--mcp-port PORT` the port for one
 session.
@@ -158,10 +157,9 @@ Each saved project remembers its workspace: open tabs and splits, the zoom and p
 each sheet, the board and each library tab, hidden layers, the routing layer and which
 nodes of the Project panel are expanded, the panels (which are open, their sizes and
 places), the window's size and position (used when a window starts with the project) and
-the schematic and board tool settings (track width, routing mode, text size…). A new
-project, or one that has none of these yet, starts with the defaults (a new window sits
-just off the window it was opened from); the library editors' tool settings are the same
-for every project. It's kept
+the tool settings (track width, routing mode, text size, the library editors' and array
+layouts…). A new project, or one that has none of these yet, starts with the defaults (a
+new window sits just off the window it was opened from). It's kept
 in the project folder in `.pcb-designer/`, which ignores itself for git.
 
 ## Help

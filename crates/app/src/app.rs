@@ -486,6 +486,8 @@ pub struct PcbApp {
     drop_zones: Vec<DropZone>,
     /// The tool settings changed (saved a second later).
     tools_changed: Option<Instant>,
+    /// The tools' remembered style choices by family (the project's, in its workspace).
+    tools: std::collections::BTreeMap<String, serde_json::Value>,
     /// The main window as of the last frame (saved on quit).
     window_state: Option<crate::settings::WindowState>,
     /// The report of the last KiCad project import, shown until dismissed.
@@ -633,10 +635,9 @@ impl PcbApp {
         if let Some(dir) = settings.lcsc_cache() {
             kicad.lcsc.set_cache(dir);
         }
-        let mut sch = SchPlacer::default();
-        sch.settings = view::tool_memory::recall(settings.tools.get("schematic"));
-        let mut pcb = PcbPlacer::default();
-        pcb.settings = view::tool_memory::recall(settings.tools.get("board"));
+        // Remembered tool settings come with the project's workspace.
+        let sch = SchPlacer::default();
+        let pcb = PcbPlacer::default();
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let mut app = Self {
             tree,
@@ -677,6 +678,7 @@ impl PcbApp {
             settings_win: SettingsWindow::default(),
             mcp_port: opts.mcp,
             tools_changed: None,
+            tools: Default::default(),
             nets: NetsPanel::default(),
             sim: SimPanel::default(),
             parts: Default::default(),
@@ -1085,10 +1087,7 @@ impl PcbApp {
             tree: Some(self.tree_refs()),
             dock: Some(self.dock.clone()),
             window: self.window_state,
-            tools: (self.settings.tools.iter())
-                .filter(|(k, _)| workspace::PROJECT_TOOLS.contains(&k.as_str()))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect(),
+            tools: self.tools.clone(),
         }
     }
 
@@ -1246,14 +1245,7 @@ impl PcbApp {
                 self.dock.normalize();
                 self.saved_dock = self.dock.clone();
             }
-            for (family, v) in &ws.tools {
-                match family.as_str() {
-                    "schematic" => self.sch.settings = view::tool_memory::recall(Some(v)),
-                    "board" => self.pcb.settings = view::tool_memory::recall(Some(v)),
-                    _ => continue,
-                }
-                self.settings.tools.insert(family.clone(), v.clone());
-            }
+            self.set_tools(ws.tools.clone());
         }
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {
             self.pcb.settings.layer = layer;
@@ -1322,9 +1314,12 @@ impl PcbApp {
         let settings = self.pcb.settings.clone();
         self.pcb = PcbPlacer::default();
         self.pcb.settings = PcbSettings { layer: LayerId::TOP_COPPER, ..settings };
-        // The new project's tree: its saved one, else the defaults.
+        // The new project's tree and tool settings: its saved ones, else the defaults.
         self.project_tree.state = Default::default();
         self.project_tree.expanded_set = false;
+        if self.screenshot.is_none() && self.script.is_none() {
+            self.set_tools(Default::default());
+        }
         self.restore_workspace();
     }
 
@@ -3885,7 +3880,8 @@ impl PcbApp {
             note: self.agent.note.clone(),
             headless_command: self.headless_command(),
         };
-        let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status, &mut self.kicad);
+        let remembered: Vec<String> = self.tools.keys().cloned().collect();
+        let c = self.settings_win.ui(ctx, &mut self.settings, &self.keymap, &status, &mut self.kicad, &remembered);
         if let Some(t) = c.theme {
             self.set_theme(ctx, t);
         }
@@ -3923,12 +3919,8 @@ impl PcbApp {
             None => {}
         }
         if c.forget_tools {
-            self.settings.tools.clear();
-            self.sch.settings = SchSettings::default();
-            self.pcb.settings = PcbSettings { layer: self.pcb.settings.layer, ..Default::default() };
-            for t in self.all_libs_mut().flat_map(|l| l.tabs.iter_mut()) {
-                t.forget_tools();
-            }
+            self.set_tools(Default::default());
+            self.save_workspace();
         }
         if c.library_tabs {
             self.limit_item_tabs(&[]);
@@ -3975,6 +3967,21 @@ impl PcbApp {
         self.window_state = Some(state);
     }
 
+    /// Takes `tools` as the remembered tool settings: the tools' settings become them, or
+    /// the defaults for a family missing (the routing layer, rotations and names stay).
+    fn set_tools(&mut self, tools: std::collections::BTreeMap<String, serde_json::Value>) {
+        use view::tool_memory::recall;
+        self.tools = tools;
+        self.sch.settings = recall(self.tools.get("schematic"));
+        self.pcb.settings = PcbSettings { layer: self.pcb.settings.layer, ..recall(self.tools.get("board")) };
+        let tools = &self.tools;
+        for t in std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).flat_map(|l| l.tabs.iter_mut()) {
+            t.forget_tools();
+            t.recall(tools);
+        }
+        self.tools_changed = None;
+    }
+
     /// Remember the tools' style choices (saved a second after the last change), and hand
     /// a library editor's changes to the other library editors.
     fn sync_tool_memory(&mut self) {
@@ -3988,7 +3995,7 @@ impl PcbApp {
             let defaults = ItemTab::default_remembered();
             current.extend(ed.remembered().into_iter().zip(defaults).map(|((k, v), (_, d))| (k, v, d)));
         }
-        let tools = &mut self.settings.tools;
+        let tools = &mut self.tools;
         let mut changed = false;
         for (key, v, default) in current {
             let unchanged = match tools.get(key) {
@@ -4001,7 +4008,7 @@ impl PcbApp {
             }
         }
         // Editors opened since, and the others after a change, take the remembered ones.
-        let tools = &self.settings.tools;
+        let tools = &self.tools;
         let tabs = std::iter::once(&mut self.project).chain(self.libraries.iter_mut()).flat_map(|l| l.tabs.iter_mut());
         for t in tabs {
             t.recall(tools);
@@ -4011,7 +4018,7 @@ impl PcbApp {
         }
         if self.tools_changed.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
             self.tools_changed = None;
-            self.save_settings();
+            self.save_workspace();
         }
     }
 

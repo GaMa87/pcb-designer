@@ -1,8 +1,8 @@
 //! The per-project workspace: the editor tabs and their splits, each view's camera and
 //! hidden layers, the library item tabs' cameras and recency, the routing layer, the
 //! simulation the Simulation panel shows, the Project panel's expanded nodes, the panels
-//! (`dock`), the window's frame and the schematic and board tool settings (the settings
-//! no longer have these; projects without them start with the defaults). Saved in the
+//! (`dock`), the window's frame and the tools' remembered settings (the settings no
+//! longer have these; projects without them start with the defaults). Saved in the
 //! project folder as
 //! `.pcb-designer/workspace.json`; the folder ignores itself for git (a `.gitignore`
 //! with `*`). It is written on save, when the project closes and on quit, and is never
@@ -129,15 +129,11 @@ pub struct Workspace {
     /// The window's frame, used when a window starts with the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<crate::settings::WindowState>,
-    /// Remembered tool settings of the [`PROJECT_TOOLS`] families
-    /// (`Settings::tools`' form).
+    /// The tools' remembered style choices, by tool family (`schematic`, `board`,
+    /// `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tools: std::collections::BTreeMap<String, serde_json::Value>,
 }
-
-/// The tool settings a project keeps (track widths, layers… of its own); the library
-/// editors' stay app-wide (libraries are shared between projects).
-pub const PROJECT_TOOLS: [&str; 2] = ["schematic", "board"];
 
 /// The window frame saved with the project at `path` (a folder or its
 /// `project.pcbproj`).

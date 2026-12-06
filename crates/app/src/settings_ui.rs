@@ -277,6 +277,7 @@ impl SettingsWindow {
         keymap: &Keymap,
         agent: &AgentStatus,
         kicad: &mut crate::kicad_import::KicadImport,
+        remembered: &[String],
     ) -> Changes {
         let mut changes = Changes::default();
         if let Some((field, Some(path))) = self.dialog.poll() {
@@ -366,7 +367,7 @@ impl SettingsWindow {
                             Page::Appearance => self.appearance(ui, &mut rows, settings, &mut changes),
                             Page::LayerColors => self.layer_colors(ui, &mut rows, settings, &mut changes),
                             Page::Keymap => self.keymap(ui, &filter, settings, keymap, &mut changes),
-                            Page::Tools => tools(ui, &mut rows, settings, &mut changes),
+                            Page::Tools => tools(ui, &mut rows, remembered, &mut changes),
                             Page::Agent => self.agent(ui, &mut rows, settings, agent, &mut changes),
                             Page::Libraries => self.libraries(ui, &mut rows, settings, kicad, &mut changes),
                             Page::Simulation => self.simulation(ui, &mut rows, settings, &mut changes),
@@ -831,11 +832,11 @@ fn path_row(
     out
 }
 
-fn tools(ui: &mut Ui, rows: &mut Rows, settings: &mut Settings, changes: &mut Changes) {
+fn tools(ui: &mut Ui, rows: &mut Rows, remembered: &[String], changes: &mut Changes) {
     let help = "Corner styles, widths, sizes, layers and other choices in Tool settings are remembered \
-                across sessions; rotation, the next name and the routing layer are not.";
+                with each project; rotation, the next name and the routing layer are not.";
     rows.row(ui, "Remembered tool settings", Some(help), |ui| {
-        let families: Vec<&str> = settings.tools.keys().map(|k| k.as_str()).collect();
+        let families: Vec<&str> = remembered.iter().map(|k| k.as_str()).collect();
         let text = if families.is_empty() { "Nothing remembered yet".into() } else { families.join(", ") };
         ui.add(egui::Label::new(RichText::new(text).color(theme::text_dim())).wrap());
     });

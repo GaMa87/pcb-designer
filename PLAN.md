@@ -2127,17 +2127,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   worked on). `follow_visible_tabs` (every frame) drops focus from hidden tabs. `works_while_typing` for window-level actions.
 - **Settings** (`settings.rs`, `PCB_DESIGNER_CONFIG` overrides the folder): theme, unit,
   recent projects, changed key bindings, MCP port and start-on-launch, library cache
-  folder, the library editors' remembered tool settings, the Settings window's page and
-  size, the most library tabs. The panels, the window frame and the schematic and board
-  tool settings are the project's (workspace): older files' `dock` and `window` are
-  ignored, and `tools` keeps only non-`PROJECT_TOOLS` families on load and save
-  (`serialize_with`), so the next save drops them.
+  folder, the Settings window's page and size, the most library tabs. The panels, the
+  window frame and all remembered tool settings are the project's (workspace): older
+  files' `dock`, `window` and `tools` are ignored, so the next save drops them.
   Saves merge (`Settings::save_changes`, `PcbApp::settings_base`): each top-level field
   this app changed since it loaded or last saved is written over the file's, the rest
   is kept, and `recent` is merged, so several running instances don't undo each other.
   Other instances' changes aren't applied live (only at the next start).
-  One broken field makes the whole file fall back to defaults, which is why the tool
-  settings are kept as untyped JSON values (`tools`, by family).
+  One broken field makes the whole file fall back to defaults.
 - **Settings window** (`settings_ui.rs`): a category list with a search field, the page
   on the right; changes apply at once and come back to the app as `Changes`. Search:
   each row is in `ENTRIES` (page, label, keywords; `Rows::row` looks its keywords up by
@@ -2150,9 +2147,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `tools::Settings` and `ArrayForm` serialize their style fields; transient ones
   (rotation, the next name, the routing layer, the zone net) are `#[serde(skip)]` and come
   back from the struct's `Default` (container-level `#[serde(default)]`).
-  `sync_tool_memory` (every frame) stores what differs from the defaults, saves a second
-  after the last change and hands library editor changes to the other editors
-  (`ItemTab::recall`). A new settings field is remembered unless skipped.
+  Kept as untyped JSON values by family (`PcbApp::tools`, so one that no longer parses
+  falls back alone), saved in the project's workspace. `sync_tool_memory` (every
+  frame) stores what differs from the defaults, saves the workspace a second after the
+  last change and hands library editor changes to the other editors
+  (`ItemTab::recall`). `set_tools` applies a project's (missing families: defaults);
+  Settings → Tools' reset uses it too. A new settings field is remembered unless
+  skipped.
 - **UI scale** is egui's zoom factor (`Settings::ui_scale`, 80–200 %); egui's own ⌘+/⌘−
   zoom keys are off (`zoom_with_keyboard`), those keys zoom the canvas.
 - **Layer colours** (`view::style::LayerColor`, `set_layer_colors`): changed board layer
@@ -2199,8 +2200,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `LibRef`, sorted; absent: the defaults, applied once per project through
   `ProjectPanel::expanded_set`), the panels (`dock`), the window frame (`window`, read
   in `desktop::main` for the startup project via `workspace::window_of`; opening another
-  project in a running window doesn't move it) and the `PROJECT_TOOLS` families of the
-  remembered tool settings (schematic, board; the library and array ones stay app-wide).
+  project in a running window doesn't move it) and the remembered tool settings
+  (`tools`, every family, the library editors' too: libraries are shared, their tool
+  choices needn't be).
   Projects without them (new ones) start with the defaults (`PcbApp::dock` is
   `Dock::default`, the window the OS's or `--frame`'s). Panel changes save the workspace
   once a resize is done. Scripted and screenshot runs don't apply a project's dock or
