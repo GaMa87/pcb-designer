@@ -120,6 +120,13 @@ pub enum Request {
     },
     /// Import KiCad symbols (as parts) and footprints into an open library.
     KicadImport(KicadImport),
+    /// Search LCSC's parts online (page from 1).
+    LcscSearch {
+        query: String,
+        page: u32,
+    },
+    /// Import LCSC parts (fetched online) into an open library.
+    LcscImport(LcscImport),
     /// Download KiCad's libraries (or, with `update`, a newer release).
     KicadDownload {
         update: bool,
@@ -206,6 +213,16 @@ pub struct KicadImport {
     pub library: Option<String>,
 }
 
+/// An LCSC import requested by an agent.
+#[derive(Clone, Debug, Default)]
+pub struct LcscImport {
+    /// LCSC numbers ("C25804").
+    pub codes: Vec<String>,
+    /// Name of the open library to import into; "LCSC import" (created if needed) if none
+    /// is given.
+    pub library: Option<String>,
+}
+
 impl Request {
     /// Short description for activity displays.
     pub fn describe(&self) -> String {
@@ -245,6 +262,8 @@ impl Request {
             Request::Save { .. } => "save".into(),
             Request::KicadSearch { query, .. } => format!("search KiCad for {query:?}"),
             Request::KicadImport(k) => format!("import {} item(s) from KiCad", k.symbols.len() + k.footprints.len()),
+            Request::LcscSearch { query, .. } => format!("search LCSC for {query:?}"),
+            Request::LcscImport(l) => format!("import {} LCSC part(s)", l.codes.len()),
             Request::KicadDownload { update: false } => "download KiCad libraries".into(),
             Request::KicadDownload { update: true } => "update KiCad libraries".into(),
             Request::Library(r) => r.describe(),
@@ -272,6 +291,7 @@ impl Request {
                 | Request::Redo
                 | Request::Save { .. }
                 | Request::KicadImport(_)
+                | Request::LcscImport(_)
                 | Request::ImportKicadProject { .. }
                 | Request::ExportGerber { assembly: Some(_) }
         ) || matches!(self, Request::Library(r) if r.modifies())
@@ -338,6 +358,14 @@ pub trait Host {
     fn kicad_import(&mut self, _request: KicadImport, reply: Responder) {
         let _ = reply.send(Err("KiCad libraries are not available in this host".into()));
     }
+    /// Search LCSC's parts; the host may answer later (it searches online).
+    fn lcsc_search(&mut self, _query: String, _page: u32, reply: Responder) {
+        let _ = reply.send(Err("LCSC parts are not available in this host".into()));
+    }
+    /// Import LCSC parts; the host may answer later (it fetches them online).
+    fn lcsc_import(&mut self, _request: LcscImport, reply: Responder) {
+        let _ = reply.send(Err("LCSC parts are not available in this host".into()));
+    }
     /// Download KiCad's libraries; the host may answer later (it may download in the
     /// background).
     fn kicad_download(&mut self, _update: bool, reply: Responder) {
@@ -394,18 +422,7 @@ pub fn kicad_import_reply(
     imported: &kicad::Imported,
     req: &kicad::Request,
 ) -> Value {
-    let parts: Vec<Value> = imported
-        .parts
-        .iter()
-        .map(|p| {
-            let variants: Vec<Value> = p
-                .variants
-                .iter()
-                .map(|v| json!({ "id": v.id, "footprint": v.name, "connected_pads": v.connections.len() }))
-                .collect();
-            json!({ "id": p.id, "name": p.name, "units": p.units.len(), "variants": variants })
-        })
-        .collect();
+    let parts = parts_reply(&imported.parts);
     let footprints: Vec<&str> = imported.footprints.iter().map(|f| f.name.as_str()).collect();
     let without_footprint: Vec<&str> = req.symbols.iter().filter(|s| s.1.is_empty()).map(|s| s.0.as_str()).collect();
     json!({
@@ -418,6 +435,77 @@ pub fn kicad_import_reply(
         "notes": imported.warnings,
         "errors": imported.errors,
     })
+}
+
+/// Imported parts: ids, units and variants with their connected pads.
+fn parts_reply(parts: &[Part]) -> Vec<Value> {
+    parts
+        .iter()
+        .map(|p| {
+            let variants: Vec<Value> = p
+                .variants
+                .iter()
+                .map(|v| json!({ "id": v.id, "footprint": v.name, "connected_pads": v.connections.len() }))
+                .collect();
+            json!({ "id": p.id, "name": p.name, "units": p.units.len(), "variants": variants })
+        })
+        .collect()
+}
+
+/// Reply to an LCSC import into `library`: the parts (with their LCSC number and
+/// footprint), notes and failures.
+pub fn lcsc_import_reply(library: &str, added: usize, replaced: usize, imported: &easyeda::Imported) -> Value {
+    let mut parts = parts_reply(&imported.parts);
+    for (json, p) in parts.iter_mut().zip(&imported.parts) {
+        json["lcsc"] = json!(p.properties.get("LCSC"));
+    }
+    json!({
+        "library": library,
+        "added": added,
+        "updated": replaced,
+        "parts": parts,
+        "notes": imported.warnings,
+        "errors": imported.errors,
+    })
+}
+
+/// Reply to an LCSC search: a page of parts.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn lcsc_search_reply(page: &easyeda::api::Page, page_no: u32) -> Value {
+    let parts: Vec<Value> = page
+        .hits
+        .iter()
+        .map(|h| {
+            json!({
+                "lcsc": h.code,
+                "title": h.title,
+                "manufacturer": h.manufacturer,
+                "package": h.package,
+                "footprint": h.footprint,
+                "class": h.class,
+                "description": h.description,
+            })
+        })
+        .collect();
+    json!({ "total": page.total, "page": page_no, "pages": page.pages, "parts": parts })
+}
+
+/// Fetch LCSC parts through `cache` and convert them; parts that can't be fetched are
+/// errors.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn lcsc_fetch(client: &easyeda::api::Client, cache: &easyeda::cache::Cache, codes: &[String]) -> easyeda::Imported {
+    let mut fetched = Vec::new();
+    let mut errors = Vec::new();
+    for code in codes {
+        match cache.fetch(client, code) {
+            Ok(f) => fetched.push(f),
+            Err(e) => errors.push(format!("{code}: {e}")),
+        }
+    }
+    let mut imported = easyeda::import(&fetched);
+    errors.append(&mut imported.errors);
+    imported.errors = errors;
+    imported
 }
 
 /// Reply to a download: the version, where it is and what it holds.
@@ -509,6 +597,14 @@ pub fn handle(call: Call, host: &mut dyn Host) -> Outcome {
         }
         Request::KicadDownload { update } => {
             host.kicad_download(update, reply);
+            return Outcome::Deferred;
+        }
+        Request::LcscSearch { query, page } => {
+            host.lcsc_search(query, page, reply);
+            return Outcome::Deferred;
+        }
+        Request::LcscImport(l) => {
+            host.lcsc_import(l, reply);
             return Outcome::Deferred;
         }
         Request::Library(r) => {
@@ -709,6 +805,8 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
         }
         Request::KicadImport(_)
         | Request::KicadDownload { .. }
+        | Request::LcscSearch { .. }
+        | Request::LcscImport(_)
         | Request::Library(_)
         | Request::Simulate(_)
         | Request::ImportKicadProject { .. } => {

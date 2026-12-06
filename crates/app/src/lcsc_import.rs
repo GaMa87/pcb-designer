@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use easyeda::api::{Client, Hit, Page};
+use easyeda::api::{Client, Hit, PAGE_SIZE, Page};
 use easyeda::cache::Cache;
 use easyeda::{Fetched, Imported};
 use egui::RichText;
+use mcp::host::Responder;
 use view::LibraryDoc;
 use view::item::Item;
 use web_time::{Duration, Instant};
@@ -19,8 +20,6 @@ use crate::nav_list;
 use crate::preview::{Empty, Preview};
 use crate::theme;
 
-/// Results per page.
-const PAGE_SIZE: u32 = 50;
 /// The pause in typing after which the search runs.
 const DEBOUNCE: Duration = Duration::from_millis(400);
 /// Height of the preview boxes under the picks.
@@ -31,10 +30,10 @@ const CAPTION_HEIGHT: f32 = 18.0;
 /// A query and a page (from 1).
 type SearchKey = (String, u32);
 
-/// Parts fetched for the import, with those that failed.
-pub struct Fetch {
-    pub parts: Vec<Fetched>,
-    pub errors: Vec<String>,
+/// A finished import: the picks into a library of the window, or an agent's.
+pub enum Done {
+    Window(Option<u64>, Imported),
+    Agent(mcp::host::LcscImport, Imported, Responder),
 }
 
 /// The previewed part, converted, shown from a scratch library.
@@ -74,7 +73,9 @@ pub struct LcscImport {
     fetched: BTreeMap<String, Result<Fetched, String>>,
     previews: Previews,
     /// The picks being fetched for the import, into the target library.
-    importing: Option<(Option<u64>, Job<Fetch>)>,
+    importing: Option<(Option<u64>, Job<Imported>)>,
+    /// Agents' imports being fetched.
+    agents: Vec<(mcp::host::LcscImport, Responder, Job<Imported>)>,
 }
 
 /// The search field.
@@ -112,6 +113,7 @@ impl LcscImport {
             fetched: BTreeMap::new(),
             previews: Previews::default(),
             importing: None,
+            agents: Vec::new(),
         }
     }
 
@@ -142,8 +144,8 @@ impl LcscImport {
         self.search = Some((key, job));
     }
 
-    /// Collect finished jobs; returns the fetched import when it is done.
-    pub fn poll(&mut self, ctx: &egui::Context) -> Option<(Option<u64>, Fetch)> {
+    /// Collect finished jobs; returns an import when its parts are fetched.
+    pub fn poll(&mut self, ctx: &egui::Context) -> Option<Done> {
         if self.search.as_ref().is_some_and(|(_, j)| j.is_finished()) {
             let (key, job) = self.search.take().unwrap();
             if self.searched.as_ref() == Some(&key) {
@@ -171,38 +173,48 @@ impl LcscImport {
             let job = background::spawn(move || cache.fetch(&client, &c).map_err(|e| e.to_string()));
             self.fetching = Some((code.clone(), job));
         }
+        let failed = |_| Imported { errors: vec!["the download failed".into()], ..Default::default() };
         let mut done = None;
         if self.importing.as_ref().is_some_and(|(_, j)| j.is_finished()) {
             let (target, job) = self.importing.take().unwrap();
-            let fetch =
-                job.join().unwrap_or_else(|_| Fetch { parts: Vec::new(), errors: vec!["the download failed".into()] });
-            // Fetched for the import: also previewable now.
-            for f in &fetch.parts {
-                self.fetched.insert(f.code.clone(), Ok(f.clone()));
-            }
-            done = Some((target, fetch));
+            done = Some(Done::Window(target, job.join().unwrap_or_else(failed)));
+        } else if let Some(i) = self.agents.iter().position(|(_, _, j)| j.is_finished()) {
+            let (request, reply, job) = self.agents.remove(i);
+            done = Some(Done::Agent(request, job.join().unwrap_or_else(failed), reply));
         }
-        if self.search.is_some() || self.fetching.is_some() || self.importing.is_some() {
+        let busy = self.search.is_some() || self.fetching.is_some() || self.importing.is_some();
+        if busy || !self.agents.is_empty() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         done
     }
 
+    /// Fetch (through the cache) and convert `codes` in the background.
+    fn fetch_job(&self, codes: Vec<String>) -> Job<Imported> {
+        let (client, cache) = (self.client.clone(), self.cache.clone());
+        background::spawn(move || mcp::host::lcsc_fetch(&client, &cache, &codes))
+    }
+
     /// The parts picked, fetched (and cached) in the background.
     fn start_import(&mut self, target: Option<u64>) {
         let codes: Vec<String> = self.picks.iter().map(|h| h.code.clone()).collect();
-        let (client, cache) = (self.client.clone(), self.cache.clone());
-        let job = background::spawn(move || {
-            let mut out = Fetch { parts: Vec::new(), errors: Vec::new() };
-            for code in codes {
-                match cache.fetch(&client, &code) {
-                    Ok(f) => out.parts.push(f),
-                    Err(e) => out.errors.push(format!("{code}: {e}")),
-                }
-            }
-            out
+        self.importing = Some((target, self.fetch_job(codes)));
+    }
+
+    /// An agent's import: fetched in the background, then inserted by the application.
+    pub fn agent_import(&mut self, request: mcp::host::LcscImport, reply: Responder) {
+        let job = self.fetch_job(request.codes.clone());
+        self.agents.push((request, reply, job));
+    }
+
+    /// An agent's search: answered from a background thread.
+    pub fn agent_search(&self, query: String, page: u32, reply: Responder) {
+        let client = self.client.clone();
+        // Answers by itself; nobody waits for the job.
+        let _ = background::spawn(move || {
+            let result = client.search(&query, page, PAGE_SIZE).map_err(|e| e.to_string());
+            let _ = reply.send(result.map(|p| mcp::host::Reply::Json(mcp::host::lcsc_search_reply(&p, page))));
         });
-        self.importing = Some((target, job));
     }
 
     /// Clear the picks after an import (the application shows the result).

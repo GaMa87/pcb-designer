@@ -11,6 +11,8 @@ pub mod cache;
 pub mod doc;
 pub mod footprint;
 pub mod part;
+#[doc(hidden)]
+pub mod samples;
 pub mod symbol;
 
 pub use part::{Fetched, Imported, import};

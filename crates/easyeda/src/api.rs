@@ -10,6 +10,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 const BASE: &str = "https://pro.easyeda.com";
+/// Results per search page, in the app and for agents.
+pub const PAGE_SIZE: u32 = 50;
 /// Responses are far smaller; this only guards against a misbehaving server.
 const MAX_BYTES: u64 = 50_000_000;
 

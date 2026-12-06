@@ -12,6 +12,7 @@ editor-core.workspace = true
 view.workspace = true
 render.workspace = true
 kicad.workspace = true
+easyeda.workspace = true
 sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true

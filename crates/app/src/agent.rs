@@ -293,6 +293,17 @@ impl Host for AppHost<'_> {
         self.jobs.push(Job::ReplaceProject(Box::new(import), reply));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lcsc_search(&mut self, query: String, page: u32, reply: Responder) {
+        self.kicad.lcsc.agent_search(query, page, reply);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lcsc_import(&mut self, request: mcp::host::LcscImport, reply: Responder) {
+        self.kicad.lcsc.agent_import(request, reply);
+        self.ctx.request_repaint();
+    }
+
     fn kicad_download(&mut self, update: bool, reply: Responder) {
         self.kicad.start_download(self.ctx, update, None, Some(reply));
     }

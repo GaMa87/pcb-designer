@@ -1748,6 +1748,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   source; the app converts them and inserts them like a KiCad import (`import_into`,
   same report). Manufacturers lose their Chinese name in brackets (`part::manufacturer`;
   the UI font has no CJK).
+- MCP: `search_lcsc` and `import_lcsc` (deferred `Request`s, `Host::lcsc_search` /
+  `lcsc_import`). The app answers searches from a background thread and fetches imports
+  in `LcscImport::agent_import`; it inserts them on the main thread
+  (`lcsc_import::Done::Agent`). The headless host does both in place (`lcsc_cache`,
+  `lcsc_api`) and adds the parts to the project. `host::lcsc_fetch` is the one fetch and
+  convert step. Tests fill a cache with `easyeda::samples` (hand-made documents) and point
+  the API at an unreachable address.
 
 ## MCP (`mcp`)
 

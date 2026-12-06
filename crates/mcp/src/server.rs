@@ -204,6 +204,25 @@ pub struct ImportKicadParams {
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchLcscParams {
+    /// Words (e.g. "ne555", "0603 10k 1%") or an LCSC number ("C25804").
+    pub query: String,
+    /// Page of results, from 1 (50 parts per page).
+    #[serde(default)]
+    pub page: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ImportLcscParams {
+    /// LCSC numbers, e.g. ["C25804", "C7593"].
+    pub parts: Vec<String>,
+    /// Name of the open library to import into (default: a library named "LCSC import",
+    /// created if needed).
+    #[serde(default)]
+    pub library: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct UpdatePartsParams {
     /// Project part ids; omit to update all parts whose library changed.
     #[serde(default)]
@@ -569,6 +588,25 @@ impl PcbTools {
             library: p.library,
         };
         self.call(Request::KicadImport(request)).await
+    }
+
+    #[tool(description = "Search LCSC's parts catalogue online (the parts JLCPCB assembles; \
+        symbols and footprints from EasyEDA's library). Returns a page of parts with their \
+        LCSC number (for import_lcsc), title, manufacturer, package and JLCPCB class (Basic \
+        parts are cheaper to assemble than Extended ones), plus the total and page count.")]
+    async fn search_lcsc(&self, Parameters(p): Parameters<SearchLcscParams>) -> Result<CallToolResult, ErrorData> {
+        self.call(Request::LcscSearch { query: p.query, page: p.page.unwrap_or(1).max(1) }).await
+    }
+
+    #[tool(description = "Import LCSC parts by number into an open library: each becomes a part \
+        with its symbol (pins named by their names) and footprint, pads connected by pin \
+        number, with properties LCSC, Manufacturer, MPN, Datasheet and JLCPCB part class. \
+        Returns the part ids (for import_parts), conversion notes and parts that failed. \
+        Re-importing updates them in place. In headless mode the parts are also added to the \
+        project, ready to place.")]
+    async fn import_lcsc(&self, Parameters(p): Parameters<ImportLcscParams>) -> Result<CallToolResult, ErrorData> {
+        let request = crate::host::LcscImport { codes: p.parts, library: p.library };
+        self.call(Request::LcscImport(request)).await
     }
 
     #[tool(description = "Download KiCad's official symbol and footprint libraries (about 24 MB, \

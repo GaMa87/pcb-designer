@@ -39,6 +39,10 @@ pub struct HeadlessHost {
     /// don't depend on the machine).
     pub installed_kicad: bool,
     pub kicad_source: Source,
+    /// Where fetched LCSC parts are kept (`None`: LCSC parts are refused).
+    pub lcsc_cache: Option<PathBuf>,
+    /// EasyEDA's API (`None`: the real one; tests point it elsewhere).
+    pub lcsc_api: Option<String>,
     /// Where ngspice is and how to run it.
     pub engine: sim::EngineSettings,
     /// ngspice as found (at the first run).
@@ -61,6 +65,8 @@ impl HeadlessHost {
             kicad_paths: Vec::new(),
             installed_kicad: true,
             kicad_source: Source::default(),
+            lcsc_cache: None,
+            lcsc_api: None,
             engine: sim::EngineSettings::default(),
             found: None,
             sim_backend: None,
@@ -121,17 +127,55 @@ impl HeadlessHost {
                 imported.errors.join("; ")
             });
         }
-        let target = self.library_named(job.library.as_deref().unwrap_or("KiCad import"));
-        let (added, replaced) =
-            target.upsert(imported.symbols.clone(), imported.footprints.clone(), imported.parts.clone())?;
-        let name = target.name().to_string();
-        let parts: Vec<model::Id> = imported.parts.iter().map(|p| p.id).collect();
-        if !parts.is_empty() {
-            let command = Command::import_parts(target.library(), &parts).map_err(|e| e.to_string())?;
-            self.doc.execute(command).map_err(|e| e.to_string())?;
-        }
+        let library = job.library.as_deref().unwrap_or("KiCad import");
+        let (name, added, replaced) = self.insert(library, &imported.symbols, &imported.footprints, &imported.parts)?;
         let mut reply = kicad_import_reply(&name, added, replaced, &imported, &req);
         reply["in_project"] = Value::Bool(!imported.parts.is_empty());
+        Ok(reply)
+    }
+
+    /// Insert imported objects into library `library` (created if needed) and their parts
+    /// into the project. Returns the library's name and the (added, replaced) counts.
+    fn insert(
+        &mut self,
+        library: &str,
+        symbols: &[model::Symbol],
+        footprints: &[model::Footprint],
+        parts: &[model::Part],
+    ) -> Result<(String, usize, usize), String> {
+        let target = self.library_named(library);
+        let (added, replaced) = target.upsert(symbols.to_vec(), footprints.to_vec(), parts.to_vec())?;
+        let name = target.name().to_string();
+        let ids: Vec<model::Id> = parts.iter().map(|p| p.id).collect();
+        if !ids.is_empty() {
+            let command = Command::import_parts(target.library(), &ids).map_err(|e| e.to_string())?;
+            self.doc.execute(command).map_err(|e| e.to_string())?;
+        }
+        Ok((name, added, replaced))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lcsc(&self) -> Result<(easyeda::api::Client, easyeda::cache::Cache), String> {
+        let dir = self.lcsc_cache.as_ref().ok_or("no folder to keep LCSC parts in")?;
+        let client = self.lcsc_api.as_deref().map_or_else(easyeda::api::Client::default, easyeda::api::Client::new);
+        Ok((client, easyeda::cache::Cache::new(dir)))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn import_lcsc(&mut self, job: &crate::host::LcscImport) -> Result<Value, String> {
+        let (client, cache) = self.lcsc()?;
+        let imported = crate::host::lcsc_fetch(&client, &cache, &job.codes);
+        if imported.parts.is_empty() {
+            return Err(if imported.errors.is_empty() {
+                "nothing to import".into()
+            } else {
+                imported.errors.join("; ")
+            });
+        }
+        let library = job.library.as_deref().unwrap_or("LCSC import");
+        let (name, added, replaced) = self.insert(library, &imported.symbols, &imported.footprints, &imported.parts)?;
+        let mut reply = crate::host::lcsc_import_reply(&name, added, replaced, &imported);
+        reply["in_project"] = Value::Bool(true);
         Ok(reply)
     }
 }
@@ -229,6 +273,22 @@ impl Host for HeadlessHost {
 
     fn kicad_import(&mut self, request: KicadImport, reply: Responder) {
         let _ = reply.send(self.import(&request).map(Reply::Json));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lcsc_search(&mut self, query: String, page: u32, reply: Responder) {
+        let result = self.lcsc().and_then(|(client, _)| {
+            client
+                .search(&query, page, easyeda::api::PAGE_SIZE)
+                .map_err(|e| e.to_string())
+                .map(|p| crate::host::lcsc_search_reply(&p, page))
+        });
+        let _ = reply.send(result.map(Reply::Json));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn lcsc_import(&mut self, request: crate::host::LcscImport, reply: Responder) {
+        let _ = reply.send(self.import_lcsc(&request).map(Reply::Json));
     }
 
     fn kicad_download(&mut self, update: bool, reply: Responder) {

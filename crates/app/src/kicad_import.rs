@@ -147,9 +147,9 @@ fn fit_note(fit: Option<Fit>) -> Option<String> {
 pub enum ImportAction {
     /// Import into the library with this key, or into a new library (`None`).
     Import(Option<u64>, Request),
-    /// Import fetched LCSC parts (desktop only).
+    /// Insert fetched LCSC parts (desktop only).
     #[cfg(not(target_arch = "wasm32"))]
-    Lcsc(Option<u64>, crate::lcsc_import::Fetch),
+    Lcsc(crate::lcsc_import::Done),
 }
 
 /// Where the window imports from.
@@ -633,8 +633,8 @@ impl KicadImport {
     pub fn ui(&mut self, ctx: &egui::Context, libraries: &[(u64, String)]) -> Option<ImportAction> {
         // An LCSC import finishes also when the window was closed or switched.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some((target, fetch)) = self.lcsc.poll(ctx) {
-            return Some(ImportAction::Lcsc(target, fetch));
+        if let Some(done) = self.lcsc.poll(ctx) {
+            return Some(ImportAction::Lcsc(done));
         }
         if !self.open {
             if self.previews.doc.is_some() {

@@ -7,6 +7,7 @@ mod examples;
 mod gerber_export;
 mod kicad_headless;
 mod kicad_project;
+mod lcsc;
 mod library_tools;
 mod relay;
 mod routing;
