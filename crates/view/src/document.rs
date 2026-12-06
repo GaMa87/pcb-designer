@@ -41,6 +41,8 @@ pub struct Document {
     stale_library: Vec<ObjectId>,
     /// The DRC settings changed: the last check is redone with them.
     drc_settings_changed: bool,
+    /// The board changed since the last DRC: check which of its findings are fixed.
+    drc_recheck: bool,
     /// How long redrawing the users of a library edit took last time.
     library_time: Duration,
     /// An interaction is in progress, as of the last `update_connectivity`.
@@ -117,6 +119,7 @@ impl Document {
             drc: None,
             stale_library: Vec::new(),
             drc_settings_changed: false,
+            drc_recheck: false,
             library_time: Duration::ZERO,
             busy: false,
             slow: Duration::from_millis(4),
@@ -465,7 +468,22 @@ impl Document {
         let violations = drc::run(self.editor.project(), &self.copper);
         let report = DrcReport { violations, revision: self.revision, time: t.elapsed() };
         self.board.set_drc(&report.violations);
+        self.drc_recheck = false;
         self.drc.insert(report)
+    }
+
+    /// Drop the last DRC's findings that edits since have fixed (and move the markers of
+    /// the others), without adding new ones: those wait for the next [`Self::run_drc`],
+    /// so work in progress doesn't collect markers. The report keeps its revision (it
+    /// is still outdated) and time. Runs the whole check; the copper must be current.
+    fn recheck_drc(&mut self) {
+        self.drc_recheck = false;
+        let Some(report) = &mut self.drc else { return };
+        let violations = drc::remaining(&report.violations, drc::run(self.editor.project(), &self.copper));
+        if violations != report.violations {
+            report.violations = violations;
+            self.board.set_drc(&report.violations);
+        }
     }
 
     /// Export the Gerber and drill files into the project folder (see [`gerber::export`]),
@@ -600,6 +618,7 @@ impl Document {
             self.copper_time = t.elapsed();
             self.copper_stale = false;
             self.board.set_copper(self.editor.project(), &self.copper);
+            self.drc_recheck = self.drc.is_some();
             done = true;
         }
         if self.drc_settings_changed && !self.copper_stale {
@@ -608,6 +627,11 @@ impl Document {
                 self.run_drc();
                 done = true;
             }
+        }
+        // Not while a route is previewed: its tracks aren't the board's yet.
+        if self.drc_recheck && !self.copper_stale && !busy && self.route_preview.is_none() {
+            self.recheck_drc();
+            done = true;
         }
         done
     }

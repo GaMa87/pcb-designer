@@ -27,6 +27,10 @@ pub struct Violation {
     pub key: String,
     /// Excluded in the DRC settings: listed apart, not marked, not counted.
     pub excluded: bool,
+    /// The net of an unrouted connection (its key names the copper at the ratsnest
+    /// line's ends, which changes when other copper of the net does).
+    #[serde(skip)]
+    pub net: Option<String>,
 }
 
 impl Default for Violation {
@@ -39,8 +43,38 @@ impl Default for Violation {
             objects: Vec::new(),
             key: String::new(),
             excluded: false,
+            net: None,
         }
     }
+}
+
+/// Of a new run's `current` findings, those an earlier run (`old`) had too: what is left
+/// of `old` after edits, without what is new. Findings match by key; unrouted
+/// connections by net, at most as many per net as before (their keys change when the
+/// net's copper does), those with an old key first.
+pub fn remaining(old: &[Violation], current: Vec<Violation>) -> Vec<Violation> {
+    use std::collections::{HashMap, HashSet};
+    let keys: HashSet<&str> = old.iter().map(|v| v.key.as_str()).collect();
+    let mut quota: HashMap<&str, usize> = HashMap::new();
+    for v in old.iter().filter(|v| v.kind == ViolationKind::Unrouted) {
+        *quota.entry(v.net.as_deref().unwrap_or_default()).or_default() += 1;
+    }
+    let mut keep: Vec<bool> =
+        current.iter().map(|v| v.kind != ViolationKind::Unrouted && keys.contains(v.key.as_str())).collect();
+    for same_key in [true, false] {
+        for (i, v) in current.iter().enumerate() {
+            if v.kind != ViolationKind::Unrouted || keep[i] || keys.contains(v.key.as_str()) != same_key {
+                continue;
+            }
+            if let Some(q) = quota.get_mut(v.net.as_deref().unwrap_or_default())
+                && *q > 0
+            {
+                *q -= 1;
+                keep[i] = true;
+            }
+        }
+    }
+    current.into_iter().zip(keep).filter_map(|(v, k)| k.then_some(v)).collect()
 }
 
 /// The key of a short between `nets` (the same for the live board problems and DRC).
@@ -520,6 +554,7 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
             message: format!("{net}: unrouted connection ({})", fmt_mm((r.b - r.a).length())),
             pos: Point::new((r.a.x + r.b.x) / 2, (r.a.y + r.b.y) / 2),
             objects,
+            net: Some(net.to_string()),
             ..Default::default()
         });
     }

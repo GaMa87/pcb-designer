@@ -86,3 +86,44 @@ fn flagged_tracks_and_drc_violations() {
     doc.view_mut(ViewId::Board).set_hidden_layers(&["DRC markers".into()]);
     assert!(at(&doc, ViewId::Board, v.pos, TOL, None).iter().all(|f| f.message != v.message));
 }
+
+/// After an edit the last DRC's fixed findings go (with their markers); new ones wait
+/// for the next run.
+#[test]
+fn drc_findings_go_when_fixed() {
+    let mut doc = Document::new(demo_project());
+    let tracks: Vec<Id> = doc.project().board.tracks.iter().map(|t| t.id).collect();
+    let unrouted = |report: &view::DrcReport| {
+        report.violations.iter().filter(|v| v.kind == editor_core::drc::ViolationKind::Unrouted).count()
+    };
+    // The demo leaves `base` connections unrouted; one more.
+    let base = {
+        doc.run_drc();
+        unrouted(doc.drc().unwrap())
+    };
+    doc.execute(Command::Delete { ids: vec![ObjectId::Track(tracks[0])] }).unwrap();
+    doc.current_copper();
+    doc.run_drc();
+    assert_eq!(unrouted(doc.drc().unwrap()), base + 1);
+    let revision = doc.drc().unwrap().revision;
+    let markers = |doc: &Document| {
+        let board = doc.view(ViewId::Board);
+        let layer =
+            (0..board.scene.layer_count() as u16).find(|&i| board.scene.layer(i).name == "DRC markers").unwrap();
+        board.scene.instances(layer).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).count()
+    };
+    let before = markers(&doc);
+
+    // Unrouting another one doesn't add it; routing the first again removes it.
+    doc.execute(Command::Delete { ids: vec![ObjectId::Track(tracks[1])] }).unwrap();
+    doc.update_connectivity(false);
+    assert_eq!(unrouted(doc.drc().unwrap()), base + 1, "new findings wait for the next run");
+    doc.undo();
+    doc.undo();
+    doc.update_connectivity(true);
+    assert_eq!(unrouted(doc.drc().unwrap()), base + 1, "not while dragging");
+    doc.update_connectivity(false);
+    assert_eq!(unrouted(doc.drc().unwrap()), base);
+    assert_eq!(doc.drc().unwrap().revision, revision, "still outdated");
+    assert!(markers(&doc) < before, "the fixed one's marker is gone");
+}

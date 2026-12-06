@@ -7,6 +7,11 @@ warnings are marked on the canvas, on the **ERC markers** layer of the schematic
 **DRC markers** layer of the board: hide them in the layer menu to turn the markers off
 (prints leave them out). Click a message to show its objects.
 
+After an edit, DRC findings you've fixed (a connection routed, a track moved clear)
+disappear on their own, with their markers. New problems wait for the next **Run DRC**,
+so work in progress doesn't collect markers; until then the report says "board changed
+since".
+
 - **Severities:** each rule is an error, a warning or ignored: ERC rules and the pin
   conflict matrix (which pin kinds may share a net) in the Schematic setup panel (⌘8),
   DRC rules in Board setup (⌘6). Click a matrix cell to cycle it.

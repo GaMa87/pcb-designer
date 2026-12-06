@@ -409,6 +409,13 @@ things to do **later**.
   (`lines_and_texts`: board drawings, images and texts, footprint fields; not the
   library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans (`ViaSpan`: a layer off the board,
   `from == to`, or `from` below `to`), zone net, unconnected copper, unrouted.
+  After board edits (copper rebuilt, not while `busy` or a route is previewed),
+  `Document::recheck_drc` runs it again and keeps only what the last report had
+  (`drc::remaining`): fixed findings and their markers go, new ones wait for Run DRC
+  (the report keeps its revision, so it still says outdated). Matched by key, except
+  unrouted connections: their key is the copper at the ratsnest line's ends, which
+  re-pairs when other copper of the net changes, so they match by net (`Violation::net`)
+  up to the old count. ~14 ms on the routed 10k stress board, once per edit.
 - **Thin parts** (`thin::thin_parts`, for images and filled polygons): opening with
   i_overlay's outline offset, shrink by 0.98 × half the minimum (parts exactly at the
   minimum survive), grow back by half, subtract. Gotcha: sharp corners lose area too
