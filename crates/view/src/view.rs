@@ -2048,7 +2048,7 @@ fn draw_footprint_at(
         // Pad number, readable on top of the pad (large pads: no larger than the limit).
         let size = ((pad.size.w.min(pad.size.h) as f64 * 0.45) as Coord).min(max_number);
         let text = Text::new(pad.name.clone(), center, size).aligned(HAlign::Center, VAlign::Center);
-        p.text(l.pad_numbers, &text, Color::rgba(0xff, 0xff, 0xff, 0xc0), &|s| s.to_string(), false);
+        p.text(l.pad_numbers, &text, pal().pad_text, &|s| s.to_string(), false);
     }
 
     for g in &fp.graphics {

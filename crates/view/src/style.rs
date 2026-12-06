@@ -93,7 +93,7 @@ pub struct Palette {
     pub preview: Color,
     /// Item origin cross (library editors).
     pub origin: Color,
-    /// Pad numbers.
+    /// Pad numbers and the net names on pads (board and footprint editor).
     pub pad_text: Color,
 
     pub via: Color,
@@ -223,7 +223,7 @@ pub static LIGHT: Palette = Palette {
     hover: Color::rgba(0x00, 0x00, 0x00, 0x38),
     preview: Color::rgba(0x1f, 0x6f, 0xe0, 0xc0),
     origin: Color::rgba(0x60, 0x66, 0x74, 0x90),
-    pad_text: Color::rgba(0xff, 0xff, 0xff, 0xe0),
+    pad_text: Color::rgba(0x14, 0x14, 0x1a, 0xe0),
 
     via: Color::rgb(0x80, 0x80, 0x84),
     hole: Color::rgb(0xf5, 0xf4, 0xef),

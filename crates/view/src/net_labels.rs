@@ -27,7 +27,7 @@ const TRACK_TEXT: f64 = 0.6;
 const PAD_NAME: f64 = 0.6;
 
 pub fn label_color() -> Color {
-    Color::rgba(0xff, 0xff, 0xff, 0xc0)
+    crate::style::pal().pad_text
 }
 
 fn mm(c: Coord) -> f64 {
