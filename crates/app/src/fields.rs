@@ -645,10 +645,50 @@ pub fn attribution(ui: &mut egui::Ui, salt: impl std::hash::Hash + std::fmt::Deb
             false,
             |ui| ui.label(RichText::new("Licence").color(theme::text_dim())),
             |ui| {
-                ui.add(egui::Label::new(RichText::new(&a.notice).color(theme::text_dim())).wrap());
+                // A paragraph per section, its heading strong; the text itself is kept as is.
+                for (heading, body) in notice_sections(&a.notice) {
+                    let mut job = egui::text::LayoutJob::default();
+                    let style = ui.style().clone();
+                    if let Some(h) = heading {
+                        RichText::new(h).strong().append_to(
+                            &mut job,
+                            &style,
+                            egui::FontSelection::Default,
+                            egui::Align::Min,
+                        );
+                        RichText::new("  ").append_to(&mut job, &style, egui::FontSelection::Default, egui::Align::Min);
+                    }
+                    RichText::new(body).color(theme::text_dim()).append_to(
+                        &mut job,
+                        &style,
+                        egui::FontSelection::Default,
+                        egui::Align::Min,
+                    );
+                    ui.add(egui::Label::new(job).wrap());
+                }
             },
         );
     }
+}
+
+/// A licence notice in sections: EasyEDA's notices head each with `【Heading】`; text
+/// before the first heading (all of a notice without them) is a section without heading.
+pub fn notice_sections(notice: &str) -> Vec<(Option<&str>, &str)> {
+    let mut out = Vec::new();
+    let mut rest = notice.trim();
+    while !rest.is_empty() {
+        let (heading, after) = match rest.strip_prefix('【').and_then(|r| r.split_once('】')) {
+            Some((h, after)) => (Some(h.trim()), after),
+            None => (None, rest),
+        };
+        // The next heading (past this section's first character: a "【" that wasn't closed
+        // is text).
+        let skip = after.chars().next().map_or(0, char::len_utf8);
+        let end = after[skip..].find('【').map_or(after.len(), |i| i + skip);
+        out.push((heading, after[..end].trim()));
+        rest = after[end..].trim_start();
+    }
+    out
 }
 
 /// A one-line hint, dim.
@@ -952,4 +992,25 @@ pub fn categories(lib: &Library, footprints: bool) -> Vec<String> {
     out.sort_by(|a, b| natural_cmp(a, b).then_with(|| a.cmp(b)));
     out.dedup();
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::notice_sections;
+
+    #[test]
+    fn notices_split_into_sections_at_their_headings() {
+        let n = "Intro. 【版权归属/Copyright】版权。The rights. 【适用对象/Scope】任何AI工具。Any AI tool.";
+        assert_eq!(
+            notice_sections(n),
+            [
+                (None, "Intro."),
+                (Some("版权归属/Copyright"), "版权。The rights."),
+                (Some("适用对象/Scope"), "任何AI工具。Any AI tool.")
+            ]
+        );
+        assert_eq!(notice_sections("Plain licence."), [(None, "Plain licence.")]);
+        assert_eq!(notice_sections("【Unclosed heading"), [(None, "【Unclosed heading")]);
+        assert!(notice_sections("  ").is_empty());
+    }
 }

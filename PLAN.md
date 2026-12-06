@@ -1754,8 +1754,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   same report). Results of both sources are tables (LCSC: part, package, manufacturer,
   number, JLCPCB class): `nav_list::column_width` fits a column
   to the page's widest entry (capped), `nav_list::cell` truncates within it, a header row
-  above is indented by the row buttons' width. Manufacturers lose their Chinese name in brackets (`part::manufacturer`;
-  the UI font has no CJK).
+  above is indented by the row buttons' width. Manufacturers lose their Chinese name in brackets (`part::manufacturer`:
+  short names in the table and in BOMs). Notices are bilingual sections `【中文/English】中文。
+  English.`: stored verbatim (they forbid changes), shown a paragraph per section
+  (`fields::notice_sections`). The desktop UI finds glyphs its fonts lack (CJK) in the
+  system's fonts (eframe's `system_fonts`, memory-mapped on demand); the browser and the
+  canvas font (SDF) have none.
 - MCP: `search_lcsc` and `import_lcsc` (deferred `Request`s, `Host::lcsc_search` /
   `lcsc_import`). The app answers searches from a background thread and fetches imports
   in `LcscImport::agent_import`; it inserts them on the main thread
