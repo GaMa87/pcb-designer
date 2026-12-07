@@ -2769,6 +2769,11 @@ defers.
 - The long-press pick list in library item tabs (cycling by clicking works there).
 - Item tabs: a "Keep preview open" action and a "Close tab" key; a way to discard a
   listed library's unsaved changes short of removing it from the project.
+- One unsaved-changes dialog for everything modified (the project and each library),
+  instead of one question per item when closing or quitting: a list with a checkbox per
+  item, and Save selected / Save all / Don't save / Cancel. Builds on the in-app
+  question dialogs (`ask.rs`, `Prompt`) and the close flow (`CloseFlow`) from PR #12.
+  Items without a file yet still go through their Save As one after the other.
 - macOS: more content in the title strip; "Fill" on title double-click (no public API,
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
