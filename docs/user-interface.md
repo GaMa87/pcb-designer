@@ -8,6 +8,12 @@ any name holding a `project.pcbproj` and the design's JSON files (`library.json`
 `schematic.json`, `board.json`), plus the SVG files of its images in `images/`. **File → Open** (⌘O) opens one, ⌘S saves it; Save As
 asks for a new folder (or an existing project's).
 
+Closing the window or quitting with unsaved changes asks first. When several things are
+unsaved (the project and libraries), one dialog lists them with a checkbox each: **Save
+All**, **Save Selected** (the ticked ones; the others' changes are dropped), **Don't
+Save** or **Cancel**. What has no file yet asks where to save it, one after the other,
+and the built-in library saves a copy; cancelling one of those keeps the window open.
+
 ## Title bar and menus
 
 The menus are in the system menu bar on macOS. On Windows they sit in the window's title

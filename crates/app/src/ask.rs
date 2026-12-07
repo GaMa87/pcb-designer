@@ -8,12 +8,15 @@
 use crate::theme;
 
 /// Which button the user chose in a [`Prompt`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Answer {
-    /// First (primary) button: Save, Delete, This Window, …
+    /// First (primary) button: Save, Save All, Delete, This Window, …
     Primary,
     /// Optional second button: Don't Save, New Window.
     Secondary,
+    /// Save Selected (of [`Prompt::save_several`]): the indices of the ticked items, some
+    /// but not all of them.
+    Selected(Vec<usize>),
     /// Cancel, Esc, or a click outside.
     Cancel,
 }
@@ -25,6 +28,10 @@ pub struct Prompt<T> {
     primary: String,
     secondary: Option<String>,
     cancel: String,
+    /// Items with a checkbox each, ticked or not (empty: none shown).
+    checks: Vec<(String, bool)>,
+    /// The button answering [`Answer::Selected`] (with `checks`).
+    selected: Option<String>,
     /// Whether bare Enter (when no button has keyboard focus) confirms `Primary`.
     default_primary: bool,
     /// True after the first frame (ignores a stray Enter from the action that opened it).
@@ -46,6 +53,8 @@ impl<T> Prompt<T> {
             primary: ok.into(),
             secondary: None,
             cancel: "Cancel".into(),
+            checks: Vec::new(),
+            selected: None,
             default_primary: false,
             shown: false,
             on_answer,
@@ -61,6 +70,8 @@ impl<T> Prompt<T> {
             primary: "This Window".into(),
             secondary: Some("New Window".into()),
             cancel: "Cancel".into(),
+            checks: Vec::new(),
+            selected: None,
             default_primary: true,
             shown: false,
             on_answer,
@@ -76,22 +87,64 @@ impl<T> Prompt<T> {
             primary: "Save".into(),
             secondary: Some("Don't Save".into()),
             cancel: "Cancel".into(),
+            checks: Vec::new(),
+            selected: None,
             default_primary: true,
             shown: false,
             on_answer,
         }
     }
 
+    /// Asks whether to save the unsaved changes of several `items` (each with a
+    /// checkbox, all ticked): `Primary` saves all, `Selected` the ticked ones,
+    /// `Secondary` none, `Cancel` keeps them open.
+    pub fn save_several(items: impl IntoIterator<Item = String>, on_answer: T) -> Self {
+        Self {
+            title: "Unsaved changes".into(),
+            description: "These have unsaved changes. Save them?".into(),
+            primary: "Save All".into(),
+            secondary: Some("Don't Save".into()),
+            cancel: "Cancel".into(),
+            checks: items.into_iter().map(|item| (item, true)).collect(),
+            selected: Some("Save Selected".into()),
+            default_primary: true,
+            shown: false,
+            on_answer,
+        }
+    }
+
+    /// The ticked items, when some but not all are (what Save Selected saves).
+    fn selection(&self) -> Option<Vec<usize>> {
+        let ticked: Vec<usize> = self.checks.iter().enumerate().filter(|(_, (_, on))| *on).map(|(i, _)| i).collect();
+        (!ticked.is_empty() && ticked.len() < self.checks.len()).then_some(ticked)
+    }
+
     /// Show the dialog. Returns `Some(answer)` once the user clicks a button or dismisses
     /// it, `None` while it stays open.
     pub fn ui(&mut self, ctx: &egui::Context) -> Option<Answer> {
         let mut answer = None;
-        let modal = theme::dialog(ctx, egui::Id::unique("ask"), &self.title, 420.0, |ui| {
+        let title = self.title.clone();
+        let modal = theme::dialog(ctx, egui::Id::unique("ask"), &title, 420.0, |ui| {
             ui.label(&self.description);
+            if !self.checks.is_empty() {
+                ui.add_space(8.0);
+                for (item, on) in &mut self.checks {
+                    ui.checkbox(on, item.as_str());
+                }
+            }
             ui.add_space(12.0);
+            let selection = self.selection();
             ui.horizontal(|ui| {
                 if ui.button(&self.primary).clicked() {
                     answer = Some(Answer::Primary);
+                }
+                if let Some(selected) = &self.selected
+                    && ui
+                        .add_enabled(selection.is_some(), egui::Button::new(selected))
+                        .on_disabled_hover_text("Untick the items not to save")
+                        .clicked()
+                {
+                    answer = selection.map(Answer::Selected);
                 }
                 if let Some(secondary) = &self.secondary
                     && ui.button(secondary).clicked()
@@ -171,5 +224,23 @@ mod tests {
         assert_eq!(run(&ctx, &mut p, egui::RawInput::default()), None);
         assert_eq!(run(&ctx, &mut p, key_input(egui::Key::Enter)), None);
         assert_eq!(run(&ctx, &mut p, key_input(egui::Key::Escape)), Some(Answer::Cancel));
+    }
+
+    #[test]
+    fn save_several_selects_some_but_not_all() {
+        let ctx = egui::Context::default();
+        let items = ["Demo (project)".to_string(), "Parts (library)".into(), "More (library)".into()];
+        let mut p = Prompt::save_several(items, ());
+        // All ticked: Save Selected would be Save All.
+        assert_eq!(p.selection(), None);
+        p.checks[1].1 = false;
+        assert_eq!(p.selection(), Some(vec![0, 2]));
+        for c in &mut p.checks {
+            c.1 = false;
+        }
+        assert_eq!(p.selection(), None);
+        // Enter saves all.
+        assert_eq!(run(&ctx, &mut p, egui::RawInput::default()), None);
+        assert_eq!(run(&ctx, &mut p, key_input(egui::Key::Enter)), Some(Answer::Primary));
     }
 }

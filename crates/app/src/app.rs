@@ -365,12 +365,17 @@ enum SaveOutcome {
     Failed,
 }
 
-/// Which unsaved items the user has already discarded during an in-progress window close,
-/// so saving a later library via a file dialog doesn't re-ask about earlier ones.
-#[derive(Default)]
+/// Something with unsaved changes: the project or a library (by key).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unsaved {
+    Project,
+    Library(u64),
+}
+
+/// An in-progress window close: what's left to save before the window closes (the rest
+/// was saved or discarded).
 struct CloseFlow {
-    discarded_project: bool,
-    discarded_libs: Vec<u64>,
+    to_save: std::collections::VecDeque<Unsaved>,
 }
 
 /// What to do with the path a file dialog answers.
@@ -1452,7 +1457,7 @@ impl PcbApp {
                     a.save(false, Some(Box::new(then)));
                 }
                 crate::ask::Answer::Secondary => then(a),
-                crate::ask::Answer::Cancel => {}
+                crate::ask::Answer::Cancel | crate::ask::Answer::Selected(_) => {}
             }),
         ));
     }
@@ -1494,7 +1499,7 @@ impl PcbApp {
             Box::new(move |a, answer| match answer {
                 crate::ask::Answer::Primary => then(a, false),
                 crate::ask::Answer::Secondary => then(a, true),
-                crate::ask::Answer::Cancel => {}
+                crate::ask::Answer::Cancel | crate::ask::Answer::Selected(_) => {}
             }),
         ));
     }
@@ -2541,7 +2546,7 @@ impl PcbApp {
                     a.save_library(key, false, Some(Box::new(then)));
                 }
                 crate::ask::Answer::Secondary => then(a),
-                crate::ask::Answer::Cancel => {}
+                crate::ask::Answer::Cancel | crate::ask::Answer::Selected(_) => {}
             }),
         ));
     }
@@ -5579,59 +5584,82 @@ impl PcbApp {
         if self.closing.is_some() && (self.ask.is_some() || self.file_dialog.is_open()) {
             return;
         }
-        self.closing = Some(CloseFlow::default());
-        self.continue_close();
+        self.ask_close();
     }
 
-    /// Advance an in-progress window close: ask about the next unsaved project or
-    /// library, or finish closing once every unsaved item was saved or discarded.
-    fn continue_close(&mut self) {
-        let Some(flow) = self.closing.as_ref() else { return };
-        if self.doc().is_modified() && !flow.discarded_project {
-            let question = format!("Save changes to \"{}\"?", self.doc().project().name);
-            self.show_ask(crate::ask::Prompt::save(
-                question,
-                Box::new(|a, answer| match answer {
-                    crate::ask::Answer::Primary => {
-                        if a.save(false, Some(Box::new(Self::continue_close))) == SaveOutcome::Failed {
-                            a.closing = None;
-                        }
-                    }
-                    crate::ask::Answer::Secondary => {
-                        if let Some(flow) = &mut a.closing {
-                            flow.discarded_project = true;
-                        }
-                        a.continue_close();
-                    }
-                    crate::ask::Answer::Cancel => a.closing = None,
-                }),
-            ));
-            return;
-        }
-        let next_lib = self
+    /// The project and libraries with unsaved changes, with their names for a question.
+    fn unsaved(&self) -> Vec<(Unsaved, String)> {
+        let project = self.doc().is_modified().then(|| (Unsaved::Project, self.doc().project().name.clone()));
+        let libs = self
             .libraries
             .iter()
-            .find(|l| l.lib.is_modified() && !flow.discarded_libs.contains(&l.key))
-            .map(|l| (l.key, l.lib.name().to_string()));
-        if let Some((key, name)) = next_lib {
-            let question = format!("Save changes to library \"{name}\"?");
-            self.show_ask(crate::ask::Prompt::save(
-                question,
-                Box::new(move |a, answer| match answer {
-                    crate::ask::Answer::Primary => {
-                        if a.save_library(key, false, Some(Box::new(Self::continue_close))) == SaveOutcome::Failed {
-                            a.closing = None;
-                        }
-                    }
-                    crate::ask::Answer::Secondary => {
-                        if let Some(flow) = &mut a.closing {
-                            flow.discarded_libs.push(key);
-                        }
-                        a.continue_close();
-                    }
-                    crate::ask::Answer::Cancel => a.closing = None,
-                }),
-            ));
+            .filter(|l| l.lib.is_modified())
+            .map(|l| (Unsaved::Library(l.key), l.lib.name().to_string()));
+        project.into_iter().chain(libs).collect()
+    }
+
+    /// An unsaved item in the list of [`Self::ask_close`]: its name, what it is, and
+    /// where a save asks for a file.
+    fn unsaved_label(&self, item: Unsaved, name: &str) -> String {
+        match item {
+            Unsaved::Project if self.doc().path.is_none() => format!("{name} (project, not saved yet)"),
+            Unsaved::Project => format!("{name} (project)"),
+            Unsaved::Library(key) => match self.libraries.by_key(key) {
+                Some(l) if l.is_builtin() => format!("{name} (library, saves a copy)"),
+                Some(l) if l.lib.path.is_none() => format!("{name} (library, not saved yet)"),
+                _ => format!("{name} (library)"),
+            },
+        }
+    }
+
+    /// Ask what to save before the window closes: one question for one unsaved item, a
+    /// list with a checkbox each for several. Then saves those ([`Self::continue_close`]).
+    fn ask_close(&mut self) {
+        use crate::ask::{Answer, Prompt};
+        let unsaved = self.unsaved();
+        let items: Vec<Unsaved> = unsaved.iter().map(|(u, _)| *u).collect();
+        let on_answer: OnAsk = Box::new(move |a, answer| {
+            let to_save = match answer {
+                Answer::Primary => items,
+                Answer::Selected(ticked) => ticked.into_iter().filter_map(|i| items.get(i).copied()).collect(),
+                Answer::Secondary => Vec::new(),
+                Answer::Cancel => return a.closing = None,
+            };
+            a.closing = Some(CloseFlow { to_save: to_save.into() });
+            a.continue_close();
+        });
+        let prompt = match &unsaved[..] {
+            [(Unsaved::Project, name)] => Prompt::save(format!("Save changes to \"{name}\"?"), on_answer),
+            [(Unsaved::Library(_), name)] => Prompt::save(format!("Save changes to library \"{name}\"?"), on_answer),
+            _ => Prompt::save_several(
+                unsaved.iter().map(|(u, name)| self.unsaved_label(*u, name)).collect::<Vec<_>>(),
+                on_answer,
+            ),
+        };
+        self.closing = Some(CloseFlow { to_save: Default::default() });
+        self.show_ask(prompt);
+    }
+
+    /// Advance an in-progress window close: save the next item the user chose (through
+    /// its Save As file dialog if it has no file yet, continuing once that's answered),
+    /// or close once all are saved. A failed or cancelled save stops the close.
+    fn continue_close(&mut self) {
+        loop {
+            let Some(flow) = self.closing.as_mut() else { return };
+            let Some(next) = flow.to_save.pop_front() else { break };
+            let then: Then = Box::new(Self::continue_close);
+            let outcome = match next {
+                Unsaved::Project if self.doc().is_modified() => self.save(false, Some(then)),
+                Unsaved::Library(key) if self.libraries.by_key(key).is_some_and(|l| l.lib.is_modified()) => {
+                    self.save_library(key, false, Some(then))
+                }
+                // Saved or closed meanwhile.
+                _ => continue,
+            };
+            // Saved: `then` went on already; a file dialog: it goes on once answered.
+            if outcome == SaveOutcome::Failed {
+                self.closing = None;
+            }
             return;
         }
         self.closing = None;

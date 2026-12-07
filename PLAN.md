@@ -2329,9 +2329,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   for message boxes and silently returns `Cancel` when `zenity` isn't installed, which
   blocked closing the app whenever anything was modified. Window close (`handle_close`
   in `eframe::App::logic`, so occluded/minimized closes are caught too) cancels the close
-  and walks through the modified project and libraries via `CloseFlow` (recording
-  discarded items so a later library's Save As doesn't re-ask about earlier ones;
-  cancelling or failing a Save As aborts `CloseFlow`).
+  and asks once (`ask_close`): the single-item Save question, or for several unsaved
+  items `Prompt::save_several` (a checkbox each; Save All, Save Selected (`Answer::Selected`
+  with the ticked indices), Don't Save, Cancel). The answer becomes `CloseFlow::to_save`,
+  saved in turn by `continue_close` (the `then` of each save, so a Save As file dialog
+  continues it once answered; items saved meanwhile are skipped); a failed or cancelled
+  save clears `closing` and the window stays.
 - **GPU canvases** (`canvas.rs`): each `Canvas` takes a unique id and its own `GpuScene`
   in `CanvasResources`; dropping the canvas queues the id and the next `prepare` frees
   the scene. Gotcha: a new canvas only receives the scene's incremental uploads, so it
@@ -2769,11 +2772,6 @@ defers.
 - The long-press pick list in library item tabs (cycling by clicking works there).
 - Item tabs: a "Keep preview open" action and a "Close tab" key; a way to discard a
   listed library's unsaved changes short of removing it from the project.
-- One unsaved-changes dialog for everything modified (the project and each library),
-  instead of one question per item when closing or quitting: a list with a checkbox per
-  item, and Save selected / Save all / Don't save / Cancel. Builds on the in-app
-  question dialogs (`ask.rs`, `Prompt`) and the close flow (`CloseFlow`) from PR #12.
-  Items without a file yet still go through their Save As one after the other.
 - macOS: more content in the title strip; "Fill" on title double-click (no public API,
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
