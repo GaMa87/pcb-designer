@@ -1280,6 +1280,15 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Instanced primitives in one 32-byte instance: capsule, circle/ring, rounded rect, arc,
   triangle. Triangles mark outer edges (anti-aliased); inner edges are hard so polygons
   show no seams (but a fan's hairline gaps can show: see the app icon).
+- A triangle's quad is the triangle itself, every edge pushed out by a pixel (sharp
+  corners capped at 1.5 px, else the edge-distance AA draws a spike past a sliver's tip).
+  Never its bounding box: fills and masks tessellate into long slivers whose boxes
+  covered the board ~70 times over (a zoomed-in Gerber view was fragment bound). Inner
+  edges are cut in the fragment shader in framebuffer pixels (`to_px`, the uniform's
+  `origin`/`size` = the pass's viewport: `canvas.rs` repeats egui's rounding), each edge
+  in a canonical direction, so the two triangles sharing it compute bitwise the same
+  value and every pixel goes to exactly one: no pinholes, no doubled pixels under
+  translucency (`offscreen::fills_have_no_seams`).
 - Polygons: ear clipping (`render::tess`) for small ones, i_triangle for zone fills
   (holes, O(n log n); earcut took 1.9 s on a fill with thousands of holes).
 - Text (`font`): JetBrains Mono Regular and Bold, embedded (`render/fonts`, SIL OFL;

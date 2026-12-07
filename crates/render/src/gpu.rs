@@ -45,6 +45,9 @@ pub struct ViewUniform {
     bg: [f32; 4],
     grid_color: [f32; 4],
     axis_color: [f32; 4],
+    /// The viewport in framebuffer pixels (origin, size): where the rasterizer puts it.
+    origin: [f32; 2],
+    size: [f32; 2],
 }
 
 impl ViewUniform {
@@ -63,7 +66,16 @@ impl ViewUniform {
             bg: bg.color.to_f32(),
             grid_color: bg.grid_color.to_f32(),
             axis_color: bg.axis_color.to_f32(),
+            origin: [0.0; 2],
+            size: [viewport[0] * pixels_per_point, viewport[1] * pixels_per_point],
         }
+    }
+
+    /// The viewport as the render pass has it, in framebuffer pixels (default: at the
+    /// origin, `viewport × pixels_per_point`). Fills cut their inner edges in these pixels.
+    pub fn set_viewport_px(&mut self, origin: [f32; 2], size: [f32; 2]) {
+        self.origin = origin;
+        self.size = size;
     }
 
     /// Displayed minor grid spacing in world units (0 if hidden).

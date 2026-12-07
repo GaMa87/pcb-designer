@@ -174,4 +174,47 @@ mod tests {
             t.join().expect("no panic");
         }
     }
+
+    /// A translucent fill tessellated into slivers is one even colour inside: no pixel
+    /// left out between two triangles (a pinhole) and none drawn by both (darker).
+    #[test]
+    fn fills_have_no_seams() {
+        let Ok(off) = Offscreen::new() else { return };
+        let center = [100.0f32, 100.0];
+        let ring = |r: f32, n: usize| -> Vec<[f32; 2]> {
+            (0..n)
+                .map(|i| {
+                    let a = i as f32 / n as f32 * std::f32::consts::TAU;
+                    [center[0] + r * a.cos(), center[1] + r * a.sin()]
+                })
+                .collect()
+        };
+        let color = crate::primitive::Color::rgba(200, 60, 40, 128);
+        let mut scene = Scene::new();
+        let layer = scene.add_layer("fill");
+        let tris = crate::tess::fill_region(&[ring(40.0, 400), ring(9.0, 37)], color);
+        scene.set_item(1, tris.into_iter().map(|t| (layer, t)));
+        let size = 256;
+        let camera = Camera { center: [100.0, 100.0], zoom: 2.9 };
+        let bg = Background { show_grid: false, ..Background::default() };
+        let img = off.render(&scene, &camera, &bg, size, size);
+        let mut inside = Vec::new();
+        for y in 0..size {
+            for x in 0..size {
+                let w = camera.screen_to_world([x as f64 + 0.5, y as f64 + 0.5], [size as f64; 2]);
+                let r = (w[0] - 100.0).hypot(w[1] - 100.0);
+                // Well inside the ring, away from both outlines' anti-aliasing.
+                if r > 9.0 + 1.0 && r < 40.0 * 0.999 - 1.0 {
+                    let i = ((y * size + x) * 4) as usize;
+                    inside.push((x, y, &img.rgba[i..i + 3]));
+                }
+            }
+        }
+        // A pinhole shows the background, a doubled pixel is tens of levels off; a
+        // coverage of 0.999 instead of 1 may round one level differently.
+        let fill = inside[inside.len() / 2].2;
+        let odd: Vec<_> =
+            inside.iter().filter(|(_, _, c)| c.iter().zip(fill).any(|(a, b)| a.abs_diff(*b) > 1)).collect();
+        assert!(odd.is_empty(), "fill {fill:?}, but {odd:?}");
+    }
 }

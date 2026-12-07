@@ -219,6 +219,7 @@ impl Canvas {
         let view = ViewUniform::new(&self.camera, [rect.width(), rect.height()], ppp, &self.background);
         let callback = CanvasCallback {
             id: self.id,
+            rect,
             view,
             pending: self.pending.clone(),
             layers: scene.draw_layers(self.camera.zoom),
@@ -362,6 +363,8 @@ impl Drop for Canvas {
 
 struct CanvasCallback {
     id: u64,
+    /// Where it paints, in points (egui rounds it to the pass's viewport).
+    rect: egui::Rect,
     view: ViewUniform,
     pending: Arc<Mutex<Vec<SceneUpload>>>,
     layers: Vec<LayerDraw>,
@@ -372,7 +375,7 @@ impl CallbackTrait for CanvasCallback {
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        _screen: &ScreenDescriptor,
+        screen: &ScreenDescriptor,
         _encoder: &mut wgpu::CommandEncoder,
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
@@ -392,7 +395,12 @@ impl CallbackTrait for CanvasCallback {
         for upload in self.pending.lock().unwrap().drain(..) {
             gpu.upload(device, queue, &upload);
         }
-        gpu.set_view(queue, &self.view);
+        // The viewport egui_wgpu sets for the paint callback.
+        let vp =
+            egui::epaint::ViewportInPixels::from_points(&self.rect, screen.pixels_per_point, screen.size_in_pixels);
+        let mut view = self.view;
+        view.set_viewport_px([vp.left_px as f32, vp.top_px as f32], [vp.width_px as f32, vp.height_px as f32]);
+        gpu.set_view(queue, &view);
         gpu.set_layers(device, queue, &res.renderer, &self.layers);
         Vec::new()
     }

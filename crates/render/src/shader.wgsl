@@ -16,6 +16,9 @@ struct View {
     bg: vec4<f32>,
     grid_color: vec4<f32>,
     axis_color: vec4<f32>,
+    // The viewport in framebuffer pixels (what `@builtin(position)` counts in).
+    origin: vec2<f32>,
+    size: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -92,6 +95,8 @@ struct PrimOut {
     @location(1) @interpolate(flat) params: vec4<f32>,
     @location(2) @interpolate(flat) kind: u32,
     @location(3) @interpolate(flat) color: vec4<f32>,
+    // Triangles: the first vertex (the other two are in `params`), as given.
+    @location(4) @interpolate(flat) p0: vec2<f32>,
 };
 
 const KIND_CAPSULE: u32 = 0u;
@@ -104,6 +109,12 @@ fn rotate(v: vec2<f32>, a: f32) -> vec2<f32> {
     let c = cos(a);
     let s = sin(a);
     return vec2<f32>(v.x * c - v.y * s, v.x * s + v.y * c);
+}
+
+// A world position in framebuffer pixels, as the rasterizer places it.
+fn to_px(w: vec2<f32>) -> vec2<f32> {
+    let ndc = (w - view.center) * view.ndc_scale;
+    return view.origin + vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y) * view.size;
 }
 
 @vertex
@@ -162,14 +173,43 @@ fn vs_prim(@builtin(vertex_index) vi: u32, inst: InstanceIn) -> PrimOut {
             out.params = vec4<f32>(sin(ta), cos(ta), inst.r2, hw);
         }
         case KIND_TRIANGLE: {
-            // Bounding box of the three vertices plus the AA margin; local coordinates are
-            // relative to the first vertex, the other two go to the fragment shader.
+            // The triangle itself (strip vertices 0, 1, 2; 3 repeats 2) with every edge
+            // pushed out by the AA margin. Not its bounding box: fills are tessellated into
+            // long slivers whose boxes would cover the screen many times over when zoomed
+            // in. The fragment shader cuts inner edges exactly, so a superset is enough.
             let p2 = vec2<f32>(inst.r, inst.r2);
-            let lo = min(inst.p0, min(inst.p1, p2)) - vec2<f32>(m);
-            let hi = max(inst.p0, max(inst.p1, p2)) + vec2<f32>(m);
-            world = select(lo, hi, c > vec2<f32>(0.0));
-            out.local = world - inst.p0;
-            out.params = vec4<f32>(inst.p1 - inst.p0, p2 - inst.p0);
+            let v = array<vec2<f32>, 3>(inst.p0, inst.p1, p2);
+            let k = min(vi, 2u);
+            let b = v[k];
+            let e1 = b - v[(k + 2u) % 3u];
+            let e2 = v[(k + 1u) % 3u] - b;
+            let area2 = e1.x * e2.y - e1.y * e2.x;
+            let l1 = length(e1);
+            let l2 = length(e2);
+            if (abs(area2) > 1e-12 && l1 > 1e-9 && l2 > 1e-9) {
+                // Where the two edges meeting at b meet once moved out by m: n·x = m for
+                // both outward unit normals. Sharp corners are capped: x points along the
+                // bisector, so the capped point still lies outside both edges and the
+                // triangle stays covered. Uncapped, the AA distance (the larger of the edge
+                // distances) would draw a faint spike far beyond a sliver's tip.
+                let s = select(1.0, -1.0, area2 >= 0.0);
+                let n1 = s * vec2<f32>(-e1.y, e1.x) / l1;
+                let n2 = s * vec2<f32>(-e2.y, e2.x) / l2;
+                let det = n1.x * n2.y - n1.y * n2.x;
+                var x = m * vec2<f32>(n2.y - n1.y, n1.x - n2.x) / det;
+                let cap = 1.5 * m;
+                if (length(x) > cap) {
+                    x = x * (cap / length(x));
+                }
+                world = b + x;
+            } else {
+                // Degenerate: the bounding box plus the margin.
+                let lo = min(inst.p0, min(inst.p1, p2)) - vec2<f32>(m);
+                let hi = max(inst.p0, max(inst.p1, p2)) + vec2<f32>(m);
+                world = select(lo, hi, c > vec2<f32>(0.0));
+            }
+            out.p0 = inst.p0;
+            out.params = vec4<f32>(inst.p1, p2);
         }
         default: {
             // Empty slot: degenerate quad, no fragments.
@@ -215,31 +255,35 @@ fn fs_prim(in: PrimOut) -> @location(0) vec4<f32> {
         }
         d = d - in.params.w;
     } else if (kind == KIND_TRIANGLE) {
-        // Signed distance to each edge line (positive outside). Outer edges give the
-        // anti-aliased distance; inner edges cut hard at the pixel center.
-        let v = array<vec2<f32>, 3>(vec2<f32>(0.0), in.params.xy, in.params.zw);
-        let ccw = (v[1].x * v[2].y - v[1].y * v[2].x) >= 0.0;
-        d = -1e30;
+        // In framebuffer pixels, from the vertices as given and the pixel centre: the two
+        // triangles sharing an inner edge compute bitwise the same edge function there
+        // (canonical edge direction, then only a sign flip), so each pixel centre goes to
+        // exactly one of them: no pinholes, no double-drawn pixels in fills. Outer edges
+        // give the anti-aliased distance.
+        let v = array<vec2<f32>, 3>(to_px(in.p0), to_px(in.params.xy), to_px(in.params.zw));
+        let f = in.pos.xy;
+        let o = select(-1.0, 1.0, (v[1].x - v[0].x) * (v[2].y - v[0].y) - (v[1].y - v[0].y) * (v[2].x - v[0].x) >= 0.0);
+        var dp = -1e30;
         for (var i = 0u; i < 3u; i++) {
             let a = v[i];
-            let e = v[(i + 1u) % 3u] - a;
-            let l = length(e);
-            if (l < 1e-12) {
-                continue;
-            }
-            var s = (e.x * (in.local.y - a.y) - e.y * (in.local.x - a.x)) / l;
-            if (ccw) {
-                s = -s;
-            }
+            let b = v[(i + 1u) % 3u];
+            let flip = b.x < a.x || (b.x == a.x && b.y < a.y);
+            let p = select(a, b, flip);
+            let e = select(b, a, flip) - p;
+            // Positive inside this triangle.
+            let sg = select(o, -o, flip);
+            let inside = sg * (e.x * (f.y - p.y) - e.y * (f.x - p.x));
             if ((in.kind & (256u << i)) != 0u) {
-                d = max(d, s);
-            } else if (s > 0.0) {
+                let l = length(e);
+                if (l > 1e-6) {
+                    dp = max(dp, -inside / l);
+                }
+            } else if (inside < 0.0 || (inside == 0.0 && sg < 0.0)) {
                 discard;
             }
         }
-        if (d < -1e29) {
-            d = -1.0;
-        }
+        // Back to world units for the coverage below; no outer edge: fully inside.
+        d = select(dp * view.px, -1.0, dp < -1e29);
     } else {
         discard;
     }
