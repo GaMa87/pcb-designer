@@ -135,7 +135,13 @@ impl<T> Prompt<T> {
             ui.add_space(12.0);
             let selection = self.selection();
             ui.horizontal(|ui| {
-                if ui.button(&self.primary).clicked() {
+                // The default (Enter) in the accent colour.
+                let primary = if self.default_primary {
+                    theme::accent_button(ui, &self.primary)
+                } else {
+                    ui.button(&self.primary)
+                };
+                if primary.clicked() {
                     answer = Some(Answer::Primary);
                 }
                 if let Some(selected) = &self.selected

@@ -2325,7 +2325,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   waited). A script's `dialog PATH` / `dialog cancel` step answers the next dialog
   (`Dialog::answered`) instead of showing it, so saves can be tested headlessly.
 - **Question dialogs** (`ask.rs`) are in-app modals (`theme::dialog`, `Prompt<T>`),
-  never `rfd::MessageDialog`. Gotcha: `rfd`'s Linux portal backend shells out to `zenity`
+  never `rfd::MessageDialog`. The button Enter picks (`default_primary`) is drawn with
+  `theme::accent_button`; destructive confirms have none. Gotcha: `rfd`'s Linux portal backend shells out to `zenity`
   for message boxes and silently returns `Cancel` when `zenity` isn't installed, which
   blocked closing the app whenever anything was modified. Window close (`handle_close`
   in `eframe::App::logic`, so occluded/minimized closes are caught too) cancels the close

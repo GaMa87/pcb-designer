@@ -20,6 +20,25 @@ pub fn accent() -> Color32 {
     if dark() { Color32::from_rgb(0x4c, 0x9a, 0xff) } else { Color32::from_rgb(0x1f, 0x6f, 0xe0) }
 }
 
+/// A button filled in the accent colour: the default of a dialog (the one Enter picks).
+pub fn accent_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        let fill = accent();
+        for (state, fill) in [
+            (&mut w.inactive, fill),
+            (&mut w.hovered, fill.lerp_to_gamma(Color32::WHITE, 0.15)),
+            (&mut w.active, fill.lerp_to_gamma(Color32::BLACK, 0.15)),
+        ] {
+            state.weak_bg_fill = fill;
+            state.bg_fill = fill;
+            state.fg_stroke.color = Color32::WHITE;
+        }
+        ui.button(text)
+    })
+    .inner
+}
+
 pub fn panel() -> Color32 {
     if dark() { Color32::from_rgb(0x1e, 0x21, 0x27) } else { Color32::from_rgb(0xf2, 0xf2, 0xf4) }
 }
