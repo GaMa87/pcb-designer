@@ -328,7 +328,7 @@ pub fn import_label(n: usize) -> String {
 
 /// The search field (lists hand the focus back to it on Esc).
 pub fn search_id() -> egui::Id {
-    egui::Id::unique("kicad_search")
+    crate::ids::unique("kicad_search")
 }
 
 impl KicadImport {
@@ -997,7 +997,7 @@ impl<'a> KicadUi<'a> {
                 ui.set_min_height(height);
                 nav_list::show(
                     ui,
-                    egui::Id::unique("kicad_results"),
+                    crate::ids::unique("kicad_results"),
                     results.len(),
                     selected,
                     height,
@@ -1112,7 +1112,7 @@ fn footprints_ui(ui: &mut egui::Ui, p: &mut Pick, selected: Option<&str>) -> (Op
     let show_missing = p.show_missing;
     let listed: Vec<usize> = (0..p.candidates.len()).filter(|&i| p.candidates[i].listed(show_missing)).collect();
     let current = listed.iter().position(|&i| selected == Some(p.candidates[i].name.as_str()));
-    let id = egui::Id::unique(("kicad_fps", &p.symbol));
+    let id = crate::ids::unique(("kicad_fps", &p.symbol));
     let candidates = &mut p.candidates;
     let out = egui::Frame::NONE
         .fill(theme::panel_dark())

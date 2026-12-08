@@ -706,7 +706,7 @@ impl ItemEditor<'_> {
                 &[b(Tool::Measure, Icon::Measure, "Measure distances between two points.", Action::ToolMeasure)]
             }
         };
-        let id = egui::Id::unique(("item_toolbar", self.tab.id));
+        let id = crate::ids::unique(("item_toolbar", self.tab.id));
         let groups: Vec<&[ToolButton<Tool>]> =
             [&select[..], &connect[..], &draw[..], measure].into_iter().filter(|g| !g.is_empty()).collect();
         let (chosen, _) = toolbar::strip(ui, rect, id, &groups, self.tab.placer.tool, keymap);

@@ -124,7 +124,7 @@ impl<T> Prompt<T> {
     pub fn ui(&mut self, ctx: &egui::Context) -> Option<Answer> {
         let mut answer = None;
         let title = self.title.clone();
-        let modal = theme::dialog(ctx, egui::Id::unique("ask"), &title, 420.0, |ui| {
+        let modal = theme::dialog(ctx, crate::ids::unique("ask"), &title, 420.0, |ui| {
             ui.label(&self.description);
             if !self.checks.is_empty() {
                 ui.add_space(8.0);

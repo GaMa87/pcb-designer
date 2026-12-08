@@ -229,11 +229,11 @@ const PREVIEW_HEIGHT: f32 = 200.0;
 const INDENT: f32 = 12.0;
 
 fn search_id() -> Id {
-    Id::unique("parts_search")
+    crate::ids::unique("parts_search")
 }
 
 fn list_id() -> Id {
-    Id::unique("parts_list")
+    crate::ids::unique("parts_list")
 }
 
 #[derive(Default)]

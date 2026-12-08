@@ -254,7 +254,7 @@ pub fn form_scope<R>(
     salt: impl std::hash::Hash + std::fmt::Debug,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    let key = egui::Id::unique(("form_scope", salt));
+    let key = crate::ids::unique(("form_scope", salt));
     let last: Option<f32> = ui.data(|d| d.get_temp(key));
     let cap = (ui.available_width() * LABEL_SHARE).max(60.0);
     let outer = SCOPE.replace(Some(Scope {
@@ -880,7 +880,7 @@ impl SiFields {
         empty: &str,
         width: f32,
     ) -> Option<Option<f64>> {
-        let id = egui::Id::unique(salt);
+        let id = crate::ids::unique(salt);
         let shown = value.map_or(String::new(), |v| si::format(v, unit));
         let bad = self.invalid.get(&id).cloned();
         let width = value_width(ui).unwrap_or(width);

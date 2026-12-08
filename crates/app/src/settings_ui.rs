@@ -258,7 +258,7 @@ enum PathField {
 }
 
 fn search_id() -> egui::Id {
-    egui::Id::unique("settings_search")
+    crate::ids::unique("settings_search")
 }
 
 impl SettingsWindow {

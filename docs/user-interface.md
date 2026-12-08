@@ -25,7 +25,19 @@ system's title bar.
 
 ## Several windows
 
-A window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
+**View → Move tab to new window** (also in a tab's right-click menu) gives the tab you
+work on a window of its own, for a second monitor: the board next to the schematic, a
+plot next to its circuit. It is the same project: an edit in one window shows in the
+others at once, undo is shared, and selecting a part in one window selects it in the
+others (its footprint for a symbol, and the other way round). Each window has its own
+tabs, panels, tools and zoom. Closing such a window closes its tabs; opening them again
+from the Project panel shows them in the window you do it in. Opening another project,
+saving, exporting, the settings and quitting are carried out by the project's first
+window, whichever window the command comes from; the first window closes the others
+when it closes or opens another project. A window's only tab can't be moved out. Not in
+the browser.
+
+A project's windows aside, a window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
 opens another one with a new project; on macOS the Dock icon's menu has **New Window**
 too. **Open project…**, **Open recent** and **Open example** ask whether to open the
 project in this window or a new one, unless the window shows a new project nothing was

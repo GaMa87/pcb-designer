@@ -799,7 +799,7 @@ fn draw(
         egui::Tooltip::always_open(
             ui.ctx().clone(),
             ui.layer_id(),
-            egui::Id::unique("plot_hover"),
+            crate::ids::unique("plot_hover"),
             egui::PopupAnchor::Pointer,
         )
         .gap(12.0)

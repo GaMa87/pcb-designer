@@ -313,7 +313,7 @@ impl SimPanel {
             match &mut step.values {
                 StepValues::List { values } => {
                     label(ui, "List");
-                    let key = egui::Id::unique(("sim_step_list", id));
+                    let key = crate::ids::unique(("sim_step_list", id));
                     let shown = values.iter().map(|v| si::format(*v, unit)).collect::<Vec<_>>().join(", ");
                     let (_, text) = crate::fields::committed(ui, key, &shown, false, |e| {
                         e.desired_width(160.0).hint_text("1k, 2.2k, 4.7k")
@@ -512,7 +512,7 @@ impl SimPanel {
             }
             ui.add_space(4.0);
             label(ui, "Extra SPICE lines (.param, .options, models)");
-            let id = egui::Id::unique("sim_extra");
+            let id = crate::ids::unique("sim_extra");
             let (_, text) = crate::fields::committed(ui, id, &setup.extra, true, |e| {
                 e.code_editor().desired_rows(3).desired_width(f32::INFINITY)
             });
@@ -1012,7 +1012,7 @@ impl<'r> SimUi<'r> {
         // Column widths: the check boxes and values at their size, the signal the rest.
         let gap = 14.0;
         // A check box's width (its frame and padding), as measured the last frame.
-        let check_id = egui::Id::unique("sim_results_check");
+        let check_id = crate::ids::unique("sim_results_check");
         let check: f32 = ui.data(|d| d.get_temp(check_id)).unwrap_or(ui.spacing().interact_size.y);
         let mut check_seen = 0.0f32;
         let text_width = |ui: &Ui, t: &str, style: egui::TextStyle| {

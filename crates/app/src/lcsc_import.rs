@@ -348,7 +348,7 @@ impl LcscImport {
                 ui.set_min_height(height);
                 nav_list::show(
                     ui,
-                    egui::Id::unique("lcsc_results"),
+                    crate::ids::unique("lcsc_results"),
                     hits.len(),
                     selected,
                     height,

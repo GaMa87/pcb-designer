@@ -1950,6 +1950,55 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   convert step. Tests fill a cache with `easyeda::samples` (hand-made documents) and point
   the API at an unreachable address.
 
+## Windows of a project
+
+- `PcbApp { app: AppState, proj: ProjectState, win: WindowState, more: Vec<WindowState> }`:
+  what the process has once (settings, keymap, agent server, KiCad and LCSC services,
+  native menu, dev script), the open project (session, outputs, recovery slot,
+  remembered tool settings), and its windows: `win` is the first (the root viewport),
+  `more` the others. A new field goes where "would two windows of one project disagree
+  about it?" says.
+- Nearly everything the app does is a method of `WindowCtx {app, proj, win}`: the three
+  borrowed for one window's turn (`PcbApp::ctx` for the first; `more_windows` builds one
+  per other window inside `show_viewport_immediate`). So the same code runs in any
+  window. Callbacks kept for later (`Then`, `OnAsk`) take `&mut WindowCtx<'_>`: write
+  them as closures (`|a| a.export_gerber()`); a method path (`Self::export_gerber`) is
+  tied to one lifetime and doesn't fit.
+- The frame is phases (`WindowCtx::ui`): `begin_frame`, `draw`, `answer_agents`,
+  `follow_project`, `run_simulations`, `dialogs`. The first window **leads**
+  (`WindowCtx::lead`): it alone does what the project and the process need once per
+  frame (agents, `update_connectivity`, simulation runs, outputs, recovery copies,
+  background results, the settings and recovery dialogs). The others run `second_ui`:
+  `begin_frame`, `draw`, `follow_project` (their views, selection, highlights) and
+  `dialogs`, each skipping the lead's share.
+- What is about the project as a whole is the lead's to carry out, because its dialogs
+  and the workspace are there: another window queues it in `AppState::lead_cmds`
+  (closures; `run_action` for New, Open, Save of the project, Settings, the exports;
+  `run_menu_cmd` for recent, examples, KiCad project import and export, Quit).
+  `replace_document` closes the other windows (`close_windows`).
+- A window is made by `move_tab_to_window` (`Action::MoveTabToWindow`, no default key;
+  View menu and the tab's context menu through `Deferred::Detach`): a `WindowState::new`
+  with a tree of that one tab, the source's dock and tool settings. A view's `Pane`
+  goes along (camera, grid, selection), an item tab's `ItemTab` too; the new window's
+  `ViewSet` is its own (undrawn). `AppState::new_windows` hands it to `PcbApp`.
+- Between windows: edits need nothing (every window's `ViewSet` follows the core). The
+  selection is passed on: `sync_selection` publishes a selection made in a window as
+  `ProjectState::selected` (`Selected {seq, window, from, selection}`), and every other
+  window shows it (`show_selection`, the same cross-probe as inside a window; its own
+  `from` view takes the selection itself). Colours: `restyle_editor` bumps
+  `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: the others
+  report `ProjectState::busy_elsewhere`, which the lead counts in the next frame.
+- Keys: each viewport gets its own input. The native menu (macOS) is the process's:
+  it shows the menus of the window with the keyboard (`AppState::focused`), its
+  commands go to that window (`menu_cmds`), and its key equivalents, which the backend
+  only hands to the first window (`raw_input_hook`), are queued for the focused one
+  (`menu_keys`, put into its input in `begin_frame`).
+- Ids: `crate::ids::unique` instead of `egui::Id::unique` (the window drawn is mixed
+  in; `ids::set_window` at the start of each window's frame). Ids from a `Ui` need
+  nothing: every viewport's root `Ui` has its own id, and panels hang off it.
+- The canvases need nothing: `CanvasResources` (one renderer, a GPU scene per canvas
+  id) are in egui-wgpu's callback resources, which all viewports share.
+
 ## Session (`session`)
 
 What one open project is, without a GUI: a crate on `view`, `sim`, `kicad` and `easyeda`,
@@ -2978,14 +3027,27 @@ defers.
 - macOS: more content in the title strip; "Fill" on title double-click (no public API,
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
-- Tabs in several windows (a second monitor): egui viewports, an `egui_tiles` tree per
-  window, "Move to new window" in the tab menu (no cross-window drag in egui), closing a
-  window returning its tabs. Immediate viewports fit `&mut PcbApp` but redraw every window
-  each frame (measure with `--stress`); deferred ones need `Send + Sync` state. `hovered`,
-  `focus`, `active`, the status bar and key routing assume one window; the workspace
-  would save each window's tabs and frame. Desktop only (the browser shows viewports as
-  embedded windows). Prototype first: a canvas in a second viewport (shared wgpu
-  callback resources).
+- Several windows of a project, the rest ("Windows of a project" has what is there):
+  - The workspace file saves only the first window's tabs and frame: the others are
+    gone at the next start. Save a list of windows.
+  - The others keep the system's title bar (the first has our own on macOS and
+    Windows: `title_bar.rs` and `win_title_bar.rs` use the root window's handle) and
+    open at a fixed size.
+  - Dialogs of the project and the process (settings, unsaved changes, the import
+    report, recovery) show in the first window, wherever they were asked for; bring
+    that window to the front, or show them where the command came from.
+  - Agents see the first window's selection and cameras (`AppHost`), not the focused
+    one's.
+  - Closing a window closes its tabs instead of handing them back; no cross-window tab
+    drag (egui has none).
+  - `--script`, `--screenshot` and `--select` drive the first window only, so what
+    happens inside another window is checked by hand (capture one with
+    `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`).
+  - Immediate viewports redraw every window each frame: measure with `--stress` and
+    two windows; deferred ones need `Send + Sync` state.
+  - `DocCore::drag_shove` is a tool setting kept on the core (the last window drawn
+    sets it each frame); make it an argument of the move. One route preview per core:
+    a second window starting to route drops the first's.
 - Several projects in one process (one Dock icon, Cmd+` between project windows, as
   today New window starts another process with its own icon). Builds on the entry above
   (same viewports) and should come with it, so a project's tabs can also spread over
@@ -2999,28 +3061,6 @@ defers.
   and docs too); quit and unsaved-changes prompts across windows; `--screenshot` /
   `--script`. Loses the crash isolation of separate processes. Several days, mostly the
   `PcbApp` split.
-- The rest of the GUI-free session layer ("Session (`session`)" has what is there),
-  before the two entries above (several windows, several projects). In the order it
-  pays off:
-  - What a window edits with is already GUI-free and in one place each, but owned by
-    `PcbApp`: the panes (`Panes`: per view a canvas and its `Interaction`), the placing
-    tools (`SchPlacer`, `PcbPlacer`: one each today, so two windows would share a
-    half-drawn wire), the active view and focus. They move together into the
-    per-window struct of the split below; `mcp::Host::interaction` then answers with
-    the focused window's.
-  - `PcbApp`'s fields are grouped by who they belong to: `app: AppState` (the process:
-    settings, keymap, agent server, KiCad and LCSC services, native menu, the dev
-    script), `proj: ProjectState` (the session, outputs, recovery slot, remembered tool
-    settings) and `win: WindowState` (tiles, `ViewSet`, panes, placing tools, panels,
-    dialogs, status). A new field goes where "would two windows of one project
-    disagree about it?" says. Nearly all methods are `WindowCtx`'s (`{app, proj, win}`
-    borrowed for one window's turn: `PcbApp::ctx`), not `PcbApp`'s, so the same code
-    runs for any window of any project once there are several of `proj` and `win`.
-    Callbacks kept for later (`Then`, `OnAsk`, `confirm_discard`'s) take
-    `&mut WindowCtx<'_>`: write them as closures (`|a| a.export_gerber()`), a method
-    path (`Self::export_gerber`) is tied to one lifetime and doesn't fit. Next: the
-    frame (`WindowCtx::ui`) split into a process tick, a project tick and the window's
-    drawing; then a second viewport. MCP's "which project" is "which session".
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so

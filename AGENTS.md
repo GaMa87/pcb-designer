@@ -133,8 +133,11 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
   only the keyboard settings' shortcut chips are small. Menus draw buttons without a
   background: a menu that wants real buttons draws them with the global style
   (`toolbar::layer_menu`).
-- **egui 0.37 deprecations:** use `Id::unique` / `IdSalt` instead of `Id::new`, and
-  `ui.scope_id()` instead of `ui.id()`.
+- **egui 0.37 deprecations:** use `IdSalt` instead of `Id::new`, and `ui.scope_id()`
+  instead of `ui.id()`.
+- **Ids from a name alone:** `crate::ids::unique(…)`, never `egui::Id::unique(…)`: a
+  project can have several windows, and a global id would make them share scroll
+  positions and carets. Ids made from a `Ui` are per window already.
 
 ## Seeing the app
 

@@ -35,7 +35,7 @@ impl NamePrompt {
             SchPrompt::BusName { .. } => "Name the bus",
             SchPrompt::EntryNet { .. } => "Name the signal",
         };
-        let modal = theme::dialog(ctx, egui::Id::unique("name_prompt"), title, 380.0, |ui| {
+        let modal = theme::dialog(ctx, crate::ids::unique("name_prompt"), title, 380.0, |ui| {
             let valid = self.prompt.check(&self.text);
             match &self.prompt {
                 SchPrompt::BusName { .. } => {

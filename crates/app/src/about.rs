@@ -47,7 +47,7 @@ impl About {
         self.poll(ctx);
         let icon = self.icon.get_or_insert_with(|| crate::icons::app_icon(ctx, 256)).clone();
         let mut close = false;
-        let modal = theme::dialog(ctx, egui::Id::unique("about"), "About", 340.0, |ui| {
+        let modal = theme::dialog(ctx, crate::ids::unique("about"), "About", 340.0, |ui| {
             ui.vertical_centered(|ui| {
                 ui.add(egui::Image::new((icon.id(), egui::vec2(ICON, ICON))));
                 ui.add_space(6.0);
@@ -61,7 +61,7 @@ impl About {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     // Centred: the row's width is known after the first frame.
-                    let id = egui::Id::unique("about_links");
+                    let id = crate::ids::unique("about_links");
                     let width: f32 = ui.ctx().data(|d| d.get_temp(id)).unwrap_or(0.0);
                     ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
                     let start = ui.cursor().min.x;

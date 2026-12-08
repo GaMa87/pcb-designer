@@ -330,7 +330,7 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         let fit = toolbar::view_buttons(
             ui,
             rect,
-            egui::Id::unique("gerber_view_buttons"),
+            crate::ids::unique("gerber_view_buttons"),
             keymap,
             |ui| toolbar::layer_menu(ui, &mut v.scene, &entries),
             |ui| {
@@ -351,7 +351,7 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
             |measuring: bool, icon, name, about, action| ToolButton::new(measuring, icon, name, about, Some(action));
         let select = [b(false, Icon::Select, "Select", "Point at objects to see what they are.", Action::ToolSelect)];
         let measure = [b(true, Icon::Measure, "Measure", "Measure distances between two points.", Action::ToolMeasure)];
-        let id = egui::Id::unique("gerber_toolbar");
+        let id = crate::ids::unique("gerber_toolbar");
         let (chosen, _) = toolbar::strip(ui, rect, id, &[&select, &measure], pane.measuring, keymap);
         if let Some(on) = chosen {
             pane.measuring = on;
@@ -407,7 +407,7 @@ pub fn gerber_ui(ui: &mut egui::Ui, pane: &mut GerberPane, outdated: bool, keyma
         }
     }
     if outdated || !lines.is_empty() {
-        egui::Area::new(egui::Id::unique("gerber_banner"))
+        egui::Area::new(crate::ids::unique("gerber_banner"))
             .order(egui::Order::Foreground)
             .fixed_pos(egui::pos2(rect.center().x, rect.top() + 10.0))
             .pivot(Align2::CENTER_TOP)

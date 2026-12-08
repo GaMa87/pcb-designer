@@ -18,6 +18,8 @@ pub enum Action {
     New,
     /// Another window: a second instance of the app with a new project (desktop).
     NewWindow,
+    /// The tab worked on moves into a window of its own (of the same project).
+    MoveTabToWindow,
     Open,
     Save,
     SaveAs,
@@ -119,6 +121,7 @@ impl Action {
     pub const ALL: &[Action] = &[
         Action::New,
         Action::NewWindow,
+        Action::MoveTabToWindow,
         Action::Open,
         Action::Save,
         Action::SaveAs,
@@ -210,6 +213,7 @@ impl Action {
         match self {
             Action::New => "New project",
             Action::NewWindow => "New window",
+            Action::MoveTabToWindow => "Move tab to new window",
             Action::Open => "Open project",
             Action::Save => "Save",
             Action::SaveAs => "Save as",
@@ -350,7 +354,7 @@ impl Action {
 
     /// Whether this build has the action (the Files panel is the browser's).
     pub fn available(self) -> bool {
-        if self == Action::NewWindow {
+        if matches!(self, Action::NewWindow | Action::MoveTabToWindow) {
             return !cfg!(target_arch = "wasm32");
         }
         crate::dock::Panel::of_action(self).is_none_or(|p| p.available())
@@ -513,6 +517,7 @@ impl Default for Keymap {
         let bindings = [
             (Action::New, vec![S::cmd(Key::N)]),
             (Action::NewWindow, vec![S::cmd_shift(Key::N)]),
+            (Action::MoveTabToWindow, vec![]),
             (Action::Open, vec![S::cmd(Key::O)]),
             (Action::Save, vec![S::cmd(Key::S)]),
             (Action::SaveAs, vec![S::cmd_shift(Key::S)]),
@@ -690,6 +695,7 @@ mod tests {
             Action::ShowSimNetlist,
             Action::ShowSimPlot,
             Action::ExportSchematicPdf,
+            Action::MoveTabToWindow,
         ];
         for a in Action::ALL.iter().filter(|a| !unbound.contains(a)) {
             assert!(!map.shortcuts(*a).is_empty(), "{a:?} has no default shortcut");

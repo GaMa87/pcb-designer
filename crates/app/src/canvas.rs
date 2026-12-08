@@ -147,7 +147,7 @@ impl Canvas {
         egui::Tooltip::always_open(
             ui.ctx().clone(),
             ui.layer_id(),
-            egui::Id::unique("canvas_flash"),
+            crate::ids::unique("canvas_flash"),
             egui::PopupAnchor::Pointer,
         )
         .gap(14.0)

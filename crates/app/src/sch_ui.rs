@@ -103,7 +103,7 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
     )];
     let placing: &[ToolButton<Pick>] = if sch.tool() == SchTool::Place { &place } else { &[] };
     let sim: &[ToolButton<Pick>] = if sim || sch.tool() == SchTool::Probe { &simulation } else { &[] };
-    let id = egui::Id::unique("sch_toolbar");
+    let id = crate::ids::unique("sch_toolbar");
     let current = Pick::Tool(sch.tool());
     let (chosen, _) = toolbar::strip(ui, canvas, id, &[&select, &draw, sim, placing], current, keymap);
     chosen.filter(|&t| t != Pick::Tool(SchTool::Place))

@@ -210,7 +210,7 @@ pub fn window<R>(
 
 /// The id of a [`window`]'s area (for its size).
 pub fn window_id(title: &str) -> egui::Id {
-    egui::Id::unique(("theme_window", title))
+    crate::ids::unique(("theme_window", title))
 }
 
 /// A [`window`] with a minimum size.

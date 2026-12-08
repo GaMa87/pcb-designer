@@ -401,7 +401,7 @@ fn mapping_ui(
     pads.sort_by(|a, b| natural_cmp(&a.name, &b.name));
     let connected = variant.connections.len();
     // What the last "Map by name" left unconnected.
-    let report_key = egui::Id::unique(("map_by_name", variant.id));
+    let report_key = crate::ids::unique(("map_by_name", variant.id));
     ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(format!("{connected} of {} pads connected", pads.len())).color(theme::text_dim()));
         {

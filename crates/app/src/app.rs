@@ -228,7 +228,7 @@ fn pick_menu(ui: &egui::Ui, pane: &mut Pane, target: &mut view::ProjectTarget<'_
     let Some(menu) = &pane.pick else { return };
     let mut hovered = None;
     let mut chosen = None;
-    let area = egui::Area::new(egui::Id::unique("pick_menu"))
+    let area = egui::Area::new(crate::ids::unique("pick_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(menu.pos + egui::vec2(8.0, 8.0))
         .show(ui.ctx(), |ui| {
@@ -289,6 +289,18 @@ impl Panes {
             }
         };
         &mut self.list[i]
+    }
+
+    /// Take the pane of `view` out (it moves to another window with its tab).
+    fn take(&mut self, view: ViewId) -> Option<Pane> {
+        let i = self.list.iter().position(|p| p.view == view)?;
+        Some(self.list.remove(i))
+    }
+
+    /// Put in a pane taken from another window, in place of the one for its view.
+    fn put(&mut self, pane: Pane) {
+        self.list.retain(|p| p.view != pane.view);
+        self.list.push(pane);
     }
 
     pub fn find(&self, view: ViewId) -> Option<&Pane> {
@@ -419,6 +431,8 @@ type HighlightKey = (ViewId, Vec<ObjectId>, Vec<ObjectId>, u64, Option<String>);
 enum Deferred {
     /// A tab's close button was clicked.
     Close(Tab),
+    /// "Move to new window" in a tab's menu.
+    Detach(Tab),
     /// A sheet symbol was double-clicked: open its sheet.
     EnterSheet(Id),
     Gerber(GerberAct),
@@ -461,13 +475,32 @@ pub struct PcbApp {
     app: AppState,
     /// The open project.
     proj: ProjectState,
-    /// The window (its tabs, panes, panels and dialogs).
+    /// The first window (its tabs, panes, panels and dialogs): it leads the project.
     win: WindowState,
+    /// The project's other windows.
+    more: Vec<WindowState>,
 }
 
 /// What the process has once: the settings, the services shared by all projects, the
 /// agent server, and what drives the app from outside (the native menu, a script).
 struct AppState {
+    /// Windows made this frame (a tab moved out of one): the app takes them after it.
+    new_windows: Vec<WindowState>,
+    /// How many windows were made, for their ids.
+    window_count: u64,
+    /// The project was replaced: its other windows close.
+    close_windows: bool,
+    /// The window that has the keyboard, or had it last: the native menu's commands
+    /// are for it.
+    focused: egui::ViewportId,
+    /// Key equivalents picked in the native menu for a window that is not the first:
+    /// it takes them as its input (the first gets them from the backend).
+    menu_keys: Vec<egui::Event>,
+    /// Commands a second window got that are the first one's to carry out: what
+    /// replaces or saves the project, the settings, quitting.
+    lead_cmds: Vec<Then>,
+    /// Goes up when colours change: every window redraws in them when it sees it.
+    style_epoch: u64,
     screenshot: Option<(String, u32)>,
     keymap: Keymap,
     settings: Settings,
@@ -495,8 +528,23 @@ struct AppState {
     pointer_filter: crate::pointer_filter::PointerFilter,
 }
 
+/// A selection made in a view of one window, for the project's other windows.
+#[derive(Clone)]
+struct Selected {
+    /// Counts the selections made.
+    seq: u64,
+    window: egui::ViewportId,
+    from: ViewId,
+    selection: Vec<ObjectId>,
+}
+
 /// One open project, without what a window shows of it.
 struct ProjectState {
+    /// The selection made last, in whichever window: the others show its counterparts
+    /// too (a part selected on the schematic in one window, its footprint in another).
+    selected: Option<Selected>,
+    /// An interaction is going on in a window other than the first (a drag, a route).
+    busy_elsewhere: bool,
     /// The project: its document, edited as the Project Library in its tab (key
     /// [`PROJECT_LIB`]) and as schematic and board in the panes.
     /// The project and its loaded libraries, without GUI state (`session::Session`).
@@ -519,6 +567,12 @@ struct ProjectState {
 
 /// One window of a project: its tabs and what is in them, its panels and dialogs.
 struct WindowState {
+    /// The OS window (`ROOT`: the one the process started with).
+    id: egui::ViewportId,
+    /// The colours it is drawn in ([`AppState::style_epoch`]).
+    styled: u64,
+    /// The selection of the project it shows ([`Selected::seq`]).
+    selection_seen: u64,
     /// The project's revision this window has followed (selections and tabs are
     /// brought in line when it moves).
     revision: u64,
@@ -702,6 +756,13 @@ impl PcbApp {
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let mut me = Self {
             app: AppState {
+                new_windows: Vec::new(),
+                window_count: 0,
+                close_windows: false,
+                focused: egui::ViewportId::ROOT,
+                menu_keys: Vec::new(),
+                lead_cmds: Vec::new(),
+                style_epoch: 0,
                 egui_ctx: cc.egui_ctx.clone(),
                 recover: Vec::new(),
                 screenshot: opts.screenshot.map(|p| (p, opts.screenshot_frames)),
@@ -721,6 +782,8 @@ impl PcbApp {
                 pointer_filter: Default::default(),
             },
             proj: ProjectState {
+                selected: None,
+                busy_elsewhere: false,
                 session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
                 recovery: None,
                 outputs: Outputs::default(),
@@ -731,59 +794,11 @@ impl PcbApp {
                 import_report,
             },
             win: WindowState {
-                revision: u64::MAX,
-                tree,
-                views: view::ViewSet::undrawn(),
-                project_tabs: LibTabs::new(PROJECT_LIB),
-                lib_tabs: Vec::new(),
-                panes: Panes::new(),
-                active: root,
-                last_sheet: root.sheet(),
-                focus: Focus::Project,
-                deferred: Vec::new(),
-                file_dialog: Dialog::default(),
-                tab_clock: 0,
-                message_tab: messages::Category::default(),
-                messages_open: false,
-                paste_text: None,
-                copy_out: None,
-                carry_clip: None,
-                part_drag: None,
-                hovered: None,
-                properties: Properties::default(),
-                window_focused: true,
-                gerber: GerberPane::default(),
-                view_groups: Vec::new(),
                 status,
-                title: String::new(),
-                allow_close: false,
-                closing: None,
-                ask: None,
-                nets: NetsPanel::default(),
-                sim: SimPanel::default(),
-                parts: Default::default(),
-                dock_drag: None,
-                drop_zones: Vec::new(),
-                kicad,
-                sch,
-                name_prompt: None,
-                sheet_picker: None,
-                about: None,
-                array_dock: None,
-                saved_dock: Dock::default(),
-                dock,
                 window_state: opts.window,
-                project_tree: ProjectPanel::default(),
-                rename: None,
-                #[cfg(target_arch = "wasm32")]
-                files: Default::default(),
-                unseen: Unseen::default(),
-                pcb,
-                probe_key: None,
-                synced: Vec::new(),
-                #[cfg(any(target_os = "macos", windows))]
-                title_bar: Default::default(),
+                ..WindowState::new(egui::ViewportId::ROOT, tree, root, kicad, (sch, pcb), dock)
             },
+            more: Vec::new(),
         };
         let mut app = me.ctx();
         match opts.script.as_deref().map(Script::parse) {
@@ -906,6 +921,77 @@ impl PcbApp {
     /// The window at work, with its project and what the process shares.
     fn ctx(&mut self) -> WindowCtx<'_> {
         WindowCtx { app: &mut self.app, proj: &mut self.proj, win: &mut self.win }
+    }
+}
+
+impl WindowState {
+    /// A window showing `tree`, whose view worked on is `first`; `tools` are its
+    /// placing tools, `dock` its panels.
+    fn new(
+        id: egui::ViewportId,
+        tree: Tree<Tab>,
+        first: ViewId,
+        kicad: KicadImport,
+        (sch, pcb): (SchPlacer, PcbPlacer),
+        dock: Dock,
+    ) -> Self {
+        WindowState {
+            id,
+            styled: 0,
+            selection_seen: 0,
+            revision: u64::MAX,
+            tree,
+            views: view::ViewSet::undrawn(),
+            project_tabs: LibTabs::new(PROJECT_LIB),
+            lib_tabs: Vec::new(),
+            panes: Panes::new(),
+            active: first,
+            last_sheet: first.sheet(),
+            focus: Focus::Project,
+            deferred: Vec::new(),
+            file_dialog: Dialog::default(),
+            tab_clock: 0,
+            message_tab: messages::Category::default(),
+            messages_open: false,
+            paste_text: None,
+            copy_out: None,
+            carry_clip: None,
+            part_drag: None,
+            hovered: None,
+            properties: Properties::default(),
+            window_focused: true,
+            gerber: GerberPane::default(),
+            view_groups: Vec::new(),
+            title: String::new(),
+            allow_close: false,
+            closing: None,
+            ask: None,
+            nets: NetsPanel::default(),
+            sim: SimPanel::default(),
+            parts: Default::default(),
+            dock_drag: None,
+            drop_zones: Vec::new(),
+            kicad,
+            sch,
+            name_prompt: None,
+            sheet_picker: None,
+            about: None,
+            array_dock: None,
+            saved_dock: Dock::default(),
+            dock,
+            project_tree: ProjectPanel::default(),
+            rename: None,
+            #[cfg(target_arch = "wasm32")]
+            files: Default::default(),
+            unseen: Unseen::default(),
+            pcb,
+            probe_key: None,
+            synced: Vec::new(),
+            #[cfg(any(target_os = "macos", windows))]
+            title_bar: Default::default(),
+            status: None,
+            window_state: None,
+        }
     }
 }
 
@@ -1356,7 +1442,8 @@ impl WindowCtx<'_> {
         let Some(ws) = Workspace::load(&dir) else { return };
         self.refresh_outputs();
         if let Some(layout) = &ws.layout
-            && let Some(tree) = workspace::tree_of(layout, egui::Id::unique("main_tree"), &mut |r| self.open_tab_ref(r))
+            && let Some(tree) =
+                workspace::tree_of(layout, crate::ids::unique("main_tree"), &mut |r| self.open_tab_ref(r))
         {
             self.win.tree = tree;
             self.win.view_groups.clear();
@@ -1443,6 +1530,7 @@ impl WindowCtx<'_> {
         let old_root = ViewId::root(self.doc().project());
         self.win.project_tabs = LibTabs::new(PROJECT_LIB);
         self.proj.session.replace_project(doc);
+        self.app.close_windows = true;
         self.win.views = view::ViewSet::undrawn();
         self.sync_libraries();
         // The new root sheet takes the old one's tab; tabs of other sheets close.
@@ -1789,7 +1877,7 @@ impl WindowCtx<'_> {
     fn import_report_ui(&mut self, ctx: &egui::Context) {
         let Some(r) = &self.proj.import_report else { return };
         let mut close = false;
-        let modal = theme::dialog(ctx, egui::Id::unique("kicad_import_report"), &r.title, 520.0, |ui| {
+        let modal = theme::dialog(ctx, crate::ids::unique("kicad_import_report"), &r.title, 520.0, |ui| {
             if let Some(summary) = &r.summary {
                 let color = if r.errors.is_empty() { theme::success() } else { theme::warn() };
                 ui.label(RichText::new(summary).color(color));
@@ -1865,7 +1953,7 @@ impl WindowCtx<'_> {
     fn recovery_ui(&mut self, ctx: &egui::Context) {
         let Some(e) = self.app.recover.first() else { return };
         let mut answer = None;
-        theme::dialog(ctx, egui::Id::unique("recovery"), "Recover unsaved changes", 460.0, |ui| {
+        theme::dialog(ctx, crate::ids::unique("recovery"), "Recover unsaved changes", 460.0, |ui| {
             ui.label(format!("PCB Designer quit without saving the changes to \"{}\".", e.meta.name));
             let place = e.meta.project.as_ref().map_or("never saved".into(), |p| p.display().to_string());
             ui.label(RichText::new(format!("Recovery copy from {} · {place}", e.age())).color(theme::text_dim()));
@@ -1946,8 +2034,28 @@ impl WindowCtx<'_> {
         }
     }
 
-    /// Redraw what `editor`'s theme shows in its current colours.
+    /// The colours of `editor` changed: this window redraws in them now, the others
+    /// when they see it ([`WindowCtx::follow_style`]).
     fn restyle_editor(&mut self, editor: view::style::Editor) {
+        self.restyle_window(editor);
+        self.app.style_epoch += 1;
+        self.win.styled = self.app.style_epoch;
+    }
+
+    /// Colours changed in another window: redraw in them.
+    fn follow_style(&mut self, ctx: &egui::Context) {
+        if self.win.styled == self.app.style_epoch {
+            return;
+        }
+        self.win.styled = self.app.style_epoch;
+        theme::apply_to_window(ctx);
+        for e in view::style::Editor::ALL {
+            self.restyle_window(e);
+        }
+    }
+
+    /// Redraw what `editor`'s theme shows in this window in its current colours.
+    fn restyle_window(&mut self, editor: view::style::Editor) {
         use view::style::Editor;
         for pane in self.win.panes.iter_mut().filter(|p| view::view::editor_of(p.view.kind()) == editor) {
             pane.canvas.restyle(editor);
@@ -3029,7 +3137,7 @@ impl WindowCtx<'_> {
             None => {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Some(pos) = ctx.pointer_latest_pos() {
-                    egui::Area::new(egui::Id::unique("part_drag"))
+                    egui::Area::new(crate::ids::unique("part_drag"))
                         .order(egui::Order::Tooltip)
                         .fixed_pos(pos + egui::vec2(14.0, 10.0))
                         .interactable(false)
@@ -3190,6 +3298,12 @@ impl WindowCtx<'_> {
     /// sheets'. Switching views changes nothing: the view switched to holds the
     /// counterpart already.
     fn sync_selection(&mut self) {
+        // What was selected in another window of the project is shown here as well.
+        let elsewhere = self.proj.selected.as_ref().filter(|s| s.seq != self.win.selection_seen);
+        if let Some(s) = elsewhere.filter(|s| s.window != self.win.id).cloned() {
+            self.win.selection_seen = s.seq;
+            return self.show_selection(s.from, &s.selection, true);
+        }
         let known = |synced: &[(ViewId, Vec<ObjectId>)], view: ViewId| {
             synced.iter().find(|(v, _)| *v == view).map_or(&[][..], |(_, s)| s.as_slice()).to_vec()
         };
@@ -3202,9 +3316,22 @@ impl WindowCtx<'_> {
             },
         };
         let selection = self.win.panes.selection(from);
+        self.show_selection(from, &selection, false);
+        // The project's other windows follow (the next time they are drawn).
+        let seq = self.proj.selected.as_ref().map_or(1, |s| s.seq + 1);
+        self.proj.selected = Some(Selected { seq, window: self.win.id, from, selection });
+        self.win.selection_seen = seq;
+        self.app.egui_ctx.request_repaint();
+    }
+
+    /// Select in this window's views the counterpart of `selection` in view `from`.
+    /// `elsewhere`: it was made in another window, so this window's `from` view (if it
+    /// shows it too) takes the selection itself.
+    fn show_selection(&mut self, from: ViewId, selection: &[ObjectId], elsewhere: bool) {
         let doc = &mut self.proj.session.project.doc;
-        let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), &selection);
-        let mut views: Vec<ViewId> = self.win.panes.iter().map(|p| p.view).filter(|&v| v != from).collect();
+        let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), selection);
+        let shown = self.win.panes.iter().map(|p| p.view);
+        let mut views: Vec<ViewId> = shown.filter(|&v| v != from || elsewhere).collect();
         // Sheets not shown yet hold their part too.
         if from == ViewId::Board {
             let sch = &doc.project().schematic;
@@ -3215,7 +3342,10 @@ impl WindowCtx<'_> {
             }
         }
         for view in views {
-            let ids = view::probe::synced_selection(doc.project(), from, &probe, view);
+            let ids = match view == from {
+                true => selection.to_vec(),
+                false => view::probe::synced_selection(doc.project(), from, &probe, view),
+            };
             let pane = self.win.panes.get(view);
             if pane.it.selection != ids {
                 pane.it.set_selection(&mut self.win.views.target(doc, view), ids);
@@ -3675,6 +3805,31 @@ impl WindowCtx<'_> {
 
     fn run_action(&mut self, action: Action) {
         self.commit_text_edit();
+        if action == Action::MoveTabToWindow {
+            return self.move_tab_to_window(None);
+        }
+        // What is about the project as a whole is the first window's to do.
+        if !self.lead() {
+            let for_lead = match action {
+                Action::New
+                | Action::NewWindow
+                | Action::Open
+                | Action::Settings
+                | Action::ExportGerber
+                | Action::ExportSchematicPdf => true,
+                // A library's tab saves its library, here.
+                Action::Save | Action::SaveAs => self.win.focus.item().is_none(),
+                _ => false,
+            };
+            if for_lead {
+                return self.app.lead_cmds.push(Box::new(move |a| match action {
+                    Action::Save | Action::SaveAs => {
+                        a.save(action == Action::SaveAs, None);
+                    }
+                    _ => a.run_action(action),
+                }));
+            }
+        }
         if let Some(panel) = Panel::of_action(action) {
             return self.win.dock.toggle(panel);
         }
@@ -3745,6 +3900,8 @@ impl WindowCtx<'_> {
         let key_action = match action {
             Action::New => return self.new_document(),
             Action::NewWindow => return self.new_window(),
+            // Done before anything else (above).
+            Action::MoveTabToWindow => return,
             Action::Settings => {
                 self.app.settings_win.show(None, &mut self.app.settings);
                 return;
@@ -3884,6 +4041,7 @@ impl WindowCtx<'_> {
         match action {
             Action::New
             | Action::NewWindow
+            | Action::MoveTabToWindow
             | Action::Open
             | Action::Settings
             | Action::ExportGerber
@@ -3952,6 +4110,7 @@ impl WindowCtx<'_> {
             Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => None,
             Action::New
             | Action::NewWindow
+            | Action::MoveTabToWindow
             | Action::Open
             | Action::Save
             | Action::SaveAs
@@ -4022,7 +4181,9 @@ impl WindowCtx<'_> {
     // Panels
 
     /// The main menu: in the system menu bar on macOS, else a bar atop the window.
-    fn main_menu(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, gap: i8) {
+    /// `frame`: the first window's (`None` in the others, which keep the system's title
+    /// bar).
+    fn main_menu(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>, gap: i8) {
         let margin = |top| {
             egui::Frame::NONE.fill(theme::window_bg()).inner_margin(egui::Margin {
                 left: 8,
@@ -4035,11 +4196,17 @@ impl WindowCtx<'_> {
         if cfg!(target_os = "macos") {
             #[cfg(target_os = "macos")]
             {
-                self.app.native_menu.sync(self.menus(true));
+                // The system menu bar shows the menus of the window with the keyboard.
+                if self.app.focused == self.win.id {
+                    self.app.native_menu.sync(self.menus(true));
+                }
                 // Our own title strip, unless full screen hides the title bar.
-                let chrome = title_bar::chrome(frame).unwrap_or(title_bar::Chrome::DEFAULT);
+                let chrome = frame.map(|f| title_bar::chrome(f).unwrap_or(title_bar::Chrome::DEFAULT));
                 let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
-                if !fullscreen && chrome.height > 0.0 {
+                if let (Some(frame), Some(chrome)) = (frame, chrome)
+                    && !fullscreen
+                    && chrome.height > 0.0
+                {
                     let edited = self.doc().is_modified();
                     title_bar::set_document_edited(frame, edited);
                     let name = self.project_name();
@@ -4053,12 +4220,18 @@ impl WindowCtx<'_> {
             let menus = self.menus(false);
             // Windows: the menus in our own title strip (`win_title_bar.rs`).
             #[cfg(windows)]
-            let picked = {
-                let (name, edited) = (self.project_name(), self.doc().is_modified());
-                self.win.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
+            let picked = match frame {
+                Some(frame) => {
+                    let (name, edited) = (self.project_name(), self.doc().is_modified());
+                    self.win.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
+                }
+                None => panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner,
             };
             #[cfg(not(windows))]
-            let picked = panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner;
+            let picked = {
+                let _ = frame;
+                panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner
+            };
             if let Some(cmd) = picked {
                 self.run_menu_cmd(ui.ctx(), cmd);
             }
@@ -4091,6 +4264,27 @@ impl WindowCtx<'_> {
     }
 
     fn run_menu_cmd(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        // What replaces the project or ends the app is the first window's to do.
+        if !self.lead()
+            && matches!(
+                cmd,
+                Cmd::OpenRecent(_)
+                    | Cmd::OpenExample(_)
+                    | Cmd::ImportKicadProject
+                    | Cmd::ExportKicadProject
+                    | Cmd::Quit
+            )
+        {
+            let ctx = ctx.clone();
+            return self.app.lead_cmds.push(Box::new(move |a| {
+                // Quitting closes the first window, not the one the command came from.
+                let root = egui::ViewportId::ROOT;
+                match cmd {
+                    Cmd::Quit => ctx.send_viewport_cmd_to(root, egui::ViewportCommand::Close),
+                    cmd => a.run_menu_cmd(&ctx, cmd),
+                }
+            }));
+        }
         match cmd {
             Cmd::Action(a) => self.run_action(a),
             Cmd::OpenRecent(p) => self.open_project(&p),
@@ -4834,8 +5028,8 @@ impl WindowCtx<'_> {
             }
         };
         let mut done = None;
-        let modal = theme::dialog(ctx, egui::Id::unique("rename_item"), title, 320.0, |ui| {
-            let id = egui::Id::unique("rename_text");
+        let modal = theme::dialog(ctx, crate::ids::unique("rename_item"), title, 320.0, |ui| {
+            let id = crate::ids::unique("rename_text");
             let edit = ui.add(egui::TextEdit::singleline(&mut r.text).id(id).desired_width(f32::INFINITY));
             if !r.focused {
                 edit.request_focus();
@@ -5039,7 +5233,7 @@ impl WindowCtx<'_> {
             }
             return;
         }
-        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("dock_drag")));
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, crate::ids::unique("dock_drag")));
         if let Some((group, index)) = target
             && let Some(z) = zones.iter().find(|z| z.group == group)
         {
@@ -6078,7 +6272,7 @@ fn device_tip(ui: &egui::Ui, d: &sim::report::Device, stale: bool) {
     egui::Tooltip::always_open(
         ui.ctx().clone(),
         ui.layer_id(),
-        egui::Id::unique("device_tip"),
+        crate::ids::unique("device_tip"),
         egui::PopupAnchor::Pointer,
     )
     .gap(14.0)
@@ -6118,7 +6312,7 @@ fn findings_tip(ui: &egui::Ui, found: &[view::findings::Finding]) {
     egui::Tooltip::always_open(
         ui.ctx().clone(),
         ui.layer_id(),
-        egui::Id::unique("findings_tip"),
+        crate::ids::unique("findings_tip"),
         egui::PopupAnchor::Pointer,
     )
     .gap(14.0)
@@ -6212,7 +6406,7 @@ fn probe_ui(
     egui::Tooltip::always_open(
         ui.ctx().clone(),
         ui.layer_id(),
-        egui::Id::unique("probe_tip"),
+        crate::ids::unique("probe_tip"),
         egui::PopupAnchor::Pointer,
     )
     .gap(14.0)
@@ -6289,7 +6483,7 @@ impl<'a> TreeBehavior<'a> {
         let fit = toolbar::view_buttons(
             ui,
             rect,
-            egui::Id::unique(("view_buttons", view)),
+            crate::ids::unique(("view_buttons", view)),
             self.keymap,
             |ui| toolbar::layer_menu(ui, scene, &entries),
             |ui| {
@@ -6808,6 +7002,15 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                 None => {}
             }
         }
+        if Action::MoveTabToWindow.available()
+            && let Some(tab) = Self::tab_of(tiles, tile_id)
+        {
+            response.context_menu(|ui| {
+                if ui.button("Move to new window").clicked() {
+                    self.deferred.push(Deferred::Detach(tab));
+                }
+            });
+        }
         response
     }
 
@@ -6988,6 +7191,35 @@ impl eframe::App for PcbApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         self.ctx().ui(ui, frame);
+        self.more_windows(ui.ctx());
+    }
+}
+
+impl PcbApp {
+    /// The project's other windows: each an OS window of its own, drawn right after the
+    /// first (one that was closed, or whose project was replaced, goes).
+    fn more_windows(&mut self, ctx: &egui::Context) {
+        self.more.append(&mut self.app.new_windows);
+        if std::mem::take(&mut self.app.close_windows) {
+            self.more.clear();
+        }
+        let mut open = Vec::new();
+        for mut win in std::mem::take(&mut self.more) {
+            let builder = egui::ViewportBuilder::default().with_title(win.title.clone()).with_inner_size(SECOND_WINDOW);
+            let (app, proj) = (&mut self.app, &mut self.proj);
+            let closed = ctx.show_viewport_immediate(win.id, builder, |ui, _| {
+                WindowCtx { app: &mut *app, proj: &mut *proj, win: &mut win }.second_ui(ui)
+            });
+            if closed {
+                if self.app.focused == win.id {
+                    self.app.focused = egui::ViewportId::ROOT;
+                }
+            } else {
+                open.push(win);
+            }
+        }
+        crate::ids::set_window(egui::ViewportId::ROOT);
+        self.more = open;
     }
 }
 
@@ -6998,7 +7230,8 @@ impl WindowCtx<'_> {
         #[cfg(target_os = "macos")]
         for picked in self.app.native_menu.picked() {
             match picked {
-                crate::native_menu::Picked::Key(s) => raw.events.push(s.event()),
+                crate::native_menu::Picked::Key(s) if self.app.focused == self.win.id => raw.events.push(s.event()),
+                crate::native_menu::Picked::Key(s) => self.app.menu_keys.push(s.event()),
                 crate::native_menu::Picked::Cmd(cmd) => self.app.menu_cmds.push(cmd),
             }
         }
@@ -7038,14 +7271,129 @@ impl WindowCtx<'_> {
     /// runs, background results): see the `lead` checks in the phases.
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        crate::ids::set_window(self.win.id);
         self.begin_frame(&ctx);
-        self.draw(ui, frame);
+        self.draw(ui, Some(frame));
         self.answer_agents(&ctx);
         self.follow_project(&ctx);
         self.run_simulations(&ctx);
         self.dialogs(&ctx);
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
+    }
+
+    /// Move `tab` (`None`: the one worked on) into a window of its own, of the same
+    /// project. A window's last tab stays.
+    fn move_tab_to_window(&mut self, tab: Option<Tab>) {
+        let tab = tab.unwrap_or(match self.win.focus {
+            Focus::Project => Tab::View(self.win.active),
+            Focus::Item(id) => Tab::Item(id),
+            Focus::Gerber => Tab::Gerber,
+            Focus::Simulation(a) => Tab::Simulation(a),
+        });
+        let Some(tile) = self.win.tree.tiles.find_pane(&tab) else { return };
+        if self.win.tree.tiles.iter().filter(|(_, t)| matches!(t, Tile::Pane(_))).count() < 2 {
+            return self.set_status("The window's only tab stays in it");
+        }
+        self.commit_text_edit();
+        self.app.window_count += 1;
+        let n = self.app.window_count;
+        let mut tiles = Tiles::default();
+        let pane = tiles.insert_pane(tab);
+        let root = tiles.insert_tab_tile(vec![pane]);
+        let tree = Tree::new(crate::ids::unique(("window_tree", n)), root, tiles);
+        let mut kicad = KicadImport::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            self.app.lcsc.clone(),
+        );
+        kicad.set_lcsc(!self.app.settings.no_lcsc);
+        // The tools start idle, with the settings they have here.
+        let mut tools = (SchPlacer::default(), PcbPlacer::default());
+        tools.0.settings = self.win.sch.settings.clone();
+        tools.1.settings = self.win.pcb.settings.clone();
+        let first = match tab {
+            Tab::View(view) => view,
+            _ => self.sheet_view(),
+        };
+        let id = egui::ViewportId::from_hash_of(("window", n));
+        let mut win = WindowState::new(id, tree, first, kicad, tools, self.win.dock.clone());
+        win.title = self.win.title.clone();
+        win.styled = self.win.styled;
+        match tab {
+            Tab::View(view) => {
+                // The pane goes along: its camera, grid and selection.
+                if let Some(pane) = self.win.panes.take(view) {
+                    win.panes.put(pane);
+                }
+                self.close_view(view);
+                self.win.view_groups.retain(|(v, _)| *v != view);
+                // The selection went along: nothing was deselected here.
+                self.win.synced = self.win.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
+            }
+            Tab::Item(item) => {
+                let from = std::iter::once(&mut self.win.project_tabs).chain(&mut self.win.lib_tabs);
+                let moved = from.filter_map(|l| {
+                    let i = l.tabs.iter().position(|t| t.id == item)?;
+                    Some((l.key, l.tabs.remove(i)))
+                });
+                if let Some((key, item_tab)) = moved.last() {
+                    if key == PROJECT_LIB {
+                        win.project_tabs.tabs.push(item_tab);
+                    } else {
+                        let mut tabs = LibTabs::new(key);
+                        tabs.tabs.push(item_tab);
+                        win.lib_tabs.push(tabs);
+                    }
+                }
+                self.win.tree.remove_recursively(tile);
+                win.focus = Focus::Item(item);
+                if self.win.focus == Focus::Item(item) {
+                    self.win.focus = Focus::Project;
+                }
+            }
+            Tab::Gerber => {
+                self.win.tree.remove_recursively(tile);
+                win.focus = Focus::Gerber;
+            }
+            Tab::Simulation(a) => {
+                self.win.tree.remove_recursively(tile);
+                if self.win.sim.preview == Some(a) {
+                    self.win.sim.preview = None;
+                }
+                win.sim.current = Some(a);
+                win.focus = Focus::Simulation(a);
+            }
+        }
+        self.follow_visible_tabs();
+        self.app.new_windows.push(win);
+    }
+
+    /// One frame of a window that doesn't lead its project. Returns true when it was
+    /// closed: its tabs go with it (their edits are the project's).
+    fn second_ui(&mut self, ui: &mut egui::Ui) -> bool {
+        let ctx = ui.ctx().clone();
+        crate::ids::set_window(self.win.id);
+        self.begin_frame(&ctx);
+        self.draw(ui, None);
+        self.follow_project(&ctx);
+        self.dialogs(&ctx);
+        self.update_title(&ctx);
+        let closed = ctx.input(|i| i.viewport().close_requested());
+        if closed {
+            self.commit_text_edit();
+            for l in self.all_libs_mut() {
+                l.lib.doc.close_group();
+            }
+            self.proj.session.project.doc.close_group();
+        }
+        closed
+    }
+
+    /// The first window of its project: it does what the project and the process need
+    /// once per frame, shows their dialogs (unsaved changes, settings) and carries out
+    /// what replaces or saves the project.
+    fn lead(&self) -> bool {
+        self.win.id == egui::ViewportId::ROOT
     }
 
     /// Before drawing: what arrived since the last frame (files chosen, keys, menu
@@ -7060,12 +7408,24 @@ impl WindowCtx<'_> {
             // Uploads land, and a drop goes to the panel (if it's there to take it).
             self.win.files.receive(self.win.dock.is_open(Panel::Files));
         }
-        self.track_window(&ctx);
-        canvas::set_crosshair(self.app.settings.crosshair);
+        let lead = self.lead();
+        let focused = ctx.input(|i| i.focused);
+        if focused {
+            self.app.focused = self.win.id;
+        }
+        if lead {
+            self.track_window(&ctx);
+            canvas::set_crosshair(self.app.settings.crosshair);
+            self.keep_recovery_copy(&ctx);
+        } else if self.app.focused == self.win.id {
+            // The native menu's key equivalents, picked while this window has the keys.
+            let keys = std::mem::take(&mut self.app.menu_keys);
+            ctx.input_mut(|i| i.events.extend(keys));
+        }
+        self.follow_style(&ctx);
         self.sync_tool_memory();
         self.sync_libraries();
         self.file_dialog_answer();
-        self.keep_recovery_copy(&ctx);
         // The name dialog takes the keys while it is open.
         self.win.paste_text = ctx.input(|i| {
             i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None })
@@ -7082,24 +7442,32 @@ impl WindowCtx<'_> {
                 self.run_action(action);
             }
         }
-        for cmd in std::mem::take(&mut self.app.menu_cmds) {
-            self.run_menu_cmd(&ctx, cmd);
+        if lead {
+            for cmd in std::mem::take(&mut self.app.lead_cmds) {
+                cmd(self);
+            }
+        }
+        if self.app.focused == self.win.id {
+            for cmd in std::mem::take(&mut self.app.menu_cmds) {
+                self.run_menu_cmd(&ctx, cmd);
+            }
         }
         if let Some(text) = self.win.copy_out.take() {
             ctx.copy_text(text);
         }
         // The export folder: scanned when the project folder changes and when the window
         // gets focus back (files may have changed outside).
-        let focused = ctx.input(|i| i.focused);
-        if self.proj.outputs_scanned.as_ref() != Some(&self.doc().path) || (focused && !self.win.window_focused) {
-            self.refresh_outputs();
+        if lead {
+            if self.proj.outputs_scanned.as_ref() != Some(&self.doc().path) || (focused && !self.win.window_focused) {
+                self.refresh_outputs();
+            }
+            self.proj.outputs_outdated = self.proj.outputs.outdated(&self.proj.session.project.doc, self.busy());
         }
         self.win.window_focused = focused;
-        self.proj.outputs_outdated = self.proj.outputs.outdated(&self.proj.session.project.doc, self.busy());
     }
 
     /// The window: menu, status bar, panels and the tabs, then what they asked for.
-    fn draw(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn draw(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>) {
         let ctx = ui.ctx().clone();
         let gap = theme::GAP;
         let bar = |m: egui::Margin| egui::Frame::NONE.fill(theme::window_bg()).inner_margin(m);
@@ -7185,6 +7553,7 @@ impl WindowCtx<'_> {
             match d {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
                 Deferred::Close(Tab::Item(id)) => self.close_item_tab(id),
+                Deferred::Detach(tab) => self.move_tab_to_window(Some(tab)),
                 Deferred::Navigate(from, open) => {
                     if let Some(key) = self.lib_of_tab(from).map(|l| l.key) {
                         self.open_item(key, open, false, true);
@@ -7258,7 +7627,7 @@ impl WindowCtx<'_> {
     /// Agent requests are answered between user interactions.
     fn answer_agents(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
-        if !self.busy() {
+        if !self.busy() && !self.proj.busy_elsewhere {
             let jobs = self.app.agent.process(
                 &ctx,
                 &mut self.proj.session,
@@ -7294,7 +7663,15 @@ impl WindowCtx<'_> {
             || self.win.project_tabs.tabs.iter().any(ItemTab::busy)
             || self.win.pcb.wants_route_preview();
         self.win.views.set_busy(busy);
-        let recomputed = self.proj.session.project.doc.update_connectivity(busy);
+        // Once per frame, by the first window; the others' drags count from the frame
+        // before.
+        let recomputed = if self.lead() {
+            let busy = busy || std::mem::take(&mut self.proj.busy_elsewhere);
+            self.proj.session.project.doc.update_connectivity(busy)
+        } else {
+            self.proj.busy_elsewhere |= busy;
+            false
+        };
         if self.win.views.sync(&self.proj.session.project.doc) || recomputed {
             self.win.probe_key = None;
             ctx.request_repaint();
@@ -7363,9 +7740,12 @@ impl WindowCtx<'_> {
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
         self.rename_ui(&ctx);
-        self.settings_window(&ctx);
-        self.import_report_ui(&ctx);
-        self.recovery_ui(&ctx);
+        let lead = self.lead();
+        if lead {
+            self.settings_window(&ctx);
+            self.import_report_ui(&ctx);
+            self.recovery_ui(&ctx);
+        }
         self.ask_ui(&ctx);
         if let Some(about) = &mut self.win.about
             && !about.ui(&ctx)
@@ -7373,12 +7753,12 @@ impl WindowCtx<'_> {
             self.win.about = None;
         }
         let libs: Vec<(u64, String)> = self.libs().map(|l| (l.key, l.lib.name().to_string())).collect();
-        if let Some(result) = self.app.kicad_libs.poll() {
+        if lead && let Some(result) = self.app.kicad_libs.poll() {
             self.app.agent.kicad_downloaded(&result);
         }
         // An agent's LCSC import whose parts are fetched: inserted and answered.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
+        if lead && let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
             self.lcsc_done(done);
         }
         match KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad).ui(&ctx, &libs) {
@@ -7392,6 +7772,9 @@ impl WindowCtx<'_> {
         }
     }
 }
+
+/// The size a second window opens with (points).
+const SECOND_WINDOW: [f32; 2] = [1100.0, 760.0];
 
 /// LCSC's parts as a source, keeping fetched parts in the settings' cache folder.
 #[cfg(not(target_arch = "wasm32"))]
@@ -7568,7 +7951,7 @@ fn default_tree(root: ViewId) -> Tree<Tab> {
     let sch = tiles.insert_pane(Tab::View(root));
     let pcb = tiles.insert_pane(Tab::View(ViewId::Board));
     let root = tiles.insert_tab_tile(vec![sch, pcb]);
-    let mut tree = Tree::new(egui::Id::unique("main_tree"), root, tiles);
+    let mut tree = Tree::new(crate::ids::unique("main_tree"), root, tiles);
     tree.make_active(|id, _| id == sch);
     tree
 }
@@ -7794,7 +8177,7 @@ fn side_by_side_tree(root: ViewId) -> Tree<Tab> {
     let left = tiles.insert_tab_tile(vec![sch]);
     let right = tiles.insert_tab_tile(vec![pcb]);
     let root = tiles.insert_horizontal_tile(vec![left, right]);
-    Tree::new(egui::Id::unique("main_tree"), root, tiles)
+    Tree::new(crate::ids::unique("main_tree"), root, tiles)
 }
 
 /// "Units: mm" at the status bar's right: a click opens the choice of display unit, which

@@ -298,7 +298,7 @@ mod window {
             self.poll_upload();
             let ctx = self.ctx.clone();
             let title = self.dialog.title.clone().unwrap_or_else(|| "Choose".into());
-            let modal = theme::dialog(&ctx, egui::Id::unique("file_browser"), &title, 560.0, |ui| self.contents(ui));
+            let modal = theme::dialog(&ctx, crate::ids::unique("file_browser"), &title, 560.0, |ui| self.contents(ui));
             if modal.should_close() && self.answer.borrow().is_none() {
                 self.finish(None);
             }

@@ -77,6 +77,7 @@ mod file_dialog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod files_panel;
 mod icons;
+mod ids;
 mod item_tabs;
 mod keymap;
 mod kicad_import;

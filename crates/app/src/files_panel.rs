@@ -346,7 +346,7 @@ mod panel {
             let hint = 3.0 * ROW;
             let height = (rows.len() as f32 * ROW + hint).max(ui.available_height());
             let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-            let empty = ui.interact(area, egui::Id::unique("files_empty"), Sense::click());
+            let empty = ui.interact(area, crate::ids::unique("files_empty"), Sense::click());
             empty.context_menu(|ui| act = menu_ui(ui, menu(Path::new("/"), Entry::Folder)).or(act.take()));
 
             // Files dragged from the computer: the folder they'd go to is outlined.
@@ -390,7 +390,7 @@ mod panel {
             let mut act = None;
             let node = row.node;
             let info = &node.data;
-            let r = ui.interact(rect, egui::Id::unique("files_row").with(node.id), Sense::click());
+            let r = ui.interact(rect, crate::ids::unique("files_row").with(node.id), Sense::click());
             let selected = self.state.selected == Some(node.id);
             let painter = ui.painter_at(rect);
             let visuals = ui.visuals();

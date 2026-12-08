@@ -268,6 +268,9 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
             hover: None,
         });
     }
+    if Action::MoveTabToWindow.available() {
+        view.extend([Entry::Separator, action("Move tab to new window", Action::MoveTabToWindow, true)]);
+    }
     if s.native {
         view.extend([Entry::Separator, Entry::System(System::Fullscreen)]);
     }

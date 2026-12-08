@@ -80,7 +80,7 @@ pub fn toolbar(
         None,
     )];
     let placing: &[ToolButton<PcbTool>] = if pcb.tool() == PcbTool::Place { &place } else { &[] };
-    let id = egui::Id::unique("pcb_toolbar");
+    let id = crate::ids::unique("pcb_toolbar");
     let groups: [&[ToolButton<PcbTool>]; 5] = [&select, &copper, &board, &measure, placing];
     let (chosen, right) = toolbar::strip(ui, canvas, id, &groups, pcb.tool(), keymap);
     toolbar::header(ui, canvas, right, id.with("header"), |ui| {

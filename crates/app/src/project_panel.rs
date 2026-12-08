@@ -734,11 +734,11 @@ pub fn can_drop_sheet(roots: &[TreeNode], sheet: Id, to: Id) -> bool {
 }
 
 fn tree_id() -> egui::Id {
-    egui::Id::unique("project_tree")
+    crate::ids::unique("project_tree")
 }
 
 fn search_id() -> egui::Id {
-    egui::Id::unique("project_tree_search")
+    crate::ids::unique("project_tree_search")
 }
 
 impl ProjectPanel {
