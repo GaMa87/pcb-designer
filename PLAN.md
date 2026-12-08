@@ -2061,12 +2061,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   closures (`|a| a.export_gerber()`); a method path (`Self::export_gerber`) is tied to
   one lifetime and doesn't fit.
 - The frame is phases (`WindowCtx::ui`): `begin_frame`, `draw`, `answer_agents`,
-  `follow_project`, `run_simulations`, `dialogs`, `wake_on_change`. The first window
-  **leads** (`WindowCtx::lead`): it alone does what the project and the process need
-  (agents, simulation runs, outputs, recovery copies, background results, the settings
-  and recovery dialogs). The others run `second_ui`: `begin_frame`, `draw`,
-  `follow_project` (their views, selection, highlights), `dialogs` and
-  `wake_on_change`, each skipping the lead's share. Connectivity is not the lead's:
+  `follow_project`, `run_simulations`, `dialogs`, `wake_on_change`. A project's main
+  window **leads** (`WindowCtx::lead`): it alone does what the project needs (agents'
+  calls, simulation runs, outputs, recovery copies, its dialogs), and the first window
+  what the process needs (see the two roles below). The others run `second_ui`:
+  `begin_frame`, `draw`, `follow_project` (their views, selection, highlights),
+  `dialogs` and `wake_on_change`, plus `answer_agents` and `run_simulations` when they
+  lead another project. Connectivity is not the lead's:
   whichever window draws brings it up to date, waiting while any window is busy
   (`ProjectState::busy`, a set of windows), so the window whose drag ends catches up
   even when the lead idles.
@@ -3256,30 +3257,38 @@ defers.
 - macOS: more content in the title strip; "Fill" on title double-click (no public API,
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
-- Several windows of a project, the rest ("Windows of a project" has what is there):
-  - On Windows the others keep the system's title bar with the egui menu bar under it
-    (macOS has our strip in every window). `win_title_bar.rs` needs the window's `HWND`
-    (only the first has an `eframe::Frame`; `GetActiveWindow` while the viewport is
-    focused would find it, as macOS's strip finds its `NSWindow`) and keeps the strip's
-    layout and button state in one global the subclass reads: it would become a map by
-    `HWND`. Can't be built on macOS (`ring` wants the Windows SDK headers); do it on
-    Windows. New windows open at a fixed size.
+- Several windows and projects, the rest ("Windows of a project" and "Several
+  projects" have what is there):
+  - On Windows the other windows keep the system's title bar with the egui menu bar
+    under it (macOS has our strip in every window). `win_title_bar.rs` needs the
+    window's `HWND` (only the first has an `eframe::Frame`; `GetActiveWindow` while the
+    viewport is focused would find it, as macOS's strip finds its `NSWindow`) and keeps
+    the strip's layout and button state in one global the subclass reads: it would
+    become a map by `HWND`. Can't be built on macOS (`ring` wants the Windows SDK
+    headers); do it on Windows. The swap moves another project's window into the root,
+    so there it gains our title bar.
+  - A window for a moved tab opens at a fixed size (`SECOND_WINDOW`) when it has no
+    frame of its own (Move tab to new window; a tear-off is placed at the drop).
   - A tab dropped onto another window goes into a tab group, not a split; the target
     isn't raised while hovered.
-  - Dialogs of the project and the process (settings, unsaved changes, where to open,
-    the import report, recovery) show in the first window, wherever they were asked
-    for; it comes to the front when one opens while another window has the keyboard
+  - Dialogs of a project (unsaved changes, where to open, the import report, recovery
+    offers for it) show in its main window and those of the process (settings,
+    startup recovery offers) in the first, wherever they were asked for; the window
+    comes to the front when one opens while another has the keyboard
     (`WindowState::dialog_shown`). Showing them where the command came from would be
-    nicer. A native file dialog asked for by the first window doesn't raise it.
-  - Agents see the first window's selection and cameras (`AppHost`), not the focused
-    one's.
-  - Closing a window closes its tabs instead of handing them back; no cross-window tab
-    drag (egui has none).
+    nicer. A native file dialog asked for by a window that isn't focused doesn't raise
+    it.
+  - Agents see the selection and cameras of their project's main window (`AppHost`),
+    not of the window used last. The Agent activity panel doesn't say which project a
+    call was for.
+  - Closing a window other than a project's main one closes its tabs instead of
+    handing them back to the main window.
   - `--script`, `--screenshot` and `--select` drive the first window only (the
-    script's `window board` moves a tab out), so what happens inside another window is
-    checked by hand (capture one with `screencapture -l ID`; the ids come from
-    `CGWindowListCopyWindowInfo`; System Events' `keystroke` and posted `CGEvent`
-    clicks reach a raised window; a capture of a covered window is its last frame).
+    script's `window board` moves a tab out; there's no step for New window or a second
+    project), so what happens inside another window is checked by hand (capture one
+    with `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`; System
+    Events' `keystroke`, its windows' close buttons and posted `CGEvent` clicks reach a
+    raised window; a capture of a covered window is its last frame).
   - What a window costs: `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame
     times when a `--screenshot` run ends. `--release --stress 10000 --no-vsync`,
     dragging a symbol in the first window with the board in a second (`window board`),
@@ -3294,19 +3303,21 @@ defers.
     save more, at the cost of a less live view there.
   - Checked so far: the first window by `--script`; a second window's drawing, the
     selection passed between windows and windows restored from the workspace file by
-    capturing them; by hand on macOS that a second window works and that the first
-    comes to the front for its dialogs. Not checked: Windows and Linux (the Windows
-    branch of `main_menu` for a window without our title bar has never been
-    compiled), and writing the windows into the workspace file on a real quit.
+    capturing them; by hand on macOS: a second window, tear-off and drops onto another
+    window, the first coming to the front for its dialogs, several projects (New
+    window, Open in a new window, the swap also across screens of different scale,
+    closing one, Quit with unsaved changes, reopening at start, recovery offers),
+    agents' calls by project. Not checked: Windows and Linux (the Windows branch of
+    `main_menu` for a window without our title bar has never been compiled; the swap),
+    and writing the windows into the workspace file on a real quit.
   - What is the process's stays the process's: the display unit (`units::UNIT`),
     `kicad_import::LCSC_ON`, the colour settings (`theme::set_styles`). Don't give
-    these a meaning per window.
+    these a meaning per window or per project.
   - `DocCore::drag_shove` is a tool setting kept on the core (the last window drawn
     sets it each frame); make it an argument of the move. One route preview per core:
     a second window starting to route drops the first's.
-- Several projects: check the swap on Windows and Linux (our title bar on the root,
-  the system's on the others); the Agent activity panel doesn't say which project a
-  call was for; separate processes isolated crashes, one process doesn't.
+  - One process: a crash takes every open project down (separate processes isolated
+    them); recovery copies are per project.
 - Structure, from the architecture review (none of it changes what the app does,
   unless said):
   - One description of what is on each board layer. The painter (`view.rs`), Gerber

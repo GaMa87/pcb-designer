@@ -8543,11 +8543,12 @@ impl WindowCtx<'_> {
         self.recovery_ui(&ctx);
         if lead {
             self.import_report_ui(&ctx);
-            // A dialog that another window of the project asked for (open, save, the
-            // settings) shows here: this window comes to the front, or it is missed.
+            // A dialog that another window of the project asked for (open, save; the
+            // settings, which only the first shows) shows here: this window comes to the
+            // front, or it is missed.
             let dialog = self.win.ask.is_some()
                 || self.win.name_prompt.is_some()
-                || self.app.settings_win.open
+                || (first && self.app.settings_win.open)
                 || self.proj.import_report.is_some();
             if dialog && !self.win.dialog_shown && self.app.focused != self.win.id {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
