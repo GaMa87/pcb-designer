@@ -760,7 +760,7 @@ impl Properties {
                 ui.label(RichText::new("Moves with its footprint. Drag it, or R to turn it.").color(theme::text_dim()));
                 ui.add_space(4.0);
                 grid(ui, |ui| {
-                    row(ui, "Text", f.text.text.replace("${REF}", &refdes).replace("${VALUE}", &value));
+                    row(ui, "Text", model::fill_fields(&f.text.text, &refdes, &value));
                     label(ui, "Layer");
                     let mut layer = f.layer;
                     crate::fields::combo_box(ui, "field_layer").selected_text(format!("{layer:?}")).show_ui(ui, |ui| {
@@ -828,7 +828,7 @@ impl Properties {
                 );
                 ui.add_space(4.0);
                 grid(ui, |ui| {
-                    row(ui, "Text", f.text.text.replace("${REF}", &refdes).replace("${VALUE}", &value));
+                    row(ui, "Text", model::fill_fields(&f.text.text, &refdes, &value));
                     label(ui, "Size");
                     if let Some(v) = self.length(ui, f.text.size, 0.1) {
                         f.text.size = v;

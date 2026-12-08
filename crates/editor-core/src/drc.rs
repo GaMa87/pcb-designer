@@ -196,13 +196,8 @@ fn lines_and_texts(project: &Project, out: &mut Vec<Violation>) {
     for t in board.texts.iter() {
         out.extend(short(&t.text.text, t.text.size, t.layer, t.text.pos, ObjectId::BoardText(t.id)));
     }
-    for f in board.fields.iter().filter(|f| !f.hidden) {
-        let Some(inst) = board.footprints.get(f.footprint) else { continue };
-        let component = project.schematic.components.get(inst.component);
-        let (refdes, value) = component.map_or(("?", ""), |c| (c.refdes.as_str(), c.value.as_str()));
-        let text = f.text.text.replace("${REF}", refdes).replace("${VALUE}", value);
-        let pos = inst.transform().point(f.text.pos);
-        out.extend(short(&text, f.text.size, f.board_layer(inst.side), pos, ObjectId::FootprintField(f.id)));
+    for f in project.placed_fields() {
+        out.extend(short(&f.text.text, f.text.size, f.layer, f.text.pos, ObjectId::FootprintField(f.field.id)));
     }
 }
 

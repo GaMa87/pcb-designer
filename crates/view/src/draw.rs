@@ -195,13 +195,7 @@ impl Painter {
     }
 }
 
-/// Replace `${REF}` and `${VALUE}`.
-pub(crate) fn substitute(text: &str, refdes: &str, value: &str) -> String {
-    if !text.contains("${") {
-        return text.to_string();
-    }
-    text.replace("${REF}", refdes).replace("${VALUE}", value)
-}
+pub(crate) use model::fill_fields as substitute;
 
 /// A line or arc piece of an outline.
 fn stroke(s: Stroke, width: Coord, color: Color) -> Instance {

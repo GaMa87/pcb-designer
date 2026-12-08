@@ -74,3 +74,37 @@ impl Project {
         issues
     }
 }
+
+/// A footprint's reference or value text as it is on the board ([`Project::placed_field`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedField<'a> {
+    pub field: &'a crate::FootprintField,
+    pub footprint: &'a crate::FootprintInstance,
+    /// The board layer it is on (the footprint's side, or the other for a `back` field).
+    pub layer: crate::LayerId,
+    /// The text in board coordinates, readable (never upside down), reading what the
+    /// component's reference or value is ("?" and nothing without a component).
+    pub text: crate::Text,
+}
+
+impl Project {
+    /// `field` as it is on the board: where, on which layer, reading what. `None` for
+    /// a hidden field and one whose footprint is gone. Everything that shows or writes
+    /// these texts asks here: the painter, Gerber, the design rule check.
+    pub fn placed_field<'a>(&'a self, field: &'a crate::FootprintField) -> Option<PlacedField<'a>> {
+        if field.hidden {
+            return None;
+        }
+        let footprint = self.board.footprints.get(field.footprint)?;
+        let component = self.schematic.components.get(footprint.component);
+        let (refdes, value) = component.map_or(("?", ""), |c| (c.refdes.as_str(), c.value.as_str()));
+        let mut text = field.text.transformed(&footprint.transform()).upright();
+        text.text = crate::fill_fields(&text.text, refdes, value);
+        Some(PlacedField { field, footprint, layer: field.board_layer(footprint.side), text })
+    }
+
+    /// The visible reference and value texts of all footprints, placed.
+    pub fn placed_fields(&self) -> impl Iterator<Item = PlacedField<'_>> {
+        self.board.fields.iter().filter_map(|f| self.placed_field(f))
+    }
+}

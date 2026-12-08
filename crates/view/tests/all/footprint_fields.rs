@@ -115,3 +115,44 @@ fn board_parts_are_deleted_with_their_texts() {
     assert!(!p.board.fields.iter().any(|x| x.footprint == f));
     assert_eq!(p.validate(), Vec::<String>::new());
 }
+
+/// One function says how a field is on the board: the painter, Gerber and the design
+/// rule check all ask it.
+#[test]
+fn a_placed_field_reads_its_component_and_follows_its_footprint() {
+    let mut doc = Document::new(demo_project());
+    let (id, at) = r1_reference(&doc);
+    let p = doc.project();
+    let field = p.board.fields.get(id).unwrap();
+    let placed = p.placed_field(field).unwrap();
+    assert_eq!((placed.text.text.as_str(), placed.text.pos), ("R1", at));
+    assert_eq!(placed.layer, LayerId::TOP_SILK);
+    assert_eq!(p.placed_fields().count(), p.board.fields.iter().filter(|f| !f.hidden).count());
+    // Readable however the footprint is turned.
+    let fp = p.board.footprints.get(field.footprint).unwrap().id;
+    let turn =
+        Command::Rotate { ids: vec![ObjectId::Footprint(fp)], center: at, angle: Angle::DEG180, keep_connected: false };
+    doc.execute(turn).unwrap();
+    let p = doc.project();
+    let placed = p.placed_field(p.board.fields.get(id).unwrap()).unwrap();
+    assert_eq!(placed.text.rotation, field_rotation(&doc, id).rotated_by(Angle::DEG180), "kept upright");
+    // On the bottom with its footprint.
+    doc.execute(Command::FlipSide { ids: vec![ObjectId::Footprint(fp)], axis_x: at.x, keep_connected: false }).unwrap();
+    let p = doc.project();
+    assert_eq!(p.placed_field(p.board.fields.get(id).unwrap()).unwrap().layer, LayerId::BOTTOM_SILK);
+    // Hidden: not on the board at all.
+    let mut hidden = p.board.fields.get(id).unwrap().clone();
+    hidden.hidden = true;
+    doc.execute(Command::Update { objects: vec![Object::FootprintField(hidden)] }).unwrap();
+    let p = doc.project();
+    assert!(p.placed_field(p.board.fields.get(id).unwrap()).is_none());
+    assert_eq!(fill_fields("${REF} = ${VALUE}", "R1", "330"), "R1 = 330");
+}
+
+/// The rotation the field would have without being kept readable.
+fn field_rotation(doc: &Document, id: Id) -> Angle {
+    let p = doc.project();
+    let field = p.board.fields.get(id).unwrap();
+    let fp = p.board.footprints.get(field.footprint).unwrap();
+    field.text.transformed(&fp.transform()).rotation
+}

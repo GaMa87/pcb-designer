@@ -753,6 +753,15 @@ pub fn is_field_text(text: &str) -> bool {
     matches!(text, "${REF}" | "${VALUE}")
 }
 
+/// `text` with `${REF}` and `${VALUE}` filled in: what a symbol's or footprint's text
+/// reads for a component.
+pub fn fill_fields(text: &str, refdes: &str, value: &str) -> String {
+    if !text.contains("${") {
+        return text.to_string();
+    }
+    text.replace("${REF}", refdes).replace("${VALUE}", value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

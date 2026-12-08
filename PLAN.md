@@ -720,7 +720,11 @@ things to do **later**.
 - **Reference and value texts** (`FootprintField`, `board.fields`; `SymbolField`,
   `schematic.fields`): a placed footprint or symbol gets its own copy of each library
   text that is exactly `${REF}` / `${VALUE}` (`is_field_text`), in owner coordinates,
-  so it moves, turns and flips with its owner but can be dragged and turned on its own
+  so it moves, turns and flips with its owner but can be dragged and turned on its own.
+  How a footprint's field is on the board (where, readable, on which layer, reading
+  what; `None` when hidden) is `Project::placed_field` / `placed_fields`: the painter,
+  Gerber and the design rule check ask it, and `model::fill_fields` fills the
+  placeholders wherever else a text is shown
   (`transform_objects` moves a field alone in its owner's frame; mirroring one alone is
   refused). Created and removed with the owner (`insert_fields` / `remove_fields`,
   `insert_symbol` / `remove_symbol`: placing, units, sync, board parts, paste); deleting

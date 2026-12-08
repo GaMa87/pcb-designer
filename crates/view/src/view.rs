@@ -2191,18 +2191,11 @@ fn draw_footprint(project: &Project, inst: &FootprintInstance, l: &BoardLayers, 
 
 /// A footprint's reference or value text; nothing if hidden.
 fn draw_field(project: &Project, field: &FootprintField, l: &BoardLayers, p: &mut Painter) -> bool {
-    let Some(inst) = project.board.footprints.get(field.footprint) else { return false };
-    if field.hidden {
-        return false;
-    }
-    let component = project.schematic.components.get(inst.component);
-    let (refdes, value) = component.map_or(("?", ""), |c| (c.refdes.as_str(), c.value.as_str()));
-    let layer = field.board_layer(inst.side);
-    let Some(&rl) = l.map.get(&layer) else { return false };
-    let text = field.text.transformed(&inst.transform()).upright();
+    let Some(placed) = project.placed_field(field) else { return false };
+    let Some(&rl) = l.map.get(&placed.layer) else { return false };
     let start = p.out.len();
-    p.text(rl, &text, board_layer_color(layer), &|s| substitute(s, refdes, value), true);
-    if is_dnp(project, inst.component) {
+    p.text(rl, &placed.text, board_layer_color(placed.layer), &|s| s.to_string(), true);
+    if is_dnp(project, placed.footprint.component) {
         p.fade(start);
     }
     true
