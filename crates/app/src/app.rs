@@ -7458,11 +7458,13 @@ impl PcbApp {
         let next = next.id;
         projects.retain(|p| p.id != self.project);
         self.project = next;
+        // The size before the position: macOS keeps a window's bottom left in place
+        // when it resizes.
         if let Some(at) = self.win.window_state {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(at.size.into()));
             if let Some(pos) = at.pos {
                 ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
             }
-            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(at.size.into()));
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(at.maximized));
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -7473,17 +7475,22 @@ impl PcbApp {
     /// was replaced), and what the projects know of their windows.
     fn follow_windows(&mut self, app: &mut AppState, projects: &mut Vec<ProjectState>) {
         projects.append(&mut app.new_projects);
-        let made = app.new_windows.drain(..).map(|(project, win)| shared(OtherWindow { win, project, closed: false }));
-        self.more.extend(made);
+        // A replaced project's other windows close first: the windows its workspace opens
+        // again come in this frame, and its main window may be among them.
         for proj in projects.iter_mut() {
             if std::mem::take(&mut proj.close_windows) {
                 self.more.retain(|w| lock(w).project != proj.id);
             }
         }
+        let made = app.new_windows.drain(..).map(|(project, win)| shared(OtherWindow { win, project, closed: false }));
+        self.more.extend(made);
         // A project whose main window closed closes (its other windows with it).
         let closed: Vec<egui::ViewportId> =
             self.more.iter().map(|w| lock(w)).filter(|w| w.closed).map(|w| w.win.id).collect();
         projects.retain(|p| !closed.contains(&p.lead));
+        // A project without its main window can't be closed or reached: it goes.
+        let leads: Vec<egui::ViewportId> = self.more.iter().map(|w| lock(w).win.id).collect();
+        projects.retain(|p| p.id == self.project || leads.contains(&p.lead));
         self.more.retain(|w| {
             let w = lock(w);
             !w.closed && projects.iter().any(|p| p.id == w.project)
