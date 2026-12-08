@@ -622,6 +622,9 @@ struct AppState {
     native_menu: crate::main_thread::MainThread<crate::native_menu::NativeMenu>,
     /// Per window: each gets its own input.
     pointer_filters: HashMap<egui::ViewportId, crate::pointer_filter::PointerFilter>,
+    /// Where each window is (its outer top left corner, in points): new windows cascade
+    /// past them.
+    window_pos: HashMap<egui::ViewportId, [f32; 2]>,
     /// Goes up when the settings are saved: the other windows redraw with them.
     settings_epoch: u64,
 }
@@ -919,6 +922,7 @@ impl PcbApp {
                 #[cfg(target_os = "macos")]
                 native_menu: crate::main_thread::MainThread::new(crate::native_menu::NativeMenu::new(&cc.egui_ctx)),
                 pointer_filters: HashMap::new(),
+                window_pos: HashMap::new(),
                 settings_epoch: 0,
             },
             projects: vec![ProjectState::new(1, egui::ViewportId::ROOT, doc, import_report)],
@@ -1898,8 +1902,11 @@ impl WindowCtx<'_> {
         open(&mut ctx);
         ctx.win.saved_dock = ctx.win.dock.clone();
         let saved = ctx.doc().path.as_deref().and_then(crate::workspace::window_of);
+        // Past the windows there, should several open from this one.
+        let made = self.app.new_windows.iter().filter_map(|(_, w)| w.opens_at.and_then(|w| w.pos));
+        let taken: Vec<[f32; 2]> = self.app.window_pos.values().copied().chain(made).collect();
         let cascaded = self.win.window_state.map(|mut w| {
-            w.pos = w.pos.map(|p| [p[0] + CASCADE, p[1] + CASCADE]);
+            w.pos = w.pos.map(|p| cascade(p, &taken));
             w.maximized = false;
             w.fullscreen = false;
             w
@@ -4576,6 +4583,7 @@ impl WindowCtx<'_> {
             maximized: false,
             fullscreen: false,
         });
+        self.app.window_pos.insert(self.win.id, [outer.min.x, outer.min.y]);
         if !maximized && !fullscreen {
             state.pos = Some([outer.min.x, outer.min.y]);
             state.size = [inner.width(), inner.height()];
@@ -7558,6 +7566,7 @@ impl PcbApp {
             }
         }
         app.pointer_filters.retain(|id, _| open(id));
+        app.window_pos.retain(|id, _| open(id));
         app.open_projects = projects
             .iter()
             .map(|p| crate::agent::OpenProject {
@@ -8591,6 +8600,19 @@ const SECOND_WINDOW: [f32; 2] = [1100.0, 760.0];
 /// How far a project's new window is from the one it was opened from (points).
 const CASCADE: f32 = 32.0;
 
+/// Where a new window opened from one at `from` goes: [`CASCADE`] below and right of
+/// it, or further down the diagonal while a window in `taken` is there already.
+fn cascade(from: [f32; 2], taken: &[[f32; 2]]) -> [f32; 2] {
+    let mut at = from;
+    for _ in 0..50 {
+        at = [at[0] + CASCADE, at[1] + CASCADE];
+        if !taken.iter().any(|t| (t[0] - at[0]).abs() < CASCADE / 2.0 && (t[1] - at[1]).abs() < CASCADE / 2.0) {
+            break;
+        }
+    }
+    at
+}
+
 /// LCSC's parts as a source, keeping fetched parts in the settings' cache folder.
 #[cfg(not(target_arch = "wasm32"))]
 fn lcsc_service(settings: &Settings) -> std::sync::Arc<session::lcsc::Lcsc> {
@@ -8974,6 +8996,14 @@ fn unit_picker(ui: &mut egui::Ui) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn new_windows_cascade_past_those_there() {
+        use super::{CASCADE as C, cascade};
+        assert_eq!(cascade([100.0, 50.0], &[]), [100.0 + C, 50.0 + C]);
+        let taken = [[100.0, 50.0], [100.0 + C, 50.0 + C], [101.0 + 2.0 * C, 49.0 + 2.0 * C]];
+        assert_eq!(cascade([100.0, 50.0], &taken), [100.0 + 3.0 * C, 50.0 + 3.0 * C]);
+    }
+
     use super::*;
 
     const ROOT: ViewId = ViewId::Sheet(Id::from_u128(1));
