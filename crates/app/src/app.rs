@@ -604,8 +604,10 @@ struct AppState {
     /// Commands picked in the native menu, run in the next `ui`.
     menu_cmds: Vec<Cmd>,
     egui_ctx: egui::Context,
-    /// Recovery copies crashed apps left, to offer one after the other.
-    recover: Vec<recovery::Entry>,
+    /// Recovery copies crashed apps left, to offer one after the other: with the
+    /// project they were offered for when it was opened (`ProjectState::id`; asked in
+    /// its main window), else (found at the start) asked in the first window.
+    recover: Vec<(Option<u64>, recovery::Entry)>,
     #[cfg(target_os = "macos")]
     native_menu: crate::main_thread::MainThread<crate::native_menu::NativeMenu>,
     /// Per window: each gets its own input.
@@ -632,7 +634,7 @@ struct ProjectState {
     lead: egui::ViewportId,
     /// How many windows the project had, for their numbers (1: its first).
     window_count: u64,
-    /// The project was replaced: its other windows close.
+    /// The project was replaced: its windows other than the lead close.
     close_windows: bool,
     /// Commands another window of the project got that are the lead's to carry out:
     /// what replaces or saves the project, the settings, quitting.
@@ -991,7 +993,7 @@ impl PcbApp {
         if (!scripted || std::env::var_os("PCB_DESIGNER_CONFIG").is_some())
             && let Some(root) = recovery::root()
         {
-            app.app.recover = recovery::left_over(&root);
+            app.app.recover = recovery::left_over(&root).into_iter().map(|e| (None, e)).collect();
             app.proj.recovery = recovery::Slot::new(&root).inspect_err(|e| log::warn!("no recovery copies: {e}")).ok();
         }
         // The project's saved tabs and cameras (the command line's layout wins).
@@ -2154,15 +2156,22 @@ impl WindowCtx<'_> {
         let Some(root) = recovery::root().filter(|_| self.proj.recovery.is_some()) else { return };
         let same = |p: &std::path::Path| model::fs::canonicalize(p).ok() == model::fs::canonicalize(dir).ok();
         for e in recovery::left_over(&root) {
-            if e.meta.project.as_deref().is_some_and(same) && !self.app.recover.iter().any(|r| r.dir == e.dir) {
-                self.app.recover.push(e);
+            if e.meta.project.as_deref().is_some_and(same) && !self.app.recover.iter().any(|(_, r)| r.dir == e.dir) {
+                self.app.recover.push((Some(self.proj.id), e));
             }
         }
     }
 
-    /// Offer the first recovery copy: restore, discard, or ask again next time.
+    /// Offer the first recovery copy that is this window's (see `AppState::recover`):
+    /// restore, discard, or ask again next time.
     fn recovery_ui(&mut self, ctx: &egui::Context) {
-        let Some(e) = self.app.recover.first() else { return };
+        let (first, lead, project) = (self.first(), self.lead(), self.proj.id);
+        let mine = |for_project: &Option<u64>| match for_project {
+            Some(p) => lead && *p == project,
+            None => first,
+        };
+        let Some(i) = self.app.recover.iter().position(|(p, _)| mine(p)) else { return };
+        let e = &self.app.recover[i].1;
         let mut answer = None;
         theme::dialog(ctx, crate::ids::unique("recovery"), "Recover unsaved changes", 460.0, |ui| {
             ui.label(format!("PCB Designer quit without saving the changes to \"{}\".", e.meta.name));
@@ -2188,9 +2197,18 @@ impl WindowCtx<'_> {
             });
         });
         let Some(answer) = answer else { return };
-        let e = self.app.recover.remove(0);
+        let (_, e) = self.app.recover.remove(i);
+        let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let this_project = match (&e.meta.project, &self.doc().path) {
+            (Some(copy), Some(open)) => canonical(copy) == canonical(open),
+            _ => false,
+        };
         match answer {
-            0 => self.confirm_discard(move |a| a.restore(e)),
+            // In this window when it shows the project (or nothing yet), else in a new one.
+            0 if this_project || self.is_blank() || cfg!(target_arch = "wasm32") => {
+                self.confirm_discard(move |a| a.restore(e))
+            }
+            0 => self.open_in_new_window(move |a| a.restore(e)),
             1 => e.discard(),
             _ => {}
         }
@@ -7479,7 +7497,10 @@ impl PcbApp {
         // again come in this frame, and its main window may be among them.
         for proj in projects.iter_mut() {
             if std::mem::take(&mut proj.close_windows) {
-                self.more.retain(|w| lock(w).project != proj.id);
+                self.more.retain(|w| {
+                    let w = lock(w);
+                    w.project != proj.id || w.win.id == proj.lead
+                });
             }
         }
         let made = app.new_windows.drain(..).map(|(project, win)| shared(OtherWindow { win, project, closed: false }));
@@ -7520,6 +7541,8 @@ impl PcbApp {
         }
         app.pointer_filters.retain(|id, _| open(id));
         app.open_projects = projects.iter().map(|p| (p.session.project.doc.path.clone(), p.lead)).collect();
+        // Offers for a project that closed go (its copy is offered at the next start).
+        app.recover.retain(|(p, _)| p.is_none_or(|p| projects.iter().any(|q| q.id == p)));
         if !open(&app.focused) {
             app.focused = egui::ViewportId::ROOT;
         }
@@ -8463,8 +8486,8 @@ impl WindowCtx<'_> {
         let (lead, first) = (self.lead(), self.first());
         if first {
             self.settings_window(&ctx);
-            self.recovery_ui(&ctx);
         }
+        self.recovery_ui(&ctx);
         if lead {
             self.import_report_ui(&ctx);
             // A dialog that another window of the project asked for (open, save, the
