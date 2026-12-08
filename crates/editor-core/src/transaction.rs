@@ -393,15 +393,24 @@ fn normalized(mut object: Object, project: &Project) -> Object {
         Object::LibPart(p) => trim(&mut p.category),
         Object::LibSymbol(s) => trim(&mut s.category),
         Object::LibFootprint(f) => trim(&mut f.category),
-        // A source's value is its waveform, so the value field shows it.
+        // A source's value is its waveform: the value field shows it, and a number put
+        // there (typed, or all a new part has) is the DC level.
         Object::Component(c) => {
+            let device = project.library.parts.get(c.part).and_then(|p| p.sim.as_ref()).map(|m| &m.device);
+            let current = device == Some(&SimDevice::CurrentSource);
+            if current || device == Some(&SimDevice::VoltageSource) {
+                let before = project.schematic.components.get(c.id);
+                let typed = before.is_some_and(|b| b.sim.source == c.sim.source && b.value != c.value);
+                if (typed || c.sim.source.is_none())
+                    && let Some(dc) = model::Source::from_value(&c.value)
+                {
+                    // The level only: what makes it an AC input stays.
+                    let mut source = c.sim.source.clone().unwrap_or(dc.clone());
+                    source.waveform = dc.waveform;
+                    c.sim.source = Some(source);
+                }
+            }
             if let Some(source) = &c.sim.source {
-                let current = project
-                    .library
-                    .parts
-                    .get(c.part)
-                    .and_then(|p| p.sim.as_ref())
-                    .is_some_and(|m| m.device == SimDevice::CurrentSource);
                 let value = source.describe(if current { "A" } else { "V" });
                 if c.value != value {
                     c.value = value;

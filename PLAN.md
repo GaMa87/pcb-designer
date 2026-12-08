@@ -870,7 +870,15 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - A source's value is its waveform text ("SIN 1 V 1 kHz AC 1 V"), set by
   `Transaction::normalized` on every insert/replace of a component with `sim.source`
   (it takes the project, to say V or A from the part's device), so `${VALUE}` fields
-  show it and no edit path can forget it.
+  show it and no edit path can forget it. The waveform is the one truth for a source
+  part (device `VoltageSource` / `CurrentSource`), and the value text only its
+  display; so a number put where the value shows becomes the DC level
+  (`Source::from_value`: "5", "3.3 V", "DC 12 V"), in the same place: for a component
+  that has no source yet (placed with a value, by hand or by an agent), and when the
+  value was edited while the source wasn't (compared with the component as it was;
+  the AC magnitude stays). Text that is no number is replaced by the waveform's again.
+  Components saved with a value only (before this) are read the same way by the
+  netlist and the tuner, without being rewritten.
 - **Setup:** `Schematic::simulation` (in `schematic.json`, written only when not
   default), kept in `Setup` (`simulation_changed`). Commands change one thing each,
   from the setup as it is now: `AddAnalysis`, `SetAnalysis`, `RemoveAnalysis`,

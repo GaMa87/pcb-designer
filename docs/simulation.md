@@ -256,7 +256,8 @@ Model problems show in the library's issues.
 Properties → **Simulation** (closed until you open it; its title says what's set:
 *excluded*, a source's waveform, the number of overrides): **Exclude from simulation**,
 parameter overrides (empty: the part's value, shown greyed), and for sources the waveform
-with its fields and a preview.
+with its fields and a preview. A source's value shows its waveform ("DC 5 V", "SIN 1 V
+1 kHz"); typing a number there ("12", "3.3 V") makes it that DC level.
 
 ## Problems
 

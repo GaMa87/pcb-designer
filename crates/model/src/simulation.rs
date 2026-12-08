@@ -555,6 +555,15 @@ pub enum Waveform {
 }
 
 impl Source {
+    /// The DC source a value text stands for: "5", "3.3 V", "DC 12 V". A source part
+    /// whose value was typed, or saved before its waveform was, has this.
+    pub fn from_value(text: &str) -> Option<Source> {
+        let text = text.trim();
+        let level = text.strip_prefix("DC").or(text.strip_prefix("dc")).unwrap_or(text);
+        let value = crate::si::parse(level)?;
+        Some(Source { waveform: Waveform::Dc { value }, ac: 0.0, ac_phase: 0.0 })
+    }
+
     /// The numeric fields a tuner or sweep can change: the waveform's (see
     /// [`Waveform::fields_mut`]) plus `ac` (the AC magnitude).
     pub fn fields_mut(&mut self) -> Vec<(&'static str, &mut f64)> {

@@ -354,3 +354,45 @@ fn switch_toggle_times() {
     });
     assert_eq!(errors(&netlist::build(b.project(), &b.conn(), &op())), Vec::<String>::new());
 }
+
+/// A source's waveform is what it is: a number put where its value shows is the DC
+/// level, however it got there.
+#[test]
+fn a_sources_value_is_its_dc_level() {
+    let mut b = Bench::new();
+    // Placed with a value, as from the Parts panel or by an agent.
+    let (v1, _) = b.place("VSource", "5", &["IN", "GND"]);
+    b.place("Resistor", "1k", &["IN", "GND"]);
+    let c = b.component(v1);
+    assert_eq!(c.sim.source.as_ref().map(|s| &s.waveform), Some(&Waveform::Dc { value: 5.0 }));
+    assert_eq!(c.value, "DC 5 V", "shown as every source's value is");
+    has_line(&netlist::build(b.project(), &b.conn(), &op()), "V1 in 0 DC 5");
+
+    // Typed over: the level changes, what makes it an AC input stays.
+    b.update_component(v1, |c| c.sim.source.as_mut().unwrap().ac = 1.0);
+    b.update_component(v1, |c| c.value = "3.3".into());
+    let c = b.component(v1);
+    assert_eq!((c.value.as_str(), c.sim.source.as_ref().unwrap().ac), ("DC 3.3 V AC 1 V", 1.0));
+    has_line(&netlist::build(b.project(), &b.conn(), &op()), "V1 in 0 DC 3.3 AC 1 0");
+    // A sine source typed over with a number becomes that DC level.
+    let sine = Waveform::Sine { offset: 0.0, amplitude: 1.0, frequency: 1e3, delay: 0.0, damping: 0.0, phase: 0.0 };
+    b.update_component(v1, |c| c.sim.source.as_mut().unwrap().waveform = sine);
+    assert!(b.component(v1).value.starts_with("SIN"));
+    b.update_component(v1, |c| c.value = "12 V".into());
+    assert_eq!(b.component(v1).sim.source.unwrap().waveform, Waveform::Dc { value: 12.0 });
+    // What is no number changes nothing: the value shows the waveform again.
+    b.update_component(v1, |c| c.value = "lots".into());
+    assert_eq!(b.component(v1).value, "DC 12 V AC 1 V");
+
+    // A component saved before its waveform was (a value only) simulates that level,
+    // and can be tuned.
+    let mut old = b.component(v1);
+    old.sim.source = None;
+    old.value = "9".into();
+    assert_eq!(Source::from_value(&old.value).map(|s| s.waveform), Some(Waveform::Dc { value: 9.0 }));
+    assert_eq!(Source::from_value("DC 1.5 V").map(|s| s.waveform), Some(Waveform::Dc { value: 1.5 }));
+    assert_eq!(Source::from_value("SIN 1 V 1 kHz"), None);
+    let param = model::TuneParam::Source { component: v1, field: "value".into() };
+    assert!(sim::tune::apply(&mut old, &param, 4.5));
+    assert_eq!(old.sim.source.map(|s| s.waveform), Some(Waveform::Dc { value: 4.5 }));
+}

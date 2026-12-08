@@ -75,7 +75,11 @@ pub fn apply(c: &mut Component, param: &TuneParam, v: f64) -> bool {
             c.value = si::value_text(v);
             true
         }
-        TuneParam::Source { field, .. } => c.sim.source.as_mut().is_some_and(|s| s.set_field(field, v)),
+        // A source that only has its value so far gets its waveform from it.
+        TuneParam::Source { field, .. } => {
+            let from_value = Source::from_value(&c.value).unwrap_or_default();
+            c.sim.source.get_or_insert(from_value).set_field(field, v)
+        }
         TuneParam::Param { name, .. } => {
             c.sim.params.insert(name.clone(), param_text(name, v));
             true
@@ -101,7 +105,7 @@ pub fn current(project: &Project, param: &TuneParam) -> Option<f64> {
     let c = project.schematic.components.get(param.component())?;
     match param {
         TuneParam::Value { .. } => si::parse(&c.value),
-        TuneParam::Source { field, .. } => c.sim.source.as_ref()?.field(field),
+        TuneParam::Source { field, .. } => c.sim.source.clone().or_else(|| Source::from_value(&c.value))?.field(field),
         TuneParam::Param { name, .. } => {
             let model = project.library.parts.get(c.part)?.sim.as_ref()?;
             match control_of(name).filter(|k| model.control() == Some(*k)) {
@@ -209,7 +213,9 @@ pub fn tunable_of(project: &Project, c: &Component) -> Vec<TuneParam> {
 }
 
 fn tunable_values(model: &SimModel, c: &Component) -> Vec<TuneParam> {
-    if let Some(source) = &c.sim.source {
+    let is_source = matches!(model.device, SimDevice::VoltageSource | SimDevice::CurrentSource);
+    let from_value = if is_source { Source::from_value(&c.value) } else { None };
+    if let Some(source) = c.sim.source.as_ref().or(from_value.as_ref()) {
         let mut s = source.clone();
         s.fields_mut()
             .into_iter()

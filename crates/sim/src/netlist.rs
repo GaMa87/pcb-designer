@@ -554,7 +554,9 @@ impl Builder<'_> {
             }
             SimDevice::VoltageSource | SimDevice::CurrentSource => {
                 want(2)?;
-                format!("{name} {n} {}", source_spec(c.sim.source.as_ref())?)
+                // A source saved with a value only is that DC level.
+                let from_value = Source::from_value(&c.value);
+                format!("{name} {n} {}", source_spec(c.sim.source.as_ref().or(from_value.as_ref()))?)
             }
             SimDevice::Spice { template } => {
                 let r = sanitize(&c.refdes);
