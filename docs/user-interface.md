@@ -30,7 +30,8 @@ work on a window of its own, for a second monitor: the board next to the schemat
 plot next to its circuit. It is the same project: an edit in one window shows in the
 others at once, undo is shared, and selecting a part in one window selects it in the
 others (its footprint for a symbol, and the other way round). Each window has its own
-tabs, panels, tools and zoom. Closing such a window closes its tabs; opening them again
+tabs, panels, tools and zoom, and the project remembers its windows: they open again
+with it, where they were. Closing such a window closes its tabs; opening them again
 from the Project panel shows them in the window you do it in. Opening another project,
 saving, exporting, the settings and quitting are carried out by the project's first
 window, whichever window the command comes from; the first window closes the others

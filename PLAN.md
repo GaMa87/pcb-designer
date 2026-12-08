@@ -1971,6 +1971,17 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   background results, the settings and recovery dialogs). The others run `second_ui`:
   `begin_frame`, `draw`, `follow_project` (their views, selection, highlights) and
   `dialogs`, each skipping the lead's share.
+- Two roles, the same window while there is one project: the **lead** of a project
+  (`WindowCtx::lead`, `ProjectState::lead`) and the process's **first** window
+  (`WindowCtx::first`, the root viewport: agent server, catalog results, the settings
+  and recovery windows, the dev script). Ask which of the two a once-per-frame piece
+  of work is before gating it.
+- The workspace file keeps the other windows in `Workspace::more`, each a `Workspace`
+  of its own (tabs, cameras, panels, frame; no `tools`). `PcbApp::ui` brings
+  `ProjectState::other_windows` up to date every frame, since the lead writes the file
+  and can't reach the other windows; `restore_workspace` opens them again
+  (`restore_window` on a `WindowCtx` of the new window, `WindowState::opens_at` for its
+  frame; not in scripted runs). A window whose tabs are all gone isn't opened.
 - What is about the project as a whole is the lead's to carry out, because its dialogs
   and the workspace are there: another window queues it in `AppState::lead_cmds`
   (closures; `run_action` for New, Open, Save of the project, Settings, the exports;
@@ -3028,8 +3039,6 @@ defers.
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
 - Several windows of a project, the rest ("Windows of a project" has what is there):
-  - The workspace file saves only the first window's tabs and frame: the others are
-    gone at the next start. Save a list of windows.
   - The others keep the system's title bar (the first has our own on macOS and
     Windows: `title_bar.rs` and `win_title_bar.rs` use the root window's handle) and
     open at a fixed size.

@@ -496,9 +496,6 @@ struct AppState {
     /// Key equivalents picked in the native menu for a window that is not the first:
     /// it takes them as its input (the first gets them from the backend).
     menu_keys: Vec<egui::Event>,
-    /// Commands a second window got that are the first one's to carry out: what
-    /// replaces or saves the project, the settings, quitting.
-    lead_cmds: Vec<Then>,
     /// Goes up when colours change: every window redraws in them when it sees it.
     style_epoch: u64,
     screenshot: Option<(String, u32)>,
@@ -540,9 +537,17 @@ struct Selected {
 
 /// One open project, without what a window shows of it.
 struct ProjectState {
+    /// The window that leads the project ([`WindowCtx::lead`]).
+    lead: egui::ViewportId,
+    /// Commands another window of the project got that are the lead's to carry out:
+    /// what replaces or saves the project, the settings, quitting.
+    lead_cmds: Vec<Then>,
     /// The selection made last, in whichever window: the others show its counterparts
     /// too (a part selected on the schematic in one window, its footprint in another).
     selected: Option<Selected>,
+    /// The project's other windows as the workspace file keeps them, brought up to date
+    /// every frame (the first window writes the file).
+    other_windows: Vec<Workspace>,
     /// An interaction is going on in a window other than the first (a drag, a route).
     busy_elsewhere: bool,
     /// The project: its document, edited as the Project Library in its tab (key
@@ -573,6 +578,9 @@ struct WindowState {
     styled: u64,
     /// The selection of the project it shows ([`Selected::seq`]).
     selection_seen: u64,
+    /// Where a window restored from the workspace opens (the first is placed by the
+    /// start-up options).
+    opens_at: Option<crate::settings::WindowState>,
     /// A dialog was open in the last frame (the first window: one newly open brings it
     /// to the front).
     dialog_shown: bool,
@@ -764,7 +772,6 @@ impl PcbApp {
                 close_windows: false,
                 focused: egui::ViewportId::ROOT,
                 menu_keys: Vec::new(),
-                lead_cmds: Vec::new(),
                 style_epoch: 0,
                 egui_ctx: cc.egui_ctx.clone(),
                 recover: Vec::new(),
@@ -785,8 +792,11 @@ impl PcbApp {
                 pointer_filter: Default::default(),
             },
             proj: ProjectState {
+                lead: egui::ViewportId::ROOT,
+                lead_cmds: Vec::new(),
                 selected: None,
                 busy_elsewhere: false,
+                other_windows: Vec::new(),
                 session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
                 recovery: None,
                 outputs: Outputs::default(),
@@ -943,6 +953,7 @@ impl WindowState {
             styled: 0,
             selection_seen: 0,
             dialog_shown: false,
+            opens_at: None,
             revision: u64::MAX,
             tree,
             views: view::ViewSet::undrawn(),
@@ -1328,7 +1339,9 @@ impl WindowCtx<'_> {
             tree: Some(self.tree_refs()),
             dock: Some(self.win.dock.clone()),
             window: self.win.window_state,
-            tools: self.proj.tools.clone(),
+            // The project's, saved with its first window.
+            tools: if self.lead() { self.proj.tools.clone() } else { Default::default() },
+            more: if self.lead() { self.proj.other_windows.clone() } else { Vec::new() },
         }
     }
 
@@ -1445,9 +1458,31 @@ impl WindowCtx<'_> {
         let Some(dir) = self.doc().path.clone() else { return };
         let Some(ws) = Workspace::load(&dir) else { return };
         self.refresh_outputs();
+        self.restore_window(&ws, crate::ids::unique("main_tree"));
+        // The project's other windows (scripted runs have the one they drive).
+        if self.app.screenshot.is_some() || self.app.script.is_some() {
+            return;
+        }
+        for other in &ws.more {
+            // Filled below; a window whose tabs are all gone isn't opened.
+            let mut win = self.new_window_state(self.win.active, Tree::empty);
+            let id = win.tree.id();
+            let mut ctx = WindowCtx { app: &mut *self.app, proj: &mut *self.proj, win: &mut win };
+            ctx.reconcile_tabs();
+            ctx.restore_window(other, id);
+            if win.tree.root.is_some() {
+                win.opens_at = other.window;
+                self.app.new_windows.push(win);
+            }
+        }
+    }
+
+    /// Bring this window to what `ws` says of one: its tabs (in a tree with id `tree`),
+    /// cameras, panels and what it worked on.
+    fn restore_window(&mut self, ws: &Workspace, tree: egui::Id) {
+        let lead = self.lead();
         if let Some(layout) = &ws.layout
-            && let Some(tree) =
-                workspace::tree_of(layout, crate::ids::unique("main_tree"), &mut |r| self.open_tab_ref(r))
+            && let Some(tree) = workspace::tree_of(layout, tree, &mut |r| self.open_tab_ref(r))
         {
             self.win.tree = tree;
             self.win.view_groups.clear();
@@ -1488,7 +1523,9 @@ impl WindowCtx<'_> {
                 self.win.dock.normalize();
                 self.win.saved_dock = self.win.dock.clone();
             }
-            self.set_tools(ws.tools.clone());
+            if lead {
+                self.set_tools(ws.tools.clone());
+            }
         }
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {
             self.win.pcb.settings.layer = layer;
@@ -3826,7 +3863,7 @@ impl WindowCtx<'_> {
                 _ => false,
             };
             if for_lead {
-                return self.app.lead_cmds.push(Box::new(move |a| match action {
+                return self.proj.lead_cmds.push(Box::new(move |a| match action {
                     Action::Save | Action::SaveAs => {
                         a.save(action == Action::SaveAs, None);
                     }
@@ -4280,7 +4317,7 @@ impl WindowCtx<'_> {
             )
         {
             let ctx = ctx.clone();
-            return self.app.lead_cmds.push(Box::new(move |a| {
+            return self.proj.lead_cmds.push(Box::new(move |a| {
                 // Quitting closes the first window, not the one the command came from.
                 let root = egui::ViewportId::ROOT;
                 match cmd {
@@ -7194,6 +7231,12 @@ impl eframe::App for PcbApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // What the workspace file says of the other windows, should this frame write it.
+        let mut others = Vec::new();
+        for win in &mut self.more {
+            others.push(WindowCtx { app: &mut self.app, proj: &mut self.proj, win }.workspace());
+        }
+        self.proj.other_windows = others;
         self.ctx().ui(ui, frame);
         self.more_windows(ui.ctx());
     }
@@ -7209,7 +7252,14 @@ impl PcbApp {
         }
         let mut open = Vec::new();
         for mut win in std::mem::take(&mut self.more) {
-            let builder = egui::ViewportBuilder::default().with_title(win.title.clone()).with_inner_size(SECOND_WINDOW);
+            let at = win.opens_at;
+            let mut builder = egui::ViewportBuilder::default()
+                .with_title(win.title.clone())
+                .with_inner_size(at.map_or(SECOND_WINDOW, |w| w.size))
+                .with_maximized(at.is_some_and(|w| w.maximized));
+            if let Some(pos) = at.and_then(|w| w.pos) {
+                builder = builder.with_position(pos);
+            }
             let (app, proj) = (&mut self.app, &mut self.proj);
             let closed = ctx.show_viewport_immediate(win.id, builder, |ui, _| {
                 WindowCtx { app: &mut *app, proj: &mut *proj, win: &mut win }.second_ui(ui)
@@ -7286,6 +7336,28 @@ impl WindowCtx<'_> {
         self.screenshot_tick(&ctx);
     }
 
+    /// Another window of the project, to fill: with this one's panels, tool settings and
+    /// colours, and the tree `tree` makes from its id.
+    fn new_window_state(&mut self, first: ViewId, tree: impl FnOnce(egui::Id) -> Tree<Tab>) -> WindowState {
+        self.app.window_count += 1;
+        let n = self.app.window_count;
+        let mut kicad = KicadImport::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            self.app.lcsc.clone(),
+        );
+        kicad.set_lcsc(!self.app.settings.no_lcsc);
+        // The tools start idle, with the settings they have here.
+        let mut tools = (SchPlacer::default(), PcbPlacer::default());
+        tools.0.settings = self.win.sch.settings.clone();
+        tools.1.settings = self.win.pcb.settings.clone();
+        let id = egui::ViewportId::from_hash_of(("window", n));
+        let tree = tree(crate::ids::unique(("window_tree", n)));
+        let mut win = WindowState::new(id, tree, first, kicad, tools, self.win.dock.clone());
+        win.title = self.win.title.clone();
+        win.styled = self.win.styled;
+        win
+    }
+
     /// Move `tab` (`None`: the one worked on) into a window of its own, of the same
     /// project. A window's last tab stays.
     fn move_tab_to_window(&mut self, tab: Option<Tab>) {
@@ -7300,29 +7372,14 @@ impl WindowCtx<'_> {
             return self.set_status("The window's only tab stays in it");
         }
         self.commit_text_edit();
-        self.app.window_count += 1;
-        let n = self.app.window_count;
         let mut tiles = Tiles::default();
         let pane = tiles.insert_pane(tab);
         let root = tiles.insert_tab_tile(vec![pane]);
-        let tree = Tree::new(crate::ids::unique(("window_tree", n)), root, tiles);
-        let mut kicad = KicadImport::new(
-            #[cfg(not(target_arch = "wasm32"))]
-            self.app.lcsc.clone(),
-        );
-        kicad.set_lcsc(!self.app.settings.no_lcsc);
-        // The tools start idle, with the settings they have here.
-        let mut tools = (SchPlacer::default(), PcbPlacer::default());
-        tools.0.settings = self.win.sch.settings.clone();
-        tools.1.settings = self.win.pcb.settings.clone();
         let first = match tab {
             Tab::View(view) => view,
             _ => self.sheet_view(),
         };
-        let id = egui::ViewportId::from_hash_of(("window", n));
-        let mut win = WindowState::new(id, tree, first, kicad, tools, self.win.dock.clone());
-        win.title = self.win.title.clone();
-        win.styled = self.win.styled;
+        let mut win = self.new_window_state(first, |id| Tree::new(id, root, tiles));
         match tab {
             Tab::View(view) => {
                 // The pane goes along: its camera, grid and selection.
@@ -7393,10 +7450,17 @@ impl WindowCtx<'_> {
         closed
     }
 
-    /// The first window of its project: it does what the project and the process need
-    /// once per frame, shows their dialogs (unsaved changes, settings) and carries out
-    /// what replaces or saves the project.
+    /// The window that leads its project: it does what the project needs once per
+    /// frame (connectivity, simulation runs, outputs, recovery copies), shows its
+    /// dialogs (unsaved changes, the import report) and carries out what replaces or
+    /// saves it.
     fn lead(&self) -> bool {
+        self.win.id == self.proj.lead
+    }
+
+    /// The window the process started with: it does the process's share (the agent
+    /// server, the catalogs' background results, the settings window, the dev script).
+    fn first(&self) -> bool {
         self.win.id == egui::ViewportId::ROOT
     }
 
@@ -7417,11 +7481,14 @@ impl WindowCtx<'_> {
         if focused {
             self.app.focused = self.win.id;
         }
-        if lead {
-            self.track_window(&ctx);
+        self.track_window(&ctx);
+        if self.first() {
             canvas::set_crosshair(self.app.settings.crosshair);
+        }
+        if lead {
             self.keep_recovery_copy(&ctx);
-        } else if self.app.focused == self.win.id {
+        }
+        if !self.first() && self.app.focused == self.win.id {
             // The native menu's key equivalents, picked while this window has the keys.
             let keys = std::mem::take(&mut self.app.menu_keys);
             ctx.input_mut(|i| i.events.extend(keys));
@@ -7447,7 +7514,7 @@ impl WindowCtx<'_> {
             }
         }
         if lead {
-            for cmd in std::mem::take(&mut self.app.lead_cmds) {
+            for cmd in std::mem::take(&mut self.proj.lead_cmds) {
                 cmd(self);
             }
         }
@@ -7744,11 +7811,13 @@ impl WindowCtx<'_> {
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
         self.rename_ui(&ctx);
-        let lead = self.lead();
-        if lead {
+        let (lead, first) = (self.lead(), self.first());
+        if first {
             self.settings_window(&ctx);
-            self.import_report_ui(&ctx);
             self.recovery_ui(&ctx);
+        }
+        if lead {
+            self.import_report_ui(&ctx);
             // A dialog that another window of the project asked for (open, save, the
             // settings) shows here: this window comes to the front, or it is missed.
             let dialog = self.win.ask.is_some()
@@ -7768,12 +7837,12 @@ impl WindowCtx<'_> {
             self.win.about = None;
         }
         let libs: Vec<(u64, String)> = self.libs().map(|l| (l.key, l.lib.name().to_string())).collect();
-        if lead && let Some(result) = self.app.kicad_libs.poll() {
+        if first && let Some(result) = self.app.kicad_libs.poll() {
             self.app.agent.kicad_downloaded(&result);
         }
         // An agent's LCSC import whose parts are fetched: inserted and answered.
         #[cfg(not(target_arch = "wasm32"))]
-        if lead && let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
+        if first && let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
             self.lcsc_done(done);
         }
         match KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad).ui(&ctx, &libs) {

@@ -1,7 +1,8 @@
 //! The per-project workspace: the editor tabs and their splits, each view's camera and
 //! hidden layers, the library item tabs' cameras and recency, the routing layer, the
 //! simulation the Simulation panel shows, the Project panel's expanded nodes, the panels
-//! (`dock`), the window's frame and the tools' remembered settings (the settings no
+//! (`dock`), the window's frame, the same for each further window of the project
+//! (`more`), and the tools' remembered settings (the settings no
 //! longer have these; projects without them start with the defaults). Saved in the
 //! project folder as
 //! `.pcb-designer/workspace.json`; the folder ignores itself for git (a `.gitignore`
@@ -136,6 +137,10 @@ pub struct Workspace {
     /// `library`, `array_pads`, `array_pins`; see `view::tool_memory`).
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tools: std::collections::BTreeMap<String, serde_json::Value>,
+    /// The project's other windows (tabs moved out of the first): each with its own
+    /// tabs, cameras, panels and frame, and without `tools` and `more`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more: Vec<Workspace>,
 }
 
 /// The window frame saved with the project at `path` (a folder or its
@@ -383,6 +388,30 @@ mod tests {
         assert_eq!(layout_of(&tree, &name).unwrap(), Node::Tabs { tabs: vec![TabRef::Board], active: Some(0) });
         let only_gerber = Node::Tabs { tabs: vec![TabRef::Gerber], active: None };
         assert!(tree_of(&only_gerber, egui::Id::unique("t"), &mut open).is_none());
+    }
+
+    #[test]
+    fn further_windows_are_saved_with_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let second = Workspace {
+            layout: Some(Node::Tabs { tabs: vec![TabRef::Board], active: Some(0) }),
+            active: Some(TabRef::Board),
+            window: Some(crate::settings::WindowState {
+                pos: Some([200.0, 150.0]),
+                size: [900.0, 600.0],
+                maximized: false,
+                fullscreen: false,
+            }),
+            ..Default::default()
+        };
+        let ws = Workspace { more: vec![second.clone()], ..Default::default() };
+        ws.save(dir.path()).unwrap();
+        assert_eq!(Workspace::load(dir.path()).unwrap().more, vec![second]);
+        // A file from before there were several windows has none.
+        let old: Workspace = serde_json::from_str(r#"{"active":"board"}"#).unwrap();
+        assert!(old.more.is_empty());
+        // And a project with one window writes no list.
+        assert!(!serde_json::to_string(&Workspace::default()).unwrap().contains("more"));
     }
 
     #[test]
