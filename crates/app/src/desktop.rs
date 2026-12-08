@@ -21,37 +21,6 @@ fn attach_console() {
 #[cfg(not(windows))]
 fn attach_console() {}
 
-/// Start another instance of the app (File → New window), with a new project and its
-/// window offset from this one's. Directly started, so macOS doesn't bring this
-/// instance forward instead.
-pub fn spawn_window(args: &[std::ffi::OsString]) -> std::io::Result<()> {
-    let mut child = std::process::Command::new(std::env::current_exe()?).arg(NEW_WINDOW).args(args).spawn()?;
-    // Reaped when it quits.
-    std::thread::spawn(move || child.wait());
-    Ok(())
-}
-
-/// The argument [`spawn_window`] starts the app with.
-const NEW_WINDOW: &str = "--new-window";
-
-/// Followed by the opening window's frame, `X,Y,W,H` (points; [`frame_arg`]).
-pub const FRAME: &str = "--frame";
-
-/// A window's frame as the [`FRAME`] argument.
-pub fn frame_arg(w: &settings::WindowState) -> Option<String> {
-    let [x, y] = w.pos?;
-    Some(format!("{x},{y},{},{}", w.size[0], w.size[1]))
-}
-
-fn parse_frame(s: &str) -> Option<settings::WindowState> {
-    let v: Vec<f32> = s.split(',').map(|n| n.trim().parse().ok()).collect::<Option<_>>()?;
-    let [x, y, w, h] = v[..] else { return None };
-    Some(settings::WindowState { pos: Some([x, y]), size: [w, h], maximized: false, fullscreen: false })
-}
-
-/// How far a new window sits from the one that opened it (points).
-const CASCADE: f32 = 32.0;
-
 pub fn main() -> eframe::Result {
     // A simulation worker process (sim::worker), started by this app: nothing else.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--sim-worker") {
@@ -64,7 +33,6 @@ pub fn main() -> eframe::Result {
     let mut opts = Options::new(Startup::Last);
     let mut vsync = true;
     let mut stdio = false;
-    let mut frame = None;
     let mut args = std::env::args().skip(1);
     if std::env::args().nth(1).as_deref() == Some("export-gerber") {
         let usage = || {
@@ -147,8 +115,6 @@ pub fn main() -> eframe::Result {
             "--mcp-stdio" => stdio = true,
             "--stress" => opts.startup = Startup::Stress(args.next().and_then(|v| v.parse().ok()).unwrap_or(2_000)),
             "--no-vsync" => vsync = false,
-            NEW_WINDOW => opts.startup = Startup::Empty,
-            FRAME => frame = args.next().as_deref().and_then(parse_frame),
             "--side-by-side" => opts.side_by_side = true,
             "--screenshot" => opts.screenshot = args.next(),
             "--frames" => opts.screenshot_frames = args.next().and_then(|v| v.parse().ok()).unwrap_or(30),
@@ -213,12 +179,8 @@ pub fn main() -> eframe::Result {
         Startup::Last => saved.last_project.clone(),
         _ => None,
     };
-    // The project's frame, else off the window that opened this one, else the OS's choice.
-    let cascaded = frame.map(|mut w| {
-        w.pos = w.pos.map(|p| [p[0] + CASCADE, p[1] + CASCADE]);
-        w
-    });
-    let window = project.as_deref().and_then(workspace::window_of).or(cascaded);
+    // The project's frame, else the OS's choice.
+    let window = project.as_deref().and_then(workspace::window_of);
     if opts.screenshot.is_none()
         && opts.script.is_none()
         && let Some(w) = window
@@ -372,7 +334,7 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
             Document::new(import.project)
         }
         Startup::Example(example) => Document::new(example.project()),
-        Startup::Empty | Startup::Last => Document::new(Project::new("Untitled")),
+        Startup::Last => Document::new(Project::new("Untitled")),
         Startup::Stress(n) => Document::new(view::demo::stress_project(n)),
     };
     log::info!("MCP on stdio: {}", doc.title());

@@ -66,7 +66,6 @@ pub enum Startup {
     /// Import a KiCad project (`.kicad_pro`) as a new, unsaved project.
     ImportKicad(PathBuf),
     Example(view::demo::Example),
-    Empty,
     /// The project of the last window closed (`Settings::last_project`), else empty.
     Last,
     Stress(usize),
@@ -491,9 +490,11 @@ pub struct PcbApp {
     /// drawn by a callback of its own (egui's deferred viewports), so they reach it
     /// through a lock.
     shared: Arc<Mutex<Shared>>,
-    /// The first window (its tabs, panes, panels and dialogs): it leads the project.
+    /// The first window (its tabs, panes, panels and dialogs): it leads its project.
     win: WindowState,
-    /// The project's other windows, each drawn by its own callback.
+    /// The first window's project (`ProjectState::id`).
+    project: u64,
+    /// The other windows, of any project, each drawn by its own callback.
     more: Vec<Arc<Mutex<OtherWindow>>>,
 }
 
@@ -501,15 +502,22 @@ pub struct PcbApp {
 struct Shared {
     /// What the process has once, for all its projects and windows.
     app: AppState,
-    /// The open project.
-    proj: ProjectState,
+    /// The open projects, the first window's first.
+    projects: Vec<ProjectState>,
 }
 
 /// A window other than the first, as its callback holds it.
 struct OtherWindow {
     win: WindowState,
+    /// Its project (`ProjectState::id`).
+    project: u64,
     /// Closed: the first window lets it go in its next frame.
     closed: bool,
+}
+
+/// The project `id` among `projects`.
+fn project_mut(projects: &mut [ProjectState], id: u64) -> Option<&mut ProjectState> {
+    projects.iter_mut().find(|p| p.id == id)
 }
 
 /// A tab on its way to another window of the project, with what goes along.
@@ -525,6 +533,9 @@ struct MovedTab {
     plots: Option<(Option<PlotState>, Option<PlotState>, bool)>,
     /// Dropped here (on the screen): it goes into the tab group under it.
     dropped_at: Option<egui::Pos2>,
+    /// Its project (`ProjectState::id`): a tab whose window closed before it arrived
+    /// goes to the project's lead.
+    project: u64,
 }
 
 /// `v` for the windows' callbacks to share.
@@ -543,14 +554,26 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the process has once: the settings, the services shared by all projects, the
 /// agent server, and what drives the app from outside (the native menu, a script).
 struct AppState {
-    /// Windows made this frame (a tab moved out of one): the app takes them after it.
-    new_windows: Vec<WindowState>,
+    /// Windows made this frame (a tab moved out of one, a project opened in a new
+    /// window), with their projects' ids: the app takes them after it.
+    new_windows: Vec<(u64, WindowState)>,
+    /// Projects opened this frame in a window of their own (`open_in_new_window`).
+    new_projects: Vec<ProjectState>,
+    /// The open projects' folders (`None`: not saved yet) and their leads, as of the
+    /// last frame: a project open already comes to the front instead of opening twice.
+    open_projects: Vec<(Option<PathBuf>, egui::ViewportId)>,
     /// Tabs moved to another existing window, which takes them in its next frame.
     moved_tabs: Vec<(egui::ViewportId, MovedTab)>,
     /// How many windows were made, for their ids.
     window_count: u64,
-    /// The project was replaced: its other windows close.
-    close_windows: bool,
+    /// How many projects were opened, for their ids.
+    project_count: u64,
+    /// Quit was chosen: the projects close one by one, the first window's last. A
+    /// cancelled save question stops it.
+    quitting: bool,
+    /// The first window's project closed while others are open: one of theirs takes
+    /// the first window's place (`PcbApp::swap_root`).
+    swap_root: bool,
     /// The window that has the keyboard, or had it last: the native menu's commands
     /// are for it.
     focused: egui::ViewportId,
@@ -603,8 +626,14 @@ struct Selected {
 
 /// One open project, without what a window shows of it.
 struct ProjectState {
+    /// Tells the projects of the process apart (windows and tabs say whose they are).
+    id: u64,
     /// The window that leads the project ([`WindowCtx::lead`]).
     lead: egui::ViewportId,
+    /// How many windows the project had, for their numbers (1: its first).
+    window_count: u64,
+    /// The project was replaced: its other windows close.
+    close_windows: bool,
     /// Commands another window of the project got that are the lead's to carry out:
     /// what replaces or saves the project, the settings, quitting.
     lead_cmds: Vec<Then>,
@@ -804,7 +833,6 @@ impl PcbApp {
                 }
             },
             Startup::Example(example) => example_document(example),
-            Startup::Empty => DocCore::new(Project::new(UNTITLED)),
             Startup::Last => match settings.last_project.clone().map(|p| (DocCore::open(&p), p)) {
                 Some((Ok(doc), _)) => doc,
                 Some((Err(e), p)) => {
@@ -845,9 +873,13 @@ impl PcbApp {
         let mut shared = Shared {
             app: AppState {
                 new_windows: Vec::new(),
+                new_projects: Vec::new(),
+                open_projects: Vec::new(),
                 moved_tabs: Vec::new(),
                 window_count: 0,
-                close_windows: false,
+                project_count: 1,
+                quitting: false,
+                swap_root: false,
                 focused: egui::ViewportId::ROOT,
                 focus_seq: 0,
                 menu_keys: Vec::new(),
@@ -871,32 +903,14 @@ impl PcbApp {
                 pointer_filters: HashMap::new(),
                 settings_epoch: 0,
             },
-            proj: ProjectState {
-                lead: egui::ViewportId::ROOT,
-                lead_cmds: Vec::new(),
-                selected: None,
-                busy: HashSet::new(),
-                placed: HashMap::new(),
-                tab_drag: None,
-                windows: vec![(egui::ViewportId::ROOT, 1)],
-                marks: 0,
-                other_windows: Vec::new(),
-                session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
-                recovery: None,
-                outputs: Outputs::default(),
-                outputs_scanned: None,
-                outputs_outdated: false,
-                tools_changed: None,
-                tools: Default::default(),
-                import_report,
-            },
+            projects: vec![ProjectState::new(1, egui::ViewportId::ROOT, doc, import_report)],
         };
         let mut first = WindowState {
             status,
             window_state: opts.window,
             ..WindowState::new(egui::ViewportId::ROOT, tree, root, kicad, (sch, pcb), dock)
         };
-        let mut app = WindowCtx { app: &mut shared.app, proj: &mut shared.proj, win: &mut first };
+        let mut app = WindowCtx { app: &mut shared.app, proj: &mut shared.projects[0], win: &mut first };
         match opts.script.as_deref().map(Script::parse) {
             Some(Ok(mut s)) => {
                 if !opts.show.is_empty() {
@@ -1011,7 +1025,7 @@ impl PcbApp {
             }
             None => {}
         }
-        PcbApp { shared: self::shared(shared), win: first, more: Vec::new() }
+        PcbApp { shared: self::shared(shared), win: first, project: 1, more: Vec::new() }
     }
 
     /// The first window at work: `f` gets it with its project and what the process
@@ -1019,8 +1033,37 @@ impl PcbApp {
     fn with_ctx<R>(&mut self, f: impl FnOnce(&mut WindowCtx<'_>) -> R) -> R {
         crate::ids::set_window(egui::ViewportId::ROOT);
         let mut shared = lock(&self.shared);
-        let Shared { app, proj } = &mut *shared;
+        let Shared { app, projects } = &mut *shared;
+        let proj = project_mut(projects, self.project).expect("the first window's project is open");
         f(&mut WindowCtx { app, proj, win: &mut self.win })
+    }
+}
+
+impl ProjectState {
+    /// The project `doc` (with the built-in library), led by window `lead`.
+    fn new(id: u64, lead: egui::ViewportId, doc: DocCore, import_report: Option<ImportReport>) -> Self {
+        ProjectState {
+            id,
+            lead,
+            window_count: 1,
+            close_windows: false,
+            lead_cmds: Vec::new(),
+            selected: None,
+            busy: HashSet::new(),
+            placed: HashMap::new(),
+            tab_drag: None,
+            windows: vec![(lead, 1)],
+            marks: 0,
+            other_windows: Vec::new(),
+            session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
+            recovery: None,
+            outputs: Outputs::default(),
+            outputs_scanned: None,
+            outputs_outdated: false,
+            tools_changed: None,
+            tools: Default::default(),
+            import_report,
+        }
     }
 }
 
@@ -1560,7 +1603,7 @@ impl WindowCtx<'_> {
             ctx.restore_window(other, id);
             if win.tree.root.is_some() {
                 win.opens_at = other.window;
-                self.app.new_windows.push(win);
+                self.app.new_windows.push((self.proj.id, win));
             }
         }
     }
@@ -1659,7 +1702,7 @@ impl WindowCtx<'_> {
         let old_root = ViewId::root(self.doc().project());
         self.win.project_tabs = LibTabs::new(PROJECT_LIB);
         self.proj.session.replace_project(doc);
-        self.app.close_windows = true;
+        self.proj.close_windows = true;
         self.win.views = view::ViewSet::undrawn();
         self.sync_libraries();
         // The new root sheet takes the old one's tab; tabs of other sheets close.
@@ -1806,26 +1849,60 @@ impl WindowCtx<'_> {
         self.confirm_discard(|a| a.replace_document(DocCore::new(Project::new(UNTITLED))));
     }
 
-    /// Another instance of the app, with a new project.
+    /// A new project in a window of its own.
     fn new_window(&mut self) {
-        self.spawn_window(&[]);
+        self.open_in_new_window(|_| {});
     }
 
-    /// Another instance of the app, started with `args` (none: a new project).
-    fn spawn_window(&mut self, args: &[std::ffi::OsString]) {
-        #[cfg(not(target_arch = "wasm32"))]
-        let args: Vec<std::ffi::OsString> = (self.win.window_state.as_ref().and_then(crate::desktop::frame_arg))
-            .map(|f| vec![crate::desktop::FRAME.into(), f.into()])
-            .unwrap_or_default()
-            .into_iter()
-            .chain(args.iter().cloned())
-            .collect();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Err(e) = crate::desktop::spawn_window(&args) {
-            self.set_status(format!("No new window: {e}"));
+    /// A project in a new window of its own, in this process: `open` loads it there (a
+    /// new project if it does nothing). The window opens where the project's workspace
+    /// had it, else a little below and right of this one.
+    fn open_in_new_window(&mut self, open: impl FnOnce(&mut WindowCtx<'_>)) {
+        self.app.window_count += 1;
+        let id = egui::ViewportId::from_hash_of(("window", self.app.window_count));
+        self.app.project_count += 1;
+        let mut proj = ProjectState::new(self.app.project_count, id, DocCore::new(Project::new(UNTITLED)), None);
+        let root = ViewId::root(proj.session.project.doc.project());
+        let mut kicad = KicadImport::new(
+            #[cfg(not(target_arch = "wasm32"))]
+            self.app.lcsc.clone(),
+        );
+        kicad.set_lcsc(!self.app.settings.no_lcsc);
+        let mut dock = Dock::default();
+        dock.normalize();
+        let mut win = WindowState::new(id, default_tree(root), root, kicad, Default::default(), dock);
+        win.styled = self.win.styled;
+        let mut ctx = WindowCtx { app: &mut *self.app, proj: &mut proj, win: &mut win };
+        ctx.sync_libraries();
+        if let Some(root) = recovery::root() {
+            ctx.proj.recovery = recovery::Slot::new(&root).inspect_err(|e| log::warn!("no recovery copies: {e}")).ok();
         }
-        #[cfg(target_arch = "wasm32")]
-        let _ = args;
+        open(&mut ctx);
+        ctx.win.saved_dock = ctx.win.dock.clone();
+        let saved = ctx.doc().path.as_deref().and_then(crate::workspace::window_of);
+        let cascaded = self.win.window_state.map(|mut w| {
+            w.pos = w.pos.map(|p| [p[0] + CASCADE, p[1] + CASCADE]);
+            w.maximized = false;
+            w.fullscreen = false;
+            w
+        });
+        win.opens_at = saved.or(cascaded);
+        self.app.new_windows.push((proj.id, win));
+        self.app.new_projects.push(proj);
+        // The first window opens it.
+        self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
+    }
+
+    /// The window of the open project at `path`, if one is (this one's included).
+    fn window_of_project(&self, path: &std::path::Path) -> Option<egui::ViewportId> {
+        let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let path = canonical(path);
+        let mine = self.doc().path.as_deref().is_some_and(|p| canonical(p) == path);
+        if mine {
+            return Some(self.win.id);
+        }
+        let others = self.app.open_projects.iter().filter(|(_, lead)| *lead != self.proj.lead);
+        others.filter(|(p, _)| p.as_deref().is_some_and(|p| canonical(p) == path)).map(|(_, lead)| *lead).next()
     }
 
     /// Ask where to open `name`: runs `then(self, new_window)` unless cancelled. A blank
@@ -1850,15 +1927,20 @@ impl WindowCtx<'_> {
 
     /// Open a project folder chosen in Open or Open recent: in this window or a new one.
     fn open_project(&mut self, path: &std::path::Path) {
-        let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        if self.doc().path.as_deref().is_some_and(|open| canonical(open) == canonical(path)) {
-            return self.set_status("The project is open in this window");
+        match self.window_of_project(path) {
+            Some(w) if w == self.win.id => return self.set_status("The project is open in this window"),
+            Some(w) => {
+                self.app.egui_ctx.send_viewport_cmd_to(w, egui::ViewportCommand::Minimized(false));
+                self.app.egui_ctx.send_viewport_cmd_to(w, egui::ViewportCommand::Focus);
+                return;
+            }
+            None => {}
         }
         let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let path = path.to_path_buf();
         self.ask_open_where(&name, move |a, new_window| {
             if new_window {
-                a.spawn_window(&[path.as_os_str().to_owned()]);
+                a.open_in_new_window(|a| a.open_path(&path));
             } else {
                 a.confirm_discard(move |a| a.open_path(&path));
             }
@@ -4283,22 +4365,11 @@ impl WindowCtx<'_> {
         if !self.lead()
             && matches!(
                 cmd,
-                Cmd::OpenRecent(_)
-                    | Cmd::OpenExample(_)
-                    | Cmd::ImportKicadProject
-                    | Cmd::ExportKicadProject
-                    | Cmd::Quit
+                Cmd::OpenRecent(_) | Cmd::OpenExample(_) | Cmd::ImportKicadProject | Cmd::ExportKicadProject
             )
         {
             let ctx = ctx.clone();
-            return self.for_lead(Box::new(move |a| {
-                // Quitting closes the first window, not the one the command came from.
-                let root = egui::ViewportId::ROOT;
-                match cmd {
-                    Cmd::Quit => ctx.send_viewport_cmd_to(root, egui::ViewportCommand::Close),
-                    cmd => a.run_menu_cmd(&ctx, cmd),
-                }
-            }));
+            return self.for_lead(Box::new(move |a| a.run_menu_cmd(&ctx, cmd)));
         }
         match cmd {
             Cmd::Action(a) => self.run_action(a),
@@ -4310,7 +4381,7 @@ impl WindowCtx<'_> {
             Cmd::OpenExample(example) => {
                 self.ask_open_where(example.label(), move |a, new_window| {
                     if new_window {
-                        a.spawn_window(&["--example".into(), example.name().into()]);
+                        a.open_in_new_window(|a| a.replace_document(example_document(example)));
                     } else {
                         a.confirm_discard(move |a| a.replace_document(example_document(example)));
                     }
@@ -4321,7 +4392,7 @@ impl WindowCtx<'_> {
             Cmd::ImportKicad => self.win.kicad.open_on(Origin::Kicad),
             Cmd::ImportKicadProject => self.import_kicad_project(),
             Cmd::ExportKicadProject => self.export_kicad_project(),
-            Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::Quit => self.quit(),
             Cmd::Layout { side_by_side } => {
                 if side_by_side != self.is_side_by_side() {
                     self.set_layout(side_by_side);
@@ -6010,13 +6081,36 @@ impl WindowCtx<'_> {
         }
     }
 
-    fn handle_close(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.viewport().close_requested()) || self.win.allow_close {
-            return;
+    /// The window was asked to close. A project's main window closes the project: its
+    /// unsaved changes are asked about first. The first window, while other projects are
+    /// open, stays: one of theirs takes its place (`AppState::swap_root`). Returns
+    /// whether the window closes now.
+    fn handle_close(&mut self, ctx: &egui::Context) -> bool {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return false;
+        }
+        if !self.lead() {
+            return true;
+        }
+        let others = self.first() && self.app.open_projects.len() > 1;
+        // Quitting: the first window's project closes last.
+        if others && self.app.quitting {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return false;
         }
         let has_modified_lib = self.libs().any(|l| l.lib.is_modified());
-        if !self.doc().is_modified() && !has_modified_lib {
-            return;
+        if self.win.allow_close || (!self.doc().is_modified() && !has_modified_lib) {
+            if others {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.on_exit();
+                self.app.swap_root = true;
+                return false;
+            }
+            // The first window's goes with the app (`App::on_exit`).
+            if !self.first() {
+                self.on_exit();
+            }
+            return true;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         // If the window was minimized or unfocused when closed, surface it so the user
@@ -6028,9 +6122,22 @@ impl WindowCtx<'_> {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if self.win.closing.is_some() && (self.win.ask.is_some() || self.win.file_dialog.is_open()) {
-            return;
+            return false;
         }
         self.ask_close();
+        false
+    }
+
+    /// Quit: every project closes, asking about its unsaved changes in its window, the
+    /// first window's last (`PcbApp::ui` closes it once it's the only one).
+    fn quit(&mut self) {
+        self.app.quitting = true;
+        for &(_, lead) in &self.app.open_projects {
+            if lead != egui::ViewportId::ROOT {
+                self.app.egui_ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Close);
+            }
+        }
+        self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
     /// The project and libraries with unsaved changes, with their names for a question.
@@ -6066,7 +6173,10 @@ impl WindowCtx<'_> {
                 Answer::Primary => items,
                 Answer::Selected(ticked) => ticked.into_iter().filter_map(|i| items.get(i).copied()).collect(),
                 Answer::Secondary => Vec::new(),
-                Answer::Cancel => return a.win.closing = None,
+                Answer::Cancel => {
+                    a.app.quitting = false;
+                    return a.win.closing = None;
+                }
             };
             a.win.closing = Some(CloseFlow { to_save: to_save.into() });
             a.continue_close();
@@ -7284,52 +7394,125 @@ impl eframe::App for PcbApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let shared = self.shared.clone();
         let mut shared = lock(&shared);
-        let Shared { app, proj } = &mut *shared;
-        // What the workspace file says of the other windows, should this frame write it.
-        let mut others = Vec::new();
-        for w in &self.more {
-            others.push(WindowCtx { app, proj, win: &mut lock(w).win }.workspace());
+        let Shared { app, projects } = &mut *shared;
+        // What each workspace file says of the project's windows other than its lead,
+        // should this frame write it.
+        for proj in projects.iter_mut() {
+            let mut others = Vec::new();
+            for w in &self.more {
+                let mut w = lock(w);
+                if w.project == proj.id && w.win.id != proj.lead {
+                    others.push(WindowCtx { app, proj: &mut *proj, win: &mut w.win }.workspace());
+                }
+            }
+            proj.other_windows = others;
         }
-        proj.other_windows = others;
+        let proj = project_mut(projects, self.project).expect("the first window's project is open");
         crate::frame_stats::time(
             || "first window".into(),
             || WindowCtx { app, proj, win: &mut self.win }.ui(ui, frame),
         );
-        self.follow_windows(app, proj);
+        if std::mem::take(&mut app.swap_root) {
+            self.swap_root(ui.ctx(), projects);
+        }
+        self.follow_windows(app, projects);
+        // Quitting, the other projects gone: the first window's closes, and the app.
+        if app.quitting && projects.len() == 1 {
+            app.quitting = false;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         drop(shared);
         self.show_more_windows(ui.ctx());
     }
 }
 
 impl PcbApp {
-    /// The windows made and closed since the last frame (all others go when the project
-    /// was replaced).
-    fn follow_windows(&mut self, app: &mut AppState, proj: &mut ProjectState) {
-        let made = app.new_windows.drain(..).map(|win| shared(OtherWindow { win, closed: false }));
-        self.more.extend(made);
-        if std::mem::take(&mut app.close_windows) {
-            self.more.clear();
+    /// The first window's project closed while others are open: the main window of the
+    /// one used last takes the first window's place. Its state moves into the first
+    /// window, which takes its frame, and its own window closes. (eframe ends the app
+    /// with the first window, and the browser has only it.)
+    fn swap_root(&mut self, ctx: &egui::Context, projects: &mut Vec<ProjectState>) {
+        let used = |p: &ProjectState| p.placed.get(&p.lead).map_or(0, |(_, used)| *used);
+        let Some(next) = projects.iter_mut().filter(|p| p.id != self.project).max_by_key(|p| used(p)) else {
+            return;
+        };
+        let lead = next.lead;
+        let Some(i) = self.more.iter().position(|w| lock(w).win.id == lead) else { return };
+        let window = self.more.remove(i);
+        let mut other = lock(&window);
+        std::mem::swap(&mut self.win, &mut other.win);
+        // The old first window's state goes with the window being closed.
+        other.win.id = lead;
+        other.closed = true;
+        self.win.id = egui::ViewportId::ROOT;
+        // Found again for the first window, and its title set (`update_title`).
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            self.win.title_bar = Default::default();
         }
-        self.more.retain(|w| !lock(w).closed);
-        let others = self.more.iter().map(|w| {
+        self.win.title.clear();
+        next.lead = egui::ViewportId::ROOT;
+        if let Some(p) = next.placed.remove(&lead) {
+            next.placed.insert(egui::ViewportId::ROOT, p);
+        }
+        let next = next.id;
+        projects.retain(|p| p.id != self.project);
+        self.project = next;
+        if let Some(at) = self.win.window_state {
+            if let Some(pos) = at.pos {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(at.size.into()));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(at.maximized));
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        ctx.request_repaint();
+    }
+
+    /// The windows made and closed since the last frame (a project's others go when it
+    /// was replaced), and what the projects know of their windows.
+    fn follow_windows(&mut self, app: &mut AppState, projects: &mut Vec<ProjectState>) {
+        projects.append(&mut app.new_projects);
+        let made = app.new_windows.drain(..).map(|(project, win)| shared(OtherWindow { win, project, closed: false }));
+        self.more.extend(made);
+        for proj in projects.iter_mut() {
+            if std::mem::take(&mut proj.close_windows) {
+                self.more.retain(|w| lock(w).project != proj.id);
+            }
+        }
+        // A project whose main window closed closes (its other windows with it).
+        let closed: Vec<egui::ViewportId> =
+            self.more.iter().map(|w| lock(w)).filter(|w| w.closed).map(|w| w.win.id).collect();
+        projects.retain(|p| !closed.contains(&p.lead));
+        self.more.retain(|w| {
             let w = lock(w);
-            (w.win.id, w.win.number)
+            !w.closed && projects.iter().any(|p| p.id == w.project)
         });
-        proj.windows = std::iter::once((egui::ViewportId::ROOT, 1)).chain(others).collect();
-        let open = |id: &egui::ViewportId| proj.windows.iter().any(|(w, _)| w == id);
-        // Tabs on their way to a window that closed meanwhile go to the first.
-        for (to, _) in &mut app.moved_tabs {
+        let windows: Vec<(u64, egui::ViewportId, u64)> = std::iter::once((self.project, egui::ViewportId::ROOT, 1))
+            .chain(self.more.iter().map(|w| {
+                let w = lock(w);
+                (w.project, w.win.id, w.win.number)
+            }))
+            .collect();
+        let open = |id: &egui::ViewportId| windows.iter().any(|(_, w, _)| w == id);
+        for proj in projects.iter_mut() {
+            proj.windows = windows.iter().filter(|w| w.0 == proj.id).map(|&(_, id, n)| (id, n)).collect();
+            let mine = |id: &egui::ViewportId| proj.windows.iter().any(|(w, _)| w == id);
+            proj.busy.retain(mine);
+            proj.placed.retain(|id, _| mine(id));
+            if proj.tab_drag.as_ref().is_some_and(|d| !mine(&d.from) || !mine(&d.to)) {
+                proj.tab_drag = None;
+            }
+        }
+        // Tabs on their way to a window that closed meanwhile go to their project's lead.
+        for (to, moved) in &mut app.moved_tabs {
             if !open(to) {
-                *to = egui::ViewportId::ROOT;
+                *to = projects.iter().find(|p| p.id == moved.project).map_or(egui::ViewportId::ROOT, |p| p.lead);
                 app.egui_ctx.request_repaint_of(*to);
             }
         }
-        proj.busy.retain(open);
-        proj.placed.retain(|id, _| open(id));
-        if proj.tab_drag.as_ref().is_some_and(|d| !open(&d.from) || !open(&d.to)) {
-            proj.tab_drag = None;
-        }
         app.pointer_filters.retain(|id, _| open(id));
+        app.open_projects = projects.iter().map(|p| (p.session.project.doc.path.clone(), p.lead)).collect();
         if !open(&app.focused) {
             app.focused = egui::ViewportId::ROOT;
         }
@@ -7353,11 +7536,17 @@ impl PcbApp {
             let (shared, window) = (self.shared.clone(), window.clone());
             ctx.show_viewport_deferred(id, builder, move |ui, _| {
                 let mut shared = lock(&shared);
-                let Shared { app, proj } = &mut *shared;
+                let Shared { app, projects } = &mut *shared;
                 let mut w = lock(&window);
                 if w.closed {
                     return;
                 }
+                let Some(proj) = project_mut(projects, w.project) else {
+                    // Its project closed: the first window lets it go.
+                    w.closed = true;
+                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                    return;
+                };
                 let closed = crate::frame_stats::time(
                     || format!("window {id:?}"),
                     || WindowCtx { app, proj, win: &mut w.win }.second_ui(ui),
@@ -7472,6 +7661,8 @@ impl WindowCtx<'_> {
     fn new_window_state(&mut self, first: ViewId, tree: impl FnOnce(egui::Id) -> Tree<Tab>, dock: Dock) -> WindowState {
         self.app.window_count += 1;
         let n = self.app.window_count;
+        self.proj.window_count += 1;
+        let number = self.proj.window_count;
         let mut kicad = KicadImport::new(
             #[cfg(not(target_arch = "wasm32"))]
             self.app.lcsc.clone(),
@@ -7484,7 +7675,7 @@ impl WindowCtx<'_> {
         let id = egui::ViewportId::from_hash_of(("window", n));
         let tree = tree(crate::ids::unique(("window_tree", n)));
         let mut win = WindowState::new(id, tree, first, kicad, tools, dock);
-        win.number = n + 1;
+        win.number = number;
         win.title = self.win.title.clone();
         win.styled = self.win.styled;
         win
@@ -7514,7 +7705,7 @@ impl WindowCtx<'_> {
                 let mut win = self.new_window_state(self.sheet_view(), Tree::empty, dock);
                 let Some(moved) = self.take_tab(tab) else { return };
                 WindowCtx { app: &mut *self.app, proj: &mut *self.proj, win: &mut win }.put_tab(moved);
-                self.app.new_windows.push(win);
+                self.app.new_windows.push((self.proj.id, win));
                 // The first window opens it.
                 self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
@@ -7546,7 +7737,7 @@ impl WindowCtx<'_> {
         };
         let before = self.app.new_windows.len();
         self.move_tab(Some(tab), None);
-        if let Some(win) = self.app.new_windows.get_mut(before) {
+        if let Some((_, win)) = self.app.new_windows.get_mut(before) {
             win.opens_at = at.map(|pos| crate::settings::WindowState {
                 pos: Some(pos.into()),
                 size: SECOND_WINDOW,
@@ -7629,7 +7820,15 @@ impl WindowCtx<'_> {
     fn take_tab(&mut self, tab: Tab) -> Option<MovedTab> {
         let tile = self.win.tree.tiles.find_pane(&tab)?;
         self.commit_text_edit();
-        let mut moved = MovedTab { tab, pane: None, item: None, gerber: None, plots: None, dropped_at: None };
+        let mut moved = MovedTab {
+            tab,
+            pane: None,
+            item: None,
+            gerber: None,
+            plots: None,
+            dropped_at: None,
+            project: self.proj.id,
+        };
         match tab {
             Tab::View(view) => {
                 // The pane goes along: its camera, grid and selection.
@@ -7672,7 +7871,7 @@ impl WindowCtx<'_> {
     /// Put a tab taken from another window (`take_tab`) into this one, in front and
     /// worked on: next to the tab worked on, or as the first.
     fn put_tab(&mut self, moved: MovedTab) {
-        let MovedTab { tab, pane, item, gerber, plots, dropped_at } = moved;
+        let MovedTab { tab, pane, item, gerber, plots, dropped_at, .. } = moved;
         if let Some(pane) = pane {
             self.win.panes.put(pane);
         }
@@ -7739,15 +7938,19 @@ impl WindowCtx<'_> {
         crate::ids::set_window(self.win.id);
         self.begin_frame(&ctx);
         self.draw(ui, None);
-        // Its last tab closed or moved away: the window goes too.
-        if !self.win.tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(_))) {
+        // Its last tab closed or moved away: the window goes too (not a project's main
+        // window).
+        if !self.lead() && !self.win.tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(_))) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.follow_project(&ctx);
+        if self.lead() {
+            self.run_simulations(&ctx);
+        }
         self.dialogs(&ctx);
         self.update_title(&ctx);
         self.wake_on_change();
-        let closed = ctx.input(|i| i.viewport().close_requested());
+        let closed = self.handle_close(&ctx);
         if closed {
             self.commit_text_edit();
             for l in self.all_libs_mut() {
@@ -8308,6 +8511,9 @@ fn styles_of(settings: &Settings) -> view::style::Styles {
 /// The size a second window opens with (points).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const SECOND_WINDOW: [f32; 2] = [1100.0, 760.0];
+
+/// How far a project's new window is from the one it was opened from (points).
+const CASCADE: f32 = 32.0;
 
 /// LCSC's parts as a source, keeping fetched parts in the settings' cache folder.
 #[cfg(not(target_arch = "wasm32"))]
