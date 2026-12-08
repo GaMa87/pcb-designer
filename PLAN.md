@@ -3139,7 +3139,19 @@ defers.
     happens inside another window is checked by hand (capture one with
     `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`).
   - Immediate viewports redraw every window each frame: measure with `--stress` and
-    two windows; deferred ones need `Send + Sync` state.
+    two windows; deferred ones need `Send + Sync` state (see "Several projects in one
+    process" below for what that takes). For comparison, `edit_bench` with one window
+    on the machine this was built on: dragging one symbol 0.63 ms a frame (p50), one
+    footprint with connectivity 3.1 ms, rotating all 10k about 275 ms.
+  - Checked so far: the first window by `--script`; a second window's drawing, the
+    selection passed between windows and windows restored from the workspace file by
+    capturing them; by hand on macOS that a second window works and that the first
+    comes to the front for its dialogs. Not checked: Windows and Linux (the Windows
+    branch of `main_menu` for a window without our title bar has never been
+    compiled), and writing the windows into the workspace file on a real quit.
+  - What is the process's stays the process's: the display unit (`units::UNIT`),
+    `kicad_import::LCSC_ON`, the colour settings (`theme::set_styles`). Don't give
+    these a meaning per window.
   - `DocCore::drag_shove` is a tool setting kept on the core (the last window drawn
     sets it each frame); make it an argument of the move. One route preview per core:
     a second window starting to route drops the first's.
@@ -3150,7 +3162,13 @@ defers.
   several `ProjectState`s, each with its windows; quit and unsaved-changes prompts
   across projects; MCP tools target the focused project or take a project parameter
   (headless and docs too); recovery slots and the settings' `last_project` per
-  project. Loses the crash isolation of separate processes.
+  project. Loses the crash isolation of separate processes. As planned: File → Open in a
+  new window opens in the process instead of starting another one; the close flow
+  (`CloseFlow`, `Unsaved`: the project and its libraries today) asks about every
+  project; the tools get an optional `project` parameter (name or path), resolved in
+  `mcp::handle`, with the focused project as the default and `Host::interaction`
+  answering with the focused window's; the headless host stays one session;
+  `docs/agents.md` says so.
   **The root viewport** is the open question: eframe ends the app when it closes, and
   it belongs to one project. Tried on macOS with a throwaway eframe app (root plus
   immediate child viewports, 30 ms repaints):
@@ -3162,7 +3180,25 @@ defers.
     while the root idled at 3 (the same as under a visible root), because each child
     is redrawn for its own window. So a hidden root is the clean answer, but only
     together with deferred viewports, whose callbacks must be `Send + Sync + 'static`:
-    the session and each window's state behind `Arc<Mutex<…>>`.
+    the session and each window's state behind `Arc<Mutex<…>>`. What that would take
+    (an estimate from reading the code, two to four days; not tried):
+    - Ownership: `PcbApp` keeps the process state and each project in an
+      `Arc<Mutex<…>>`, a window's state moves into its callback; a window's frame
+      locks the process and its project, builds its `WindowCtx` and runs as today
+      (the methods don't change: they already take exactly those three).
+    - The work the lead and the first window do once per frame (about a dozen gated
+      places) moves to the hidden root, or to whichever window runs first.
+    - `Send`: the session, the editing core and `mcp` have no `Rc` or `RefCell`; the
+      app's stored callbacks (`Then`, `OnAsk`) need `+ Send`; its thread-locals
+      (`ids`, the chrome theme, `fields`) are fine while every window is drawn on the
+      main thread, as eframe does; the rest of the `Rc` / `RefCell` is the browser's.
+    - `--script` and `--screenshot` drive the root, which would be hidden: they have
+      to address a child window.
+    - What would show: an edit appears in the other windows a frame later (each is
+      redrawn for itself, so the editing window has to ask the others to repaint); a
+      window that holds its project's lock through a long frame (a large zone refill)
+      holds the project's other windows up; an idle window no longer redraws when
+      another is worked in, which is what immediate viewports cost today.
   - A root kept visible but 1×1, undecorated and transparent (on screen or far off
     it): full frame rate, children open and close, `Close` on the root ends the app.
     It works, but it is a trick per platform: Wayland can't place windows, Windows
@@ -3200,7 +3236,9 @@ defers.
     `menu::Cmd`, `Deferred`, `Chosen`, `agent::Job`, `project_panel::Act`, `PartsAct`,
     `NetsAct`, `SimAct`, `PlotAct`, `GerberAct`, `messages::Show`, `ImportAction`, …),
     "run simulation" arriving by six of them. One enum pushed to a queue, drained once
-    per frame.
+    per frame. `Deferred` exists because `TreeBehavior` borrows the window's fields one
+    by one while the tab tree is drawn; with the window's state in one struct it can
+    borrow that and the project, and most of its variants can go.
   - The simulation plot is laid out twice: for egui in `app/src/plot_ui.rs` and as a
     scene in `mcp/src/simulation.rs` (`plot_scene`), which has two of the three y axes
     (a trace on the third is drawn against the wrong scale in an agent's picture) and
