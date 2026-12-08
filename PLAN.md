@@ -3008,9 +3008,15 @@ defers.
     half-drawn wire), the active view and focus. They move together into the
     per-window struct of the split below; `mcp::Host::interaction` then answers with
     the focused window's.
-  - `PcbApp` then splits into shared state (settings, keymap, catalogs, the agent
-    server, the native menu) and per-project-window state, as the entry above says;
-    MCP's "which project" is "which session".
+  - `PcbApp`'s fields are grouped by who they belong to: `app: AppState` (the process:
+    settings, keymap, agent server, KiCad and LCSC services, native menu, the dev
+    script), `proj: ProjectState` (the session, outputs, recovery slot, remembered tool
+    settings) and `win: WindowState` (tiles, `ViewSet`, panes, placing tools, panels,
+    dialogs, status). A new field goes where "would two windows of one project
+    disagree about it?" says. All methods are still `PcbApp`'s; next they move to a
+    context borrowed per window and frame (`{app, proj, win}`, the same field paths),
+    so that there can be several of `proj` and of `win`; MCP's "which project" is
+    "which session".
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so

@@ -457,11 +457,72 @@ impl Focus {
 }
 
 pub struct PcbApp {
-    tree: Tree<Tab>,
+    /// What the process has once, for all its projects and windows.
+    app: AppState,
+    /// The open project.
+    proj: ProjectState,
+    /// The window (its tabs, panes, panels and dialogs).
+    win: WindowState,
+}
+
+/// What the process has once: the settings, the services shared by all projects, the
+/// agent server, and what drives the app from outside (the native menu, a script).
+struct AppState {
+    screenshot: Option<(String, u32)>,
+    keymap: Keymap,
+    settings: Settings,
+    /// The settings as this app last loaded or saved them: a save writes only what
+    /// changed since (other running instances save theirs too).
+    settings_base: Settings,
+    settings_win: SettingsWindow,
+    /// The port `--mcp` / `--mcp-port` gave (over the settings' one, for this run).
+    mcp_port: Option<u16>,
+    agent: Agent,
+    /// KiCad's libraries (folders, catalog, downloads): the import window shows them,
+    /// agents search and import from them.
+    kicad_libs: session::KicadLibraries,
+    /// LCSC's parts as a source (replaced when the settings move its cache).
+    #[cfg(not(target_arch = "wasm32"))]
+    lcsc: std::sync::Arc<session::lcsc::Lcsc>,
+    script: Option<Script>,
+    /// Commands picked in the native menu, run in the next `ui`.
+    menu_cmds: Vec<Cmd>,
+    egui_ctx: egui::Context,
+    /// Recovery copies crashed apps left, to offer one after the other.
+    recover: Vec<recovery::Entry>,
+    #[cfg(target_os = "macos")]
+    native_menu: crate::native_menu::NativeMenu,
+    pointer_filter: crate::pointer_filter::PointerFilter,
+}
+
+/// One open project, without what a window shows of it.
+struct ProjectState {
     /// The project: its document, edited as the Project Library in its tab (key
     /// [`PROJECT_LIB`]) and as schematic and board in the panes.
     /// The project and its loaded libraries, without GUI state (`session::Session`).
     session: session::Session,
+    /// The tool settings changed (saved a second later).
+    tools_changed: Option<Instant>,
+    /// The tools' remembered style choices by family (the project's, in its workspace).
+    tools: std::collections::BTreeMap<String, serde_json::Value>,
+    /// The report of the last KiCad project import, shown until dismissed.
+    import_report: Option<ImportReport>,
+    /// The Gerber export folder (Project panel: Outputs).
+    outputs: Outputs,
+    /// The project folder `outputs` was scanned for, and whether the window had focus.
+    outputs_scanned: Option<Option<PathBuf>>,
+    /// The export is older than the design (as of this frame).
+    outputs_outdated: bool,
+    /// This app's recovery copy of unsaved changes (not in scripted runs).
+    recovery: Option<recovery::Slot>,
+}
+
+/// One window of a project: its tabs and what is in them, its panels and dialogs.
+struct WindowState {
+    /// The project's revision this window has followed (selections and tabs are
+    /// brought in line when it moves).
+    revision: u64,
+    tree: Tree<Tab>,
     /// This window's views of the project (its sheets and its board).
     views: view::ViewSet,
     /// The item tabs of the Project Library and of each loaded library (by its key).
@@ -489,21 +550,11 @@ pub struct PcbApp {
     view_groups: Vec<(ViewId, TileId)>,
     status: Option<(String, Instant)>,
     title: String,
-    revision: u64,
-    screenshot: Option<(String, u32)>,
     allow_close: bool,
     /// In-progress window close sequence (asking about unsaved project/libraries).
     closing: Option<CloseFlow>,
     /// Open modal question dialog (save, confirm, where to open).
     ask: Option<crate::ask::Prompt<OnAsk>>,
-    keymap: Keymap,
-    settings: Settings,
-    /// The settings as this app last loaded or saved them: a save writes only what
-    /// changed since (other running instances save theirs too).
-    settings_base: Settings,
-    settings_win: SettingsWindow,
-    /// The port `--mcp` / `--mcp-port` gave (over the settings' one, for this run).
-    mcp_port: Option<u16>,
     /// The Nets panel's state.
     nets: NetsPanel,
     sim: SimPanel,
@@ -512,22 +563,9 @@ pub struct PcbApp {
     dock_drag: Option<Panel>,
     /// Where the bars' groups were drawn this frame (drop targets).
     drop_zones: Vec<DropZone>,
-    /// The tool settings changed (saved a second later).
-    tools_changed: Option<Instant>,
-    /// The tools' remembered style choices by family (the project's, in its workspace).
-    tools: std::collections::BTreeMap<String, serde_json::Value>,
     /// The main window as of the last frame (saved on quit).
     window_state: Option<crate::settings::WindowState>,
-    /// The report of the last KiCad project import, shown until dismissed.
-    import_report: Option<ImportReport>,
-    agent: Agent,
     kicad: KicadImport,
-    /// KiCad's libraries (folders, catalog, downloads): the import window shows them,
-    /// agents search and import from them.
-    kicad_libs: session::KicadLibraries,
-    /// LCSC's parts as a source (replaced when the settings move its cache).
-    #[cfg(not(target_arch = "wasm32"))]
-    lcsc: std::sync::Arc<session::lcsc::Lcsc>,
     /// Schematic creation tools.
     sch: SchPlacer,
     /// Asking for the name of a new bus or of a signal leaving one.
@@ -558,34 +596,17 @@ pub struct PcbApp {
     probe_key: Option<HighlightKey>,
     /// Each view's selection as of the last sync ([`Self::sync_selection`]).
     synced: Vec<(ViewId, Vec<ObjectId>)>,
-    script: Option<Script>,
-    /// Commands picked in the native menu, run in the next `ui`.
-    menu_cmds: Vec<Cmd>,
-    /// The Gerber export folder (Project panel: Outputs).
-    outputs: Outputs,
-    /// The project folder `outputs` was scanned for, and whether the window had focus.
-    outputs_scanned: Option<Option<PathBuf>>,
     window_focused: bool,
-    /// The export is older than the design (as of this frame).
-    outputs_outdated: bool,
     gerber: GerberPane,
     /// What the tab tree asked for while it was drawn.
     deferred: Vec<Deferred>,
     /// The open file dialog (they don't block the frame, see `file_dialog`).
     file_dialog: Dialog<Chosen>,
-    egui_ctx: egui::Context,
-    /// This app's recovery copy of unsaved changes (not in scripted runs).
-    recovery: Option<recovery::Slot>,
-    /// Recovery copies crashed apps left, to offer one after the other.
-    recover: Vec<recovery::Entry>,
     /// Counts item tab uses ([`ItemTab::used`]).
     tab_clock: u64,
     /// The Messages panel's tab, and whether the panel was open last frame.
     message_tab: messages::Category,
     messages_open: bool,
-    #[cfg(target_os = "macos")]
-    native_menu: crate::native_menu::NativeMenu,
-    pointer_filter: crate::pointer_filter::PointerFilter,
     #[cfg(target_os = "macos")]
     title_bar: title_bar::TitleBar,
     #[cfg(windows)]
@@ -680,90 +701,96 @@ impl PcbApp {
         let pcb = PcbPlacer::default();
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let mut app = Self {
-            tree,
-            session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
-            views: view::ViewSet::undrawn(),
-            project_tabs: LibTabs::new(PROJECT_LIB),
-            lib_tabs: Vec::new(),
-            panes: Panes::new(),
-            active: root,
-            last_sheet: root.sheet(),
-            focus: Focus::Project,
-            deferred: Vec::new(),
-            file_dialog: Dialog::default(),
-            egui_ctx: cc.egui_ctx.clone(),
-            recovery: None,
-            recover: Vec::new(),
-            tab_clock: 0,
-            message_tab: messages::Category::default(),
-            messages_open: false,
-            paste_text: None,
-            copy_out: None,
-            carry_clip: None,
-            part_drag: None,
-            hovered: None,
-            properties: Properties::default(),
-            outputs: Outputs::default(),
-            outputs_scanned: None,
-            window_focused: true,
-            outputs_outdated: false,
-            gerber: GerberPane::default(),
-            view_groups: Vec::new(),
-            status,
-            title: String::new(),
-            revision: u64::MAX,
-            screenshot: opts.screenshot.map(|p| (p, opts.screenshot_frames)),
-            allow_close: false,
-            closing: None,
-            ask: None,
-            keymap,
-            settings,
-            settings_base,
-            settings_win: SettingsWindow::default(),
-            mcp_port: opts.mcp,
-            tools_changed: None,
-            tools: Default::default(),
-            nets: NetsPanel::default(),
-            sim: SimPanel::default(),
-            parts: Default::default(),
-            dock_drag: None,
-            drop_zones: Vec::new(),
-            import_report,
-            agent: Agent::new(mcp_port),
-            kicad,
-            kicad_libs,
-            #[cfg(not(target_arch = "wasm32"))]
-            lcsc,
-            sch,
-            name_prompt: None,
-            sheet_picker: None,
-            about: None,
-            array_dock: None,
-            saved_dock: Dock::default(),
-            dock,
-            window_state: opts.window,
-            project_tree: ProjectPanel::default(),
-            rename: None,
-            #[cfg(target_arch = "wasm32")]
-            files: Default::default(),
-            unseen: Unseen::default(),
-            pcb,
-            probe_key: None,
-            synced: Vec::new(),
-            script: None,
-            menu_cmds: Vec::new(),
-            #[cfg(target_os = "macos")]
-            native_menu: crate::native_menu::NativeMenu::new(&cc.egui_ctx),
-            pointer_filter: Default::default(),
-            #[cfg(any(target_os = "macos", windows))]
-            title_bar: Default::default(),
+            app: AppState {
+                egui_ctx: cc.egui_ctx.clone(),
+                recover: Vec::new(),
+                screenshot: opts.screenshot.map(|p| (p, opts.screenshot_frames)),
+                keymap,
+                settings,
+                settings_base,
+                settings_win: SettingsWindow::default(),
+                mcp_port: opts.mcp,
+                agent: Agent::new(mcp_port),
+                kicad_libs,
+                #[cfg(not(target_arch = "wasm32"))]
+                lcsc,
+                script: None,
+                menu_cmds: Vec::new(),
+                #[cfg(target_os = "macos")]
+                native_menu: crate::native_menu::NativeMenu::new(&cc.egui_ctx),
+                pointer_filter: Default::default(),
+            },
+            proj: ProjectState {
+                session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
+                recovery: None,
+                outputs: Outputs::default(),
+                outputs_scanned: None,
+                outputs_outdated: false,
+                tools_changed: None,
+                tools: Default::default(),
+                import_report,
+            },
+            win: WindowState {
+                revision: u64::MAX,
+                tree,
+                views: view::ViewSet::undrawn(),
+                project_tabs: LibTabs::new(PROJECT_LIB),
+                lib_tabs: Vec::new(),
+                panes: Panes::new(),
+                active: root,
+                last_sheet: root.sheet(),
+                focus: Focus::Project,
+                deferred: Vec::new(),
+                file_dialog: Dialog::default(),
+                tab_clock: 0,
+                message_tab: messages::Category::default(),
+                messages_open: false,
+                paste_text: None,
+                copy_out: None,
+                carry_clip: None,
+                part_drag: None,
+                hovered: None,
+                properties: Properties::default(),
+                window_focused: true,
+                gerber: GerberPane::default(),
+                view_groups: Vec::new(),
+                status,
+                title: String::new(),
+                allow_close: false,
+                closing: None,
+                ask: None,
+                nets: NetsPanel::default(),
+                sim: SimPanel::default(),
+                parts: Default::default(),
+                dock_drag: None,
+                drop_zones: Vec::new(),
+                kicad,
+                sch,
+                name_prompt: None,
+                sheet_picker: None,
+                about: None,
+                array_dock: None,
+                saved_dock: Dock::default(),
+                dock,
+                window_state: opts.window,
+                project_tree: ProjectPanel::default(),
+                rename: None,
+                #[cfg(target_arch = "wasm32")]
+                files: Default::default(),
+                unseen: Unseen::default(),
+                pcb,
+                probe_key: None,
+                synced: Vec::new(),
+                #[cfg(any(target_os = "macos", windows))]
+                title_bar: Default::default(),
+            },
         };
         match opts.script.as_deref().map(Script::parse) {
             Some(Ok(mut s)) => {
                 if !opts.show.is_empty() {
                     s.keep_tab();
                 }
-                app.script = Some(s);
+                app.app.script = Some(s);
             }
             Some(Err(e)) => eprintln!("script: {e}"),
             None => {}
@@ -776,30 +803,30 @@ impl PcbApp {
         }
         for name in &opts.kicad_pick {
             match name.strip_prefix("footprint:") {
-                Some(f) => app.kicad.pick_footprint(f),
-                None => KicadUi::of(&mut app.kicad_libs, &mut app.kicad).pick_symbol(name),
+                Some(f) => app.win.kicad.pick_footprint(f),
+                None => KicadUi::of(&mut app.app.kicad_libs, &mut app.win.kicad).pick_symbol(name),
             }
         }
         if let Some(q) = &opts.kicad_query {
             let (fp, q) = q.strip_prefix("footprint:").map_or((false, q.as_str()), |q| (true, q));
-            app.kicad.set_query(q, fp);
-            app.kicad.open = true;
+            app.win.kicad.set_query(q, fp);
+            app.win.kicad.open = true;
         }
-        if app.kicad.has_picks() {
+        if app.win.kicad.has_picks() {
             if opts.kicad_import {
-                let req = app.kicad.pending_request();
+                let req = app.win.kicad.pending_request();
                 app.run_kicad_import(None, req);
             } else {
-                app.kicad.open = true;
+                app.win.kicad.open = true;
             }
         }
         for name in &opts.show {
             if name == "about" {
-                app.about = Some(crate::about::About::default());
+                app.win.about = Some(crate::about::About::default());
             } else if let Some(rest) = name.strip_prefix("kicad").filter(|r| r.is_empty() || r.starts_with(':')) {
-                app.kicad.open_searching(Origin::Kicad, rest.strip_prefix(':').unwrap_or(""), false);
+                app.win.kicad.open_searching(Origin::Kicad, rest.strip_prefix(':').unwrap_or(""), false);
             } else if let Some(rest) = name.strip_prefix("lcsc") {
-                app.kicad.open_searching(Origin::Lcsc, rest.strip_prefix(':').unwrap_or(""), false);
+                app.win.kicad.open_searching(Origin::Lcsc, rest.strip_prefix(':').unwrap_or(""), false);
             } else if name == "gerber" {
                 app.refresh_outputs();
                 app.open_gerber(None);
@@ -811,35 +838,35 @@ impl PcbApp {
                 };
                 match a.map(|a| a.id) {
                     Some(id) => {
-                        app.sim.current = Some(id);
+                        app.win.sim.current = Some(id);
                         app.open_analysis(id, false, true);
                     }
                     None => eprintln!("no simulation {name:?}"),
                 }
             } else if let Some(page) = name.strip_prefix("settings") {
                 let page = page.strip_prefix(':').and_then(SettingsPage::parse);
-                app.settings_win.show(page, &mut app.settings);
+                app.app.settings_win.show(page, &mut app.app.settings);
             } else {
                 app.show_by_name(name);
             }
         }
         for name in &opts.panels {
             match Panel::parse(name) {
-                Some(p) => app.dock.show(p),
+                Some(p) => app.win.dock.show(p),
                 None => eprintln!("unknown panel {name:?}"),
             }
         }
-        app.saved_dock = app.dock.clone();
+        app.win.saved_dock = app.win.dock.clone();
         if start_mcp {
-            app.agent.start(&cc.egui_ctx);
+            app.app.agent.start(&cc.egui_ctx);
         }
         // Scripted runs only with a throwaway settings folder.
-        let scripted = app.screenshot.is_some() || app.script.is_some();
+        let scripted = app.app.screenshot.is_some() || app.app.script.is_some();
         if (!scripted || std::env::var_os("PCB_DESIGNER_CONFIG").is_some())
             && let Some(root) = recovery::root()
         {
-            app.recover = recovery::left_over(&root);
-            app.recovery = recovery::Slot::new(&root).inspect_err(|e| log::warn!("no recovery copies: {e}")).ok();
+            app.app.recover = recovery::left_over(&root);
+            app.proj.recovery = recovery::Slot::new(&root).inspect_err(|e| log::warn!("no recovery copies: {e}")).ok();
         }
         // The project's saved tabs and cameras (the command line's layout wins).
         if opened && !opts.side_by_side {
@@ -848,12 +875,13 @@ impl PcbApp {
         // Development aid for screenshots: "all" or a reference designator.
         match opts.select.as_deref() {
             Some("all") => app
+                .win
                 .panes
                 .get(root)
                 .it
-                .key(&mut app.views.target(&mut app.session.project.doc, root), KeyAction::SelectAll),
+                .key(&mut app.win.views.target(&mut app.proj.session.project.doc, root), KeyAction::SelectAll),
             Some(refdes) => {
-                let p = app.session.project.doc.project();
+                let p = app.proj.session.project.doc.project();
                 let symbols: Vec<&SymbolInstance> = p
                     .schematic
                     .component_by_refdes(refdes)
@@ -863,7 +891,11 @@ impl PcbApp {
                 let ids = symbols.iter().filter(|s| ViewId::Sheet(s.sheet) == view).map(|s| ObjectId::Symbol(s.id));
                 let ids = ids.collect();
                 app.show_view(view);
-                app.panes.get(view).it.set_selection(&mut app.views.target(&mut app.session.project.doc, view), ids);
+                app.win
+                    .panes
+                    .get(view)
+                    .it
+                    .set_selection(&mut app.win.views.target(&mut app.proj.session.project.doc, view), ids);
             }
             None => {}
         }
@@ -873,9 +905,9 @@ impl PcbApp {
     /// The schematic sheet being worked on: the active view's, else the one shown last.
     fn sheet_view(&self) -> ViewId {
         let doc = &self.doc();
-        match self.active {
-            ViewId::Sheet(_) => self.active,
-            ViewId::Board => match self.last_sheet {
+        match self.win.active {
+            ViewId::Sheet(_) => self.win.active,
+            ViewId::Board => match self.win.last_sheet {
                 Some(s) if doc.project().schematic.sheets.contains(s) => ViewId::Sheet(s),
                 _ => ViewId::root(doc.project()),
             },
@@ -896,14 +928,15 @@ impl PcbApp {
     /// After drawing a bus or a wire to a bus entry, ask for the missing name and add
     /// the label.
     fn name_prompt_ui(&mut self, ctx: &egui::Context) {
-        if self.name_prompt.is_none() && self.sheet_picker.is_none() {
-            let grid = self.panes.get(self.sheet_view()).it.grid;
-            self.name_prompt = self.sch.take_prompt(&mut self.session.project.doc, grid).map(NamePrompt::new);
+        if self.win.name_prompt.is_none() && self.win.sheet_picker.is_none() {
+            let grid = self.win.panes.get(self.sheet_view()).it.grid;
+            self.win.name_prompt =
+                self.win.sch.take_prompt(&mut self.proj.session.project.doc, grid).map(NamePrompt::new);
         }
-        let Some(dialog) = &mut self.name_prompt else { return };
+        let Some(dialog) = &mut self.win.name_prompt else { return };
         let Some(answer) = dialog.ui(ctx) else { return };
         let command = answer.map(|name| dialog.prompt.label(&name));
-        self.name_prompt = None;
+        self.win.name_prompt = None;
         match command {
             Some(Ok(cmd)) => {
                 if let Err(e) = self.doc_mut().execute(cmd) {
@@ -920,7 +953,7 @@ impl PcbApp {
     fn movable_to_sheet(&self) -> Vec<ObjectId> {
         let view = self.sheet_view();
         let Some(from) = view.sheet() else { return Vec::new() };
-        movable_ids(self.doc().project(), &self.panes.selection(view), from)
+        movable_ids(self.doc().project(), &self.win.panes.selection(view), from)
     }
 
     fn move_to_sheet(&mut self) {
@@ -930,7 +963,7 @@ impl PcbApp {
             return self.set_status("Select schematic objects to move to another sheet");
         }
         match SheetPicker::new(self.doc().project(), ids, from) {
-            Some(p) => self.sheet_picker = Some(p),
+            Some(p) => self.win.sheet_picker = Some(p),
             None => self.set_status("There is no other sheet to move them to"),
         }
     }
@@ -938,10 +971,10 @@ impl PcbApp {
     /// The sheet picker's dialog; once a sheet is chosen, move the objects there and let
     /// them follow the pointer on it (Esc undoes the move).
     fn sheet_picker_ui(&mut self, ctx: &egui::Context) {
-        let Some(picker) = &mut self.sheet_picker else { return };
+        let Some(picker) = &mut self.win.sheet_picker else { return };
         let Some(answer) = picker.ui(ctx) else { return };
         let ids = std::mem::take(&mut picker.ids);
-        self.sheet_picker = None;
+        self.win.sheet_picker = None;
         let Some(target) = answer else { return };
         let from = self.sheet_view();
         let group = view::interaction::new_group();
@@ -949,16 +982,16 @@ impl PcbApp {
             Ok(n) => n,
             Err(e) => return self.set_status(e),
         };
-        let doc = &mut self.session.project.doc;
-        let pane = self.panes.get(from);
-        pane.it.set_selection(&mut self.views.target(doc, from), Vec::new());
+        let doc = &mut self.proj.session.project.doc;
+        let pane = self.win.panes.get(from);
+        pane.it.set_selection(&mut self.win.views.target(doc, from), Vec::new());
         let to = ViewId::Sheet(target);
         self.show_view(to);
-        let doc = &mut self.session.project.doc;
+        let doc = &mut self.proj.session.project.doc;
         let carried: Vec<ObjectId> = ids.into_iter().filter(|id| !matches!(id, ObjectId::SymbolField(_))).collect();
         let anchor = carried.iter().find_map(|&id| view::interaction::reference_point(doc.project(), id));
         let anchor = anchor.unwrap_or_default();
-        self.panes.get(to).it.carry(&mut self.views.target(doc, to), carried, anchor, anchor, group);
+        self.win.panes.get(to).it.carry(&mut self.win.views.target(doc, to), carried, anchor, anchor, group);
         let path = doc.project().schematic.display_path(target);
         self.set_status(format!("Moved to {path}{}. Click to place them, Esc undoes the move", renamed_note(renamed)));
     }
@@ -966,7 +999,7 @@ impl PcbApp {
     /// Run [`Command::MoveToSheet`] as part of undo `group`. Returns how many nets lost
     /// their name by it (the move doesn't fix connections, it tells about them).
     fn move_to_sheet_cmd(&mut self, ids: Vec<ObjectId>, sheet: Id, group: u64) -> Result<usize, String> {
-        let doc = &mut self.session.project.doc;
+        let doc = &mut self.proj.session.project.doc;
         let nets = |doc: &mut DocCore| -> std::collections::HashSet<String> {
             doc.current_connectivity().nets.iter().map(|n| n.name.clone()).filter(|n| !n.is_empty()).collect()
         };
@@ -976,34 +1009,35 @@ impl PcbApp {
     }
 
     fn set_status(&mut self, msg: impl Into<String>) {
-        self.status = Some((msg.into(), Instant::now()));
+        self.win.status = Some((msg.into(), Instant::now()));
     }
 
     fn busy(&self) -> bool {
-        self.panes.iter().any(|p| !p.it.is_idle()) || self.all_libs().any(|l| l.tabs.iter().any(|t| !t.it.is_idle()))
+        self.win.panes.iter().any(|p| !p.it.is_idle())
+            || self.all_libs().any(|l| l.tabs.iter().any(|t| !t.it.is_idle()))
     }
 
     /// A library editor by key, including the Project Library's.
     /// The project document (also edited as the Project Library in its tab).
     fn doc(&self) -> &DocCore {
-        &self.session.project.doc
+        &self.proj.session.project.doc
     }
 
     fn doc_mut(&mut self) -> &mut DocCore {
-        &mut self.session.project.doc
+        &mut self.proj.session.project.doc
     }
 
     /// The text being edited in place, with the document it changes: in a view of the
     /// project, or in an item tab of the project's or a library's.
     fn editing(&mut self) -> Option<Editing<'_>> {
-        if self.views.text_edit().is_some() {
-            return Some(Editing::View(&mut self.session.project.doc, &mut self.views));
+        if self.win.views.text_edit().is_some() {
+            return Some(Editing::View(&mut self.proj.session.project.doc, &mut self.win.views));
         }
         let typing = |t: &&mut ItemTab| t.text_edit.get().is_some();
-        if let Some(tab) = self.project_tabs.tabs.iter_mut().find(typing) {
-            return Some(Editing::Item(&mut self.session.project.doc, &mut tab.text_edit));
+        if let Some(tab) = self.win.project_tabs.tabs.iter_mut().find(typing) {
+            return Some(Editing::Item(&mut self.proj.session.project.doc, &mut tab.text_edit));
         }
-        library::editors(&mut self.session.libraries, &mut self.lib_tabs).into_iter().find_map(|l| {
+        library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs).into_iter().find_map(|l| {
             let LibraryEditor { lib, ui } = l;
             ui.tabs.iter_mut().find(typing).map(|tab| Editing::Item(&mut lib.doc, &mut tab.text_edit))
         })
@@ -1011,20 +1045,20 @@ impl PcbApp {
 
     /// The project's own library with its tabs.
     fn project_ref(&self) -> LibraryRef<'_> {
-        LibraryRef { lib: &self.session.project, ui: &self.project_tabs }
+        LibraryRef { lib: &self.proj.session.project, ui: &self.win.project_tabs }
     }
 
     fn project_editor(&mut self) -> LibraryEditor<'_> {
-        LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs }
+        LibraryEditor { lib: &mut self.proj.session.project, ui: &mut self.win.project_tabs }
     }
 
     /// The loaded libraries (not the project's own) with their tabs.
     fn libs(&self) -> impl Iterator<Item = LibraryRef<'_>> {
-        library::refs(&self.session.libraries, &self.lib_tabs)
+        library::refs(&self.proj.session.libraries, &self.win.lib_tabs)
     }
 
     fn libs_mut(&mut self) -> Vec<LibraryEditor<'_>> {
-        library::editors(&mut self.session.libraries, &mut self.lib_tabs)
+        library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs)
     }
 
     /// A loaded library by key (not the project's own).
@@ -1056,19 +1090,19 @@ impl PcbApp {
     }
 
     fn all_libs_mut(&mut self) -> std::vec::IntoIter<LibraryEditor<'_>> {
-        let project = LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs };
+        let project = LibraryEditor { lib: &mut self.proj.session.project, ui: &mut self.win.project_tabs };
         let mut all = vec![project];
-        all.extend(library::editors(&mut self.session.libraries, &mut self.lib_tabs));
+        all.extend(library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs));
         all.into_iter()
     }
 
     /// Every item tab: the Project Library's, then the loaded libraries'.
     fn all_tabs(&self) -> impl Iterator<Item = &ItemTab> {
-        self.project_tabs.tabs.iter().chain(self.lib_tabs.iter().flat_map(|l| &l.tabs))
+        self.win.project_tabs.tabs.iter().chain(self.win.lib_tabs.iter().flat_map(|l| &l.tabs))
     }
 
     fn all_tabs_mut(&mut self) -> impl Iterator<Item = &mut ItemTab> {
-        self.project_tabs.tabs.iter_mut().chain(self.lib_tabs.iter_mut().flat_map(|l| &mut l.tabs))
+        self.win.project_tabs.tabs.iter_mut().chain(self.win.lib_tabs.iter_mut().flat_map(|l| &mut l.tabs))
     }
 
     /// The library an item tab belongs to.
@@ -1083,22 +1117,22 @@ impl PcbApp {
 
     /// The library of the focused item tab.
     fn focused_lib_key(&self) -> Option<u64> {
-        self.lib_of_tab(self.focus.item()?).map(|l| l.key)
+        self.lib_of_tab(self.win.focus.item()?).map(|l| l.key)
     }
 
     /// The Gerber tab is open and has focus.
     fn gerber_focused(&self) -> bool {
-        self.focus == Focus::Gerber && self.tree.tiles.find_pane(&Tab::Gerber).is_some()
+        self.win.focus == Focus::Gerber && self.win.tree.tiles.find_pane(&Tab::Gerber).is_some()
     }
 
     /// The library of the focused item tab (the Project Library's too).
     fn focused_lib_ref(&self) -> Option<LibraryRef<'_>> {
-        self.lib_of_tab(self.focus.item()?)
+        self.lib_of_tab(self.win.focus.item()?)
     }
 
     /// The focused item tab.
     fn focused_tab(&self) -> Option<&ItemTab> {
-        let tab = self.focus.item()?;
+        let tab = self.win.focus.item()?;
         self.lib_of_tab(tab)?.tab(tab)
     }
 
@@ -1129,7 +1163,9 @@ impl PcbApp {
         Some(match tab {
             Tab::View(v) => workspace::view_ref(v),
             Tab::Gerber => TabRef::Gerber,
-            Tab::Simulation(analysis) => TabRef::Simulation { analysis, preview: self.sim.preview == Some(analysis) },
+            Tab::Simulation(analysis) => {
+                TabRef::Simulation { analysis, preview: self.win.sim.preview == Some(analysis) }
+            }
             Tab::Item(id) => {
                 let l = self.lib_of_tab(id)?;
                 let t = l.tab(id)?;
@@ -1139,8 +1175,9 @@ impl PcbApp {
     }
 
     fn workspace(&mut self) -> Workspace {
-        let (doc, shown) = (&self.session.project.doc, &mut self.views);
+        let (doc, shown) = (&self.proj.session.project.doc, &mut self.win.views);
         let views = self
+            .win
             .panes
             .iter()
             .map(|p| ViewState {
@@ -1167,30 +1204,30 @@ impl PcbApp {
             })
             .collect();
         items.sort_by_key(|(used, _)| *used);
-        let active = match self.focus {
-            Focus::Project => Some(Tab::View(self.active)),
+        let active = match self.win.focus {
+            Focus::Project => Some(Tab::View(self.win.active)),
             Focus::Item(id) => Some(Tab::Item(id)),
             Focus::Gerber => Some(Tab::Gerber),
             Focus::Simulation(a) => Some(Tab::Simulation(a)),
         };
         Workspace {
-            layout: workspace::layout_of(&self.tree, &|t| self.tab_ref(*t)),
+            layout: workspace::layout_of(&self.win.tree, &|t| self.tab_ref(*t)),
             active: active.and_then(|t| self.tab_ref(t)),
             views,
             items: items.into_iter().map(|(_, s)| s).collect(),
-            layer: Some(self.pcb.settings.layer),
-            layer_focus: self.pcb.settings.layer_focus,
-            sim_current: self.sim.current,
+            layer: Some(self.win.pcb.settings.layer),
+            layer_focus: self.win.pcb.settings.layer_focus,
+            sim_current: self.win.sim.current,
             tree: Some(self.tree_refs()),
-            dock: Some(self.dock.clone()),
-            window: self.window_state,
-            tools: self.tools.clone(),
+            dock: Some(self.win.dock.clone()),
+            window: self.win.window_state,
+            tools: self.proj.tools.clone(),
         }
     }
 
     /// The Project panel's expanded nodes as saved (in a stable order: the file diffs well).
     fn tree_refs(&self) -> Vec<TreeRef> {
-        let mut refs: Vec<(String, TreeRef)> = (self.project_tree.state.expanded.iter())
+        let mut refs: Vec<(String, TreeRef)> = (self.win.project_tree.state.expanded.iter())
             .filter_map(|&n| self.tree_ref(n))
             .map(|r| (serde_json::to_string(&r).unwrap_or_default(), r))
             .collect();
@@ -1256,7 +1293,7 @@ impl PcbApp {
     /// runs).
     fn save_workspace(&mut self) {
         let Some(dir) = self.doc().path.clone() else { return };
-        if self.screenshot.is_some() || self.script.is_some() {
+        if self.app.screenshot.is_some() || self.app.script.is_some() {
             return;
         }
         if let Err(e) = self.workspace().save(&dir) {
@@ -1272,11 +1309,11 @@ impl PcbApp {
                 self.doc().project().schematic.sheets.contains(*s).then_some(Tab::View(ViewId::Sheet(*s)))
             }
             TabRef::Board => Some(Tab::View(ViewId::Board)),
-            TabRef::Gerber => self.outputs.dir.is_some().then_some(Tab::Gerber),
+            TabRef::Gerber => self.proj.outputs.dir.is_some().then_some(Tab::Gerber),
             TabRef::Simulation { analysis, preview } => {
                 self.doc().project().schematic.simulation.analyses.iter().find(|a| a.id == *analysis)?;
                 if *preview {
-                    self.sim.preview = Some(*analysis);
+                    self.win.sim.preview = Some(*analysis);
                 }
                 Some(Tab::Simulation(*analysis))
             }
@@ -1304,12 +1341,12 @@ impl PcbApp {
         if let Some(layout) = &ws.layout
             && let Some(tree) = workspace::tree_of(layout, egui::Id::unique("main_tree"), &mut |r| self.open_tab_ref(r))
         {
-            self.tree = tree;
-            self.view_groups.clear();
-            if self.tree.tiles.find_pane(&Tab::Gerber).is_some()
-                && let Some(d) = self.outputs.dir.clone()
+            self.win.tree = tree;
+            self.win.view_groups.clear();
+            if self.win.tree.tiles.find_pane(&Tab::Gerber).is_some()
+                && let Some(d) = self.proj.outputs.dir.clone()
             {
-                self.gerber.load(&d, None);
+                self.win.gerber.load(&d, None);
             }
         }
         self.drop_orphan_tabs();
@@ -1320,9 +1357,9 @@ impl PcbApp {
             }
             if v.zoom.is_finite() && v.zoom > 0.0 {
                 let camera = render::Camera { center: v.center, zoom: v.zoom };
-                self.panes.get(view).canvas.set_camera(camera);
+                self.win.panes.get(view).canvas.set_camera(camera);
             }
-            self.views.view_mut(&self.session.project.doc, view).set_hidden_layers(&v.hidden);
+            self.win.views.view_mut(&self.proj.session.project.doc, view).set_hidden_layers(&v.hidden);
         }
         for s in &ws.items {
             let Some(key) = self.lib_key_of(&s.lib) else { continue };
@@ -1337,40 +1374,40 @@ impl PcbApp {
             }
         }
         // The project's panels and tool settings (scripted runs keep theirs: `--panel`).
-        if self.screenshot.is_none() && self.script.is_none() {
+        if self.app.screenshot.is_none() && self.app.script.is_none() {
             if let Some(dock) = &ws.dock {
-                self.dock = dock.clone();
-                self.dock.normalize();
-                self.saved_dock = self.dock.clone();
+                self.win.dock = dock.clone();
+                self.win.dock.normalize();
+                self.win.saved_dock = self.win.dock.clone();
             }
             self.set_tools(ws.tools.clone());
         }
         if let Some(layer) = ws.layer.filter(|l| self.doc().project().board.layers.iter().any(|x| x.id == *l)) {
-            self.pcb.settings.layer = layer;
+            self.win.pcb.settings.layer = layer;
         }
-        self.pcb.settings.layer_focus = ws.layer_focus;
-        self.sim.current =
+        self.win.pcb.settings.layer_focus = ws.layer_focus;
+        self.win.sim.current =
             ws.sim_current.filter(|id| self.doc().project().schematic.simulation.analyses.iter().any(|a| a.id == *id));
         if let Some(refs) = &ws.tree {
             let expanded = refs.iter().filter_map(|r| self.tree_node(r)).collect();
-            self.project_tree.state.expanded = expanded;
-            self.project_tree.expanded_set = true;
+            self.win.project_tree.state.expanded = expanded;
+            self.win.project_tree.expanded_set = true;
         }
         let active = ws.active.as_ref().and_then(|r| self.open_tab_ref(r));
-        if let Some(tab) = active.filter(|t| self.tree.tiles.find_pane(t).is_some()) {
-            let tile = self.tree.tiles.find_pane(&tab);
-            self.tree.make_active(|id, _| Some(id) == tile);
+        if let Some(tab) = active.filter(|t| self.win.tree.tiles.find_pane(t).is_some()) {
+            let tile = self.win.tree.tiles.find_pane(&tab);
+            self.win.tree.make_active(|id, _| Some(id) == tile);
             match tab {
                 Tab::View(v) => {
-                    self.active = v;
-                    self.focus = Focus::Project;
+                    self.win.active = v;
+                    self.win.focus = Focus::Project;
                     if let Some(s) = v.sheet() {
-                        self.last_sheet = Some(s);
+                        self.win.last_sheet = Some(s);
                     }
                 }
-                Tab::Item(id) => self.focus = Focus::Item(id),
-                Tab::Gerber => self.focus = Focus::Gerber,
-                Tab::Simulation(a) => self.focus = Focus::Simulation(a),
+                Tab::Item(id) => self.win.focus = Focus::Item(id),
+                Tab::Gerber => self.win.focus = Focus::Gerber,
+                Tab::Simulation(a) => self.win.focus = Focus::Simulation(a),
             }
         }
         self.drop_orphan_tabs();
@@ -1383,25 +1420,25 @@ impl PcbApp {
     fn replace_document(&mut self, doc: DocCore) {
         self.save_workspace();
         // The old document's changes were saved or discarded.
-        if let Some(slot) = &mut self.recovery {
+        if let Some(slot) = &mut self.proj.recovery {
             slot.clear();
         }
         let old_root = ViewId::root(self.doc().project());
-        self.project_tabs = LibTabs::new(PROJECT_LIB);
-        self.session.replace_project(doc);
-        self.views = view::ViewSet::undrawn();
+        self.win.project_tabs = LibTabs::new(PROJECT_LIB);
+        self.proj.session.replace_project(doc);
+        self.win.views = view::ViewSet::undrawn();
         self.sync_libraries();
         // The new root sheet takes the old one's tab; tabs of other sheets close.
         let root = ViewId::root(self.doc().project());
-        if let Some(tile) = self.tree.tiles.find_pane(&Tab::View(old_root)) {
-            self.tree.tiles.insert(tile, Tile::Pane(Tab::View(root)));
+        if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::View(old_root)) {
+            self.win.tree.tiles.insert(tile, Tile::Pane(Tab::View(root)));
         }
-        if self.active.sheet().is_some() {
-            self.active = root;
+        if self.win.active.sheet().is_some() {
+            self.win.active = root;
         }
-        self.last_sheet = root.sheet();
-        self.panes.retain_sheets(self.session.project.doc.project());
-        for pane in self.panes.iter_mut() {
+        self.win.last_sheet = root.sheet();
+        self.win.panes.retain_sheets(self.proj.session.project.doc.project());
+        for pane in self.win.panes.iter_mut() {
             let (snap, fine) = (pane.it.snap, pane.it.fine);
             pane.it = Interaction::new(pane.it.grid);
             pane.it.snap = snap;
@@ -1409,16 +1446,16 @@ impl PcbApp {
             pane.canvas.request_fit();
         }
         self.close_missing_sheets();
-        self.properties = Properties::default();
-        SimUi::of(&mut self.session.sim, &mut self.sim).clear();
-        self.sch.set_tool(SchTool::Select);
-        let settings = self.pcb.settings.clone();
-        self.pcb = PcbPlacer::default();
-        self.pcb.settings = PcbSettings { layer: LayerId::TOP_COPPER, ..settings };
+        self.win.properties = Properties::default();
+        SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).clear();
+        self.win.sch.set_tool(SchTool::Select);
+        let settings = self.win.pcb.settings.clone();
+        self.win.pcb = PcbPlacer::default();
+        self.win.pcb.settings = PcbSettings { layer: LayerId::TOP_COPPER, ..settings };
         // The new project's tree and tool settings: its saved ones, else the defaults.
-        self.project_tree.state = Default::default();
-        self.project_tree.expanded_set = false;
-        if self.screenshot.is_none() && self.script.is_none() {
+        self.win.project_tree.state = Default::default();
+        self.win.project_tree.expanded_set = false;
+        if self.app.screenshot.is_none() && self.app.script.is_none() {
             self.set_tools(Default::default());
         }
         self.restore_workspace();
@@ -1427,39 +1464,40 @@ impl PcbApp {
     /// Close the tabs of simulations that no longer exist (deleted, undone, another
     /// project), and forget them as current or preview.
     fn close_deleted_analyses(&mut self) {
-        let setup = &self.session.project.doc.project().schematic.simulation;
+        let setup = &self.proj.session.project.doc.project().schematic.simulation;
         let exists = |id: Id| setup.analyses.iter().any(|a| a.id == id);
-        let gone: Vec<TileId> = (self.tree.tiles.iter())
+        let gone: Vec<TileId> = (self.win.tree.tiles.iter())
             .filter_map(|(&tile, t)| match t {
                 Tile::Pane(Tab::Simulation(a)) if !exists(*a) => Some(tile),
                 _ => None,
             })
             .collect();
-        self.sim.current = self.sim.current.filter(|a| exists(*a));
-        self.sim.preview = self.sim.preview.filter(|a| exists(*a));
-        if let Focus::Simulation(a) = self.focus
+        self.win.sim.current = self.win.sim.current.filter(|a| exists(*a));
+        self.win.sim.preview = self.win.sim.preview.filter(|a| exists(*a));
+        if let Focus::Simulation(a) = self.win.focus
             && !exists(a)
         {
-            self.focus = Focus::Project;
+            self.win.focus = Focus::Project;
         }
         if gone.is_empty() {
             return;
         }
         for tile in gone {
-            self.tree.remove_recursively(tile);
+            self.win.tree.remove_recursively(tile);
         }
         self.follow_visible_tabs();
     }
 
     /// Whether a simulation's output tab is open.
     fn sim_tab_open(&self) -> bool {
-        self.tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(Tab::Simulation(_))))
+        self.win.tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(Tab::Simulation(_))))
     }
 
     /// Close the tabs of sheets that no longer exist (deleted, undone, another project).
     fn close_missing_sheets(&mut self) {
-        let project = self.session.project.doc.project();
+        let project = self.proj.session.project.doc.project();
         let gone: Vec<TileId> = self
+            .win
             .tree
             .tiles
             .iter()
@@ -1469,16 +1507,16 @@ impl PcbApp {
             })
             .collect();
         for tile in gone {
-            self.tree.remove_recursively(tile);
+            self.win.tree.remove_recursively(tile);
         }
-        self.view_groups.retain(|(v, _)| v.sheet().is_none_or(|s| project.schematic.sheets.contains(s)));
-        self.panes.retain_sheets(project);
+        self.win.view_groups.retain(|(v, _)| v.sheet().is_none_or(|s| project.schematic.sheets.contains(s)));
+        self.win.panes.retain_sheets(project);
         let missing = |v: ViewId| v.sheet().is_some_and(|s| !project.schematic.sheets.contains(s));
-        if self.hovered.is_some_and(missing) {
-            self.hovered = None;
+        if self.win.hovered.is_some_and(missing) {
+            self.win.hovered = None;
         }
-        if missing(self.active) {
-            self.active = ViewId::root(self.doc().project());
+        if missing(self.win.active) {
+            self.win.active = ViewId::root(self.doc().project());
         }
         self.follow_visible_tabs();
     }
@@ -1486,10 +1524,10 @@ impl PcbApp {
     /// Show a modal question dialog, cancelling any open one first so its callback can
     /// clean up (e.g. an agent reply or close flow).
     fn show_ask(&mut self, prompt: crate::ask::Prompt<OnAsk>) {
-        if let Some(prev) = self.ask.take() {
+        if let Some(prev) = self.win.ask.take() {
             (prev.into_callback())(self, crate::ask::Answer::Cancel);
         }
-        self.ask = Some(prompt);
+        self.win.ask = Some(prompt);
     }
 
     fn ask_confirm(
@@ -1542,7 +1580,7 @@ impl PcbApp {
     /// Another instance of the app, started with `args` (none: a new project).
     fn spawn_window(&mut self, args: &[std::ffi::OsString]) {
         #[cfg(not(target_arch = "wasm32"))]
-        let args: Vec<std::ffi::OsString> = (self.window_state.as_ref().and_then(crate::desktop::frame_arg))
+        let args: Vec<std::ffi::OsString> = (self.win.window_state.as_ref().and_then(crate::desktop::frame_arg))
             .map(|f| vec![crate::desktop::FRAME.into(), f.into()])
             .unwrap_or_default()
             .into_iter()
@@ -1677,7 +1715,7 @@ impl PcbApp {
         match result {
             Ok(export) => {
                 self.set_status(format!("Exported {}", dir.join(main).display()));
-                self.import_report = Some(ImportReport {
+                self.proj.import_report = Some(ImportReport {
                     title: "Exported to KiCad".into(),
                     summary: Some(format!("{} files written to {}.", export.files.len(), dir.display())),
                     errors: Vec::new(),
@@ -1687,7 +1725,7 @@ impl PcbApp {
             }
             Err(e) => {
                 self.set_status(format!("KiCad export failed: {e}"));
-                self.import_report = Some(ImportReport {
+                self.proj.import_report = Some(ImportReport {
                     title: "KiCad export failed".into(),
                     summary: None,
                     errors: vec![e],
@@ -1702,7 +1740,7 @@ impl PcbApp {
     fn open_import(&mut self, path: &std::path::Path, import: kicad::ProjectImport) {
         self.replace_document(DocCore::new(import.project));
         self.set_status(format!("Imported {} (not saved yet)", path.display()));
-        self.import_report = Some(ImportReport::new(path, import.report));
+        self.proj.import_report = Some(ImportReport::new(path, import.report));
     }
 
     /// An agent's project import: replaces the project unless the user cancels.
@@ -1732,7 +1770,7 @@ impl PcbApp {
 
     /// The report of the last KiCad project or parts import.
     fn import_report_ui(&mut self, ctx: &egui::Context) {
-        let Some(r) = &self.import_report else { return };
+        let Some(r) = &self.proj.import_report else { return };
         let mut close = false;
         let modal = theme::dialog(ctx, egui::Id::unique("kicad_import_report"), &r.title, 520.0, |ui| {
             if let Some(summary) = &r.summary {
@@ -1780,14 +1818,14 @@ impl PcbApp {
             }
         });
         if close || modal.should_close() {
-            self.import_report = None;
+            self.proj.import_report = None;
         }
     }
 
     /// Write the recovery copy when it's due (and wake up for it).
     fn keep_recovery_copy(&mut self, ctx: &egui::Context) {
-        let Some(slot) = &mut self.recovery else { return };
-        let doc = &self.session.project.doc;
+        let Some(slot) = &mut self.proj.recovery else { return };
+        let doc = &self.proj.session.project.doc;
         let copy = || (doc.project().clone(), doc.path.clone());
         if let Some(wait) = slot.tick(Instant::now(), doc.is_modified(), doc.revision, copy) {
             ctx.request_repaint_after(wait);
@@ -1797,18 +1835,18 @@ impl PcbApp {
     /// Offer the recovery copies of the project in `dir` (left for later, or from
     /// another app that crashed meanwhile).
     fn offer_recovery_of(&mut self, dir: &std::path::Path) {
-        let Some(root) = recovery::root().filter(|_| self.recovery.is_some()) else { return };
+        let Some(root) = recovery::root().filter(|_| self.proj.recovery.is_some()) else { return };
         let same = |p: &std::path::Path| model::fs::canonicalize(p).ok() == model::fs::canonicalize(dir).ok();
         for e in recovery::left_over(&root) {
-            if e.meta.project.as_deref().is_some_and(same) && !self.recover.iter().any(|r| r.dir == e.dir) {
-                self.recover.push(e);
+            if e.meta.project.as_deref().is_some_and(same) && !self.app.recover.iter().any(|r| r.dir == e.dir) {
+                self.app.recover.push(e);
             }
         }
     }
 
     /// Offer the first recovery copy: restore, discard, or ask again next time.
     fn recovery_ui(&mut self, ctx: &egui::Context) {
-        let Some(e) = self.recover.first() else { return };
+        let Some(e) = self.app.recover.first() else { return };
         let mut answer = None;
         theme::dialog(ctx, egui::Id::unique("recovery"), "Recover unsaved changes", 460.0, |ui| {
             ui.label(format!("PCB Designer quit without saving the changes to \"{}\".", e.meta.name));
@@ -1834,7 +1872,7 @@ impl PcbApp {
             });
         });
         let Some(answer) = answer else { return };
-        let e = self.recover.remove(0);
+        let e = self.app.recover.remove(0);
         match answer {
             0 => self.confirm_discard(move |a| a.restore(e)),
             1 => e.discard(),
@@ -1853,23 +1891,23 @@ impl PcbApp {
         doc.mark_unsaved();
         self.replace_document(doc);
         e.discard();
-        if let Some(slot) = &mut self.recovery {
+        if let Some(slot) = &mut self.proj.recovery {
             slot.write_soon();
         }
         self.set_status(format!("Restored the unsaved changes to {}: save to keep them", e.meta.name));
     }
 
     fn remember_project(&mut self, dir: &std::path::Path) {
-        self.settings.add_recent(dir);
+        self.app.settings.add_recent(dir);
         self.save_settings();
     }
 
     fn save_settings(&mut self) {
         // Scripted and screenshot runs leave the settings alone (`--panel` is for one run).
-        if self.screenshot.is_some() || self.script.is_some() {
+        if self.app.screenshot.is_some() || self.app.script.is_some() {
             return;
         }
-        if let Err(e) = self.settings.save_changes(&mut self.settings_base) {
+        if let Err(e) = self.app.settings.save_changes(&mut self.app.settings_base) {
             self.set_status(format!("Settings not saved: {e}"));
         }
     }
@@ -1878,7 +1916,7 @@ impl PcbApp {
     fn set_theme(&mut self, ctx: &egui::Context, t: view::style::Theme) {
         view::style::set_theme(t);
         self.restyle(ctx);
-        self.settings.theme = t;
+        self.app.settings.theme = t;
         self.save_settings();
     }
 
@@ -1894,19 +1932,19 @@ impl PcbApp {
     /// Redraw what `editor`'s theme shows in its current colours.
     fn restyle_editor(&mut self, editor: view::style::Editor) {
         use view::style::Editor;
-        for pane in self.panes.iter_mut().filter(|p| view::view::editor_of(p.view.kind()) == editor) {
+        for pane in self.win.panes.iter_mut().filter(|p| view::view::editor_of(p.view.kind()) == editor) {
             pane.canvas.restyle(editor);
         }
         if editor == Editor::Simulation {
             return;
         }
-        self.views.restyle_editor(&self.session.project.doc, editor);
+        self.win.views.restyle_editor(&self.proj.session.project.doc, editor);
         // Item tabs and previews redraw by themselves when their theme changes.
         if editor == Editor::Pcb {
-            self.gerber.restyle();
+            self.win.gerber.restyle();
         }
         // Net highlights are drawn again.
-        self.probe_key = None;
+        self.win.probe_key = None;
     }
 
     /// Save (or Save As when `choose` or the document has no folder yet). Runs `then`
@@ -1998,9 +2036,9 @@ impl PcbApp {
 
     fn show_file_dialog(&mut self, dialog: crate::file_dialog::FileDialog, kind: Kind, then: Chosen) -> bool {
         // A script's `dialog` step answers it.
-        let shown = match self.script.as_mut().and_then(Script::take_dialog) {
-            Some(path) => self.file_dialog.answered(&self.egui_ctx, path, then),
-            None => self.file_dialog.open(&self.egui_ctx, dialog, kind, then),
+        let shown = match self.app.script.as_mut().and_then(Script::take_dialog) {
+            Some(path) => self.win.file_dialog.answered(&self.app.egui_ctx, path, then),
+            None => self.win.file_dialog.open(&self.app.egui_ctx, dialog, kind, then),
         };
         if !shown {
             self.set_status("Another file dialog is still open");
@@ -2010,14 +2048,14 @@ impl PcbApp {
 
     /// Carry out what a file dialog was for, once it is answered (and not cancelled).
     fn file_dialog_answer(&mut self) {
-        let Some((chosen, path)) = self.file_dialog.poll() else { return };
+        let Some((chosen, path)) = self.win.file_dialog.poll() else { return };
         let Some(path) = path else {
             match chosen {
                 // No image to place: the Image tool ends.
                 Chosen::Image { board } => self.image_tool_done(board),
                 // Cancelling a Save As aborts any pending window close.
                 Chosen::SaveProject(_) | Chosen::SaveLibrary(_, _) | Chosen::SaveBuiltinCopy(_, _) => {
-                    self.closing = None;
+                    self.win.closing = None;
                 }
                 _ => {}
             }
@@ -2042,33 +2080,33 @@ impl PcbApp {
             Some(Some(then)) => then(self),
             Some(None) => {}
             // Save failed: abort any pending window close.
-            None => self.closing = None,
+            None => self.win.closing = None,
         }
     }
 
     /// Scan the export folder again, and reload the Gerber tab if it is open.
     fn refresh_outputs(&mut self) {
         let dir = self.doc().path.clone();
-        self.outputs.scan(dir.as_deref());
-        self.outputs_scanned = Some(dir);
-        if self.tree.tiles.find_pane(&Tab::Gerber).is_some()
-            && let Some(d) = self.outputs.dir.clone()
+        self.proj.outputs.scan(dir.as_deref());
+        self.proj.outputs_scanned = Some(dir);
+        if self.win.tree.tiles.find_pane(&Tab::Gerber).is_some()
+            && let Some(d) = self.proj.outputs.dir.clone()
         {
-            self.gerber.load(&d, None);
+            self.win.gerber.load(&d, None);
         }
     }
 
     /// Show the Gerber tab (next to the PCB), with only `file` if given.
     fn open_gerber(&mut self, file: Option<PathBuf>) {
-        let Some(dir) = self.outputs.dir.clone() else { return };
+        let Some(dir) = self.proj.outputs.dir.clone() else { return };
         let only = file.as_deref().and_then(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned());
-        self.gerber.load(&dir, only.as_deref());
-        let tile = match self.tree.tiles.find_pane(&Tab::Gerber) {
+        self.win.gerber.load(&dir, only.as_deref());
+        let tile = match self.win.tree.tiles.find_pane(&Tab::Gerber) {
             Some(tile) => tile,
-            None => insert_tab(&mut self.tree, Tab::Gerber, None, &[Tab::View(ViewId::Board)]),
+            None => insert_tab(&mut self.win.tree, Tab::Gerber, None, &[Tab::View(ViewId::Board)]),
         };
-        self.tree.make_active(|id, _| id == tile);
-        self.focus = Focus::Gerber;
+        self.win.tree.make_active(|id, _| id == tile);
+        self.win.focus = Focus::Gerber;
     }
 
     /// Show a simulation's output: in its tab if it has one (a normal open keeps a
@@ -2081,17 +2119,17 @@ impl PcbApp {
             return;
         }
         let tab = Tab::Simulation(analysis);
-        let tile = match self.tree.tiles.find_pane(&tab) {
+        let tile = match self.win.tree.tiles.find_pane(&tab) {
             Some(tile) => {
-                if !preview && self.sim.preview == Some(analysis) {
-                    self.sim.preview = None;
+                if !preview && self.win.sim.preview == Some(analysis) {
+                    self.win.sim.preview = None;
                 }
                 tile
             }
             None => {
                 let replaced = if preview { self.take_preview_tile(tab) } else { None };
                 if preview {
-                    self.sim.preview = Some(analysis);
+                    self.win.sim.preview = Some(analysis);
                 }
                 match replaced {
                     Some(tile) => tile,
@@ -2099,28 +2137,30 @@ impl PcbApp {
                 }
             }
         };
-        self.tree.make_active(|id, _| id == tile);
+        self.win.tree.make_active(|id, _| id == tile);
         if focus {
-            self.focus = Focus::Simulation(analysis);
+            self.win.focus = Focus::Simulation(analysis);
         }
     }
 
     /// Add a simulation tab to the tree (see [`open_analysis`](Self::open_analysis)).
     fn insert_sim_tab(&mut self, tab: Tab) -> TileId {
-        let other = self.tree.tiles.iter().find_map(|(&id, t)| match t {
+        let other = self.win.tree.tiles.iter().find_map(|(&id, t)| match t {
             Tile::Pane(Tab::Simulation(_)) => Some(id),
             _ => None,
         });
         if let Some(other) = other
-            && let Some(group) = self.tree.tiles.parent_of(other)
+            && let Some(group) = self.win.tree.tiles.parent_of(other)
         {
-            return insert_tab(&mut self.tree, tab, Some(group), &[]);
+            return insert_tab(&mut self.win.tree, tab, Some(group), &[]);
         }
         let sch = Tab::View(self.sheet_view());
-        let group = self.tree.tiles.find_pane(&sch).and_then(|t| Some((t, self.tree.tiles.parent_of(t)?)));
+        let group = self.win.tree.tiles.find_pane(&sch).and_then(|t| Some((t, self.win.tree.tiles.parent_of(t)?)));
         match group {
-            Some((sch_tile, g)) if tabs_count(&self.tree, g) == 1 => split_right(&mut self.tree, g, sch_tile, tab),
-            _ => insert_tab(&mut self.tree, tab, None, &[sch, Tab::View(ViewId::Board)]),
+            Some((sch_tile, g)) if tabs_count(&self.win.tree, g) == 1 => {
+                split_right(&mut self.win.tree, g, sch_tile, tab)
+            }
+            _ => insert_tab(&mut self.win.tree, tab, None, &[sch, Tab::View(ViewId::Board)]),
         }
     }
 
@@ -2128,36 +2168,36 @@ impl PcbApp {
     /// item's or a simulation's), if there is a preview tab.
     fn take_preview_tile(&mut self, tab: Tab) -> Option<TileId> {
         let item = self.all_tabs().find(|t| t.preview && Tab::Item(t.id) != tab).map(|t| t.id);
-        let old = match (item, self.sim.preview) {
+        let old = match (item, self.win.sim.preview) {
             (Some(item), _) => Tab::Item(item),
             (None, Some(a)) => Tab::Simulation(a),
             (None, None) => return None,
         };
-        let tile = self.tree.tiles.find_pane(&old)?;
-        self.tree.tiles.insert(tile, Tile::Pane(tab));
+        let tile = self.win.tree.tiles.find_pane(&old)?;
+        self.win.tree.tiles.insert(tile, Tile::Pane(tab));
         match old {
             Tab::Item(id) => self.remove_item_tab(id),
-            _ => self.sim.preview = None,
+            _ => self.win.sim.preview = None,
         }
-        let focused = match self.focus {
+        let focused = match self.win.focus {
             Focus::Item(id) => Some(Tab::Item(id)),
             Focus::Simulation(a) => Some(Tab::Simulation(a)),
             _ => None,
         };
         if focused == Some(old) {
-            self.focus = Focus::Project;
+            self.win.focus = Focus::Project;
         }
         Some(tile)
     }
 
     /// Delete the export folders and the zip, after asking.
     fn delete_outputs(&mut self) {
-        let Some(dir) = self.outputs.dir.clone() else { return };
-        let dirs = self.outputs.dirs();
+        let Some(dir) = self.proj.outputs.dir.clone() else { return };
+        let dirs = self.proj.outputs.dirs();
         let names: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
         let question = format!("Delete {} and the Gerber zip?", names.join(" and "));
         self.ask_confirm("Delete outputs", question, "Delete", move |a| {
-            if let Some(zip) = a.outputs.manifest.as_ref().and_then(|m| dir.parent().map(|p| p.join(&m.zip))) {
+            if let Some(zip) = a.proj.outputs.manifest.as_ref().and_then(|m| dir.parent().map(|p| p.join(&m.zip))) {
                 let _ = model::fs::remove_file(zip);
             }
             for d in dirs {
@@ -2165,10 +2205,10 @@ impl PcbApp {
                     a.set_status(format!("Could not delete {}: {e}", d.display()));
                 }
             }
-            if let Some(tile) = a.tree.tiles.find_pane(&Tab::Gerber) {
-                a.tree.remove_recursively(tile);
+            if let Some(tile) = a.win.tree.tiles.find_pane(&Tab::Gerber) {
+                a.win.tree.remove_recursively(tile);
             }
-            a.gerber.view = None;
+            a.win.gerber.view = None;
             a.refresh_outputs();
         });
     }
@@ -2178,7 +2218,7 @@ impl PcbApp {
 
     /// Keep a library loaded, without a tab. Returns its key.
     fn load_library(&mut self, lib: LibraryDoc) -> u64 {
-        let key = self.session.libraries.add(lib);
+        let key = self.proj.session.libraries.add(lib);
         self.reconcile_tabs();
         key
     }
@@ -2186,7 +2226,7 @@ impl PcbApp {
     /// Bring the tab lists in line with the session's loaded libraries: a library loaded
     /// since gets its (empty) list, an unloaded one loses it.
     fn reconcile_tabs(&mut self) {
-        library::editors(&mut self.session.libraries, &mut self.lib_tabs);
+        library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs);
     }
 
     /// Load a library; `show`: show it in the Project panel.
@@ -2201,14 +2241,14 @@ impl PcbApp {
     /// Show a library's node in the Project panel.
     fn show_library_node(&mut self, key: u64) {
         let owner = if key == PROJECT_LIB { Owner::Project } else { Owner::Lib(key) };
-        self.project_tree.reveal(NodeId::Library(owner));
-        self.dock.show(Panel::Project);
+        self.win.project_tree.reveal(NodeId::Library(owner));
+        self.win.dock.show(Panel::Project);
     }
 
     /// The next value of the tab clock (when item tabs were used).
     fn tick(&mut self) -> u64 {
-        self.tab_clock += 1;
-        self.tab_clock
+        self.win.tab_clock += 1;
+        self.win.tab_clock
     }
 
     /// Show a library item: in its tab if it has one (a normal open keeps a preview open),
@@ -2226,7 +2266,7 @@ impl PcbApp {
             Some(t) => {
                 t.preview &= preview;
                 let id = t.id;
-                (id, self.tree.tiles.find_pane(&Tab::Item(id)))
+                (id, self.win.tree.tiles.find_pane(&Tab::Item(id)))
             }
             None => {
                 let id = l.add_tab(open, preview);
@@ -2238,15 +2278,15 @@ impl PcbApp {
             Some(tile) => tile,
             None => self.insert_item_tab(id, last_used),
         };
-        self.tree.make_active(|t, _| t == tile);
+        self.win.tree.make_active(|t, _| t == tile);
         // A tab it covers hands it the focus (browsing in the Project panel goes on).
-        let covered = self.focus.item().is_some_and(|f| !self.is_tab_visible(Tab::Item(f)));
+        let covered = self.win.focus.item().is_some_and(|f| !self.is_tab_visible(Tab::Item(f)));
         let used = self.tick();
         if let Some(t) = self.lib(key).and_then(|l| l.into_tab_mut(id)) {
             t.used = used;
         }
         if focus || covered {
-            self.focus = Focus::Item(id);
+            self.win.focus = Focus::Item(id);
         }
         self.limit_item_tabs(&[id]);
         Some(id)
@@ -2255,28 +2295,28 @@ impl PcbApp {
     /// Add item tab `id` to the tree: right after tab `after`, else next to the schematic.
     fn insert_item_tab(&mut self, id: u64, after: Option<u64>) -> TileId {
         let tab = Tab::Item(id);
-        let tiles = &self.tree.tiles;
+        let tiles = &self.win.tree.tiles;
         let at = after.and_then(|a| tiles.find_pane(&Tab::Item(a))).and_then(|a| Some((tiles.parent_of(a)?, a)));
         if let Some((group, after)) = at {
-            let tile = self.tree.tiles.insert_pane(tab);
-            if let Some(Tile::Container(Container::Tabs(tabs))) = self.tree.tiles.get_mut(group) {
+            let tile = self.win.tree.tiles.insert_pane(tab);
+            if let Some(Tile::Container(Container::Tabs(tabs))) = self.win.tree.tiles.get_mut(group) {
                 let i = tabs.children.iter().position(|&c| c == after).map_or(tabs.children.len(), |i| i + 1);
                 tabs.children.insert(i, tile);
                 return tile;
             }
-            self.tree.tiles.remove(tile);
+            self.win.tree.tiles.remove(tile);
         }
         let near = [Tab::View(self.sheet_view()), Tab::View(ViewId::Board)];
-        insert_tab(&mut self.tree, tab, None, &near)
+        insert_tab(&mut self.win.tree, tab, None, &near)
     }
 
     /// The revision of an item tab's library document.
     /// A tool other than select is active in the project pane: Properties shows its
     /// settings.
     fn tool_active(&self) -> bool {
-        match self.active.kind() {
-            ViewKind::Schematic => self.sch.is_placing(),
-            ViewKind::Board => self.pcb.is_placing(),
+        match self.win.active.kind() {
+            ViewKind::Schematic => self.win.sch.is_placing(),
+            ViewKind::Board => self.win.pcb.is_placing(),
         }
     }
 
@@ -2299,17 +2339,22 @@ impl PcbApp {
     fn front_tab_of(&mut self, key: u64, changed: &[ObjectId]) {
         let Some(l) = self.lib_ref(key) else { return };
         let Some(id) = l.tabs.iter().find(|t| changed.contains(&t.open.object_id())).map(|t| t.id) else { return };
-        if let Some(tile) = self.tree.tiles.find_pane(&Tab::Item(id)) {
-            self.tree.make_active(|t, _| t == tile);
-            self.focus = Focus::Item(id);
+        if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::Item(id)) {
+            self.win.tree.make_active(|t, _| t == tile);
+            self.win.focus = Focus::Item(id);
         }
     }
 
     /// Close item tabs over the maximum (least recently used first), never `keep` nor
     /// the focused tab.
     fn limit_item_tabs(&mut self, keep: &[u64]) {
-        let visible: Vec<Tab> =
-            self.tree.active_tiles().into_iter().filter_map(|t| self.tree.tiles.get_pane(&t).copied()).collect();
+        let visible: Vec<Tab> = self
+            .win
+            .tree
+            .active_tiles()
+            .into_iter()
+            .filter_map(|t| self.win.tree.tiles.get_pane(&t).copied())
+            .collect();
         let tabs: Vec<item_tabs::TabInfo> = self
             .all_libs()
             .flat_map(|l| l.tabs())
@@ -2321,8 +2366,8 @@ impl PcbApp {
             })
             .collect();
         let mut keep = keep.to_vec();
-        keep.extend(self.focus.item());
-        for id in item_tabs::to_close(&tabs, self.settings.max_library_tabs(), &keep) {
+        keep.extend(self.win.focus.item());
+        for id in item_tabs::to_close(&tabs, self.app.settings.max_library_tabs(), &keep) {
             self.close_item_tab(id);
         }
     }
@@ -2335,8 +2380,8 @@ impl PcbApp {
             }
             ed.lib.doc.close_group();
         }
-        if let Some(tile) = self.tree.tiles.find_pane(&Tab::Item(id)) {
-            self.tree.remove_recursively(tile);
+        if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::Item(id)) {
+            self.win.tree.remove_recursively(tile);
         }
         self.remove_item_tab(id);
     }
@@ -2346,8 +2391,8 @@ impl PcbApp {
         for l in self.all_libs_mut() {
             l.ui.remove_tab(id);
         }
-        if self.focus.item() == Some(id) {
-            self.focus = Focus::Project;
+        if self.win.focus.item() == Some(id) {
+            self.win.focus = Focus::Project;
         }
     }
 
@@ -2363,8 +2408,8 @@ impl PcbApp {
     /// used.
     fn maintain_item_tabs(&mut self) {
         self.drop_orphan_tabs();
-        let Some(id) = self.focus.item() else { return };
-        let clock = self.tab_clock;
+        let Some(id) = self.win.focus.item() else { return };
+        let clock = self.win.tab_clock;
         if self.all_tabs().any(|t| t.id == id && t.used != clock) {
             let used = self.tick();
             if let Some(t) = self.all_libs_mut().find_map(|l| l.into_tab_mut(id)) {
@@ -2381,7 +2426,7 @@ impl PcbApp {
         for id in gone {
             self.close_item_tab(id);
         }
-        let tree = &self.tree;
+        let tree = &self.win.tree;
         let orphans: Vec<u64> = self
             .all_libs()
             .flat_map(|l| l.tabs())
@@ -2392,33 +2437,33 @@ impl PcbApp {
             self.remove_item_tab(id);
         }
         // And tiles without a state (the Project Library of a replaced project).
-        let stale: Vec<TileId> = (self.tree.tiles.iter())
+        let stale: Vec<TileId> = (self.win.tree.tiles.iter())
             .filter_map(|(&tile, t)| match t {
                 Tile::Pane(Tab::Item(id)) if self.lib_of_tab(*id).is_none() => Some(tile),
                 _ => None,
             })
             .collect();
         for tile in stale {
-            self.tree.remove_recursively(tile);
+            self.win.tree.remove_recursively(tile);
         }
     }
 
     /// Unload a library and close its tabs (unsaved changes are lost).
     fn unload_library(&mut self, key: u64) {
         self.close_lib_tabs(key);
-        self.session.libraries.remove(key);
+        self.proj.session.libraries.remove(key);
         self.reconcile_tabs();
     }
 
     /// Bring the loaded libraries in line with the project's library files (opening a
     /// project, adding or removing a library, undo and redo of those).
     fn sync_libraries(&mut self) {
-        for l in self.session.sync_libraries() {
+        for l in self.proj.session.sync_libraries() {
             // The tabs of an unloaded library close.
-            let tabs = self.lib_tabs.iter().filter(|t| t.key == l.key).flat_map(|t| &t.tabs);
+            let tabs = self.win.lib_tabs.iter().filter(|t| t.key == l.key).flat_map(|t| &t.tabs);
             for id in tabs.map(|t| t.id).collect::<Vec<_>>() {
-                if let Some(tile) = self.tree.tiles.find_pane(&Tab::Item(id)) {
-                    self.tree.remove_recursively(tile);
+                if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::Item(id)) {
+                    self.win.tree.remove_recursively(tile);
                 }
             }
         }
@@ -2433,8 +2478,8 @@ impl PcbApp {
 
     /// Add a library (saved to a file) to the project; `show`: show it in the Project panel.
     fn add_to_project(&mut self, lib: LibraryDoc, show: bool) -> Option<u64> {
-        let loaded: Vec<&LibraryDoc> = self.session.libraries.iter().map(|l| &l.doc).collect();
-        match project_libs::add_to_project(&mut self.session.project.doc, &loaded, &lib) {
+        let loaded: Vec<&LibraryDoc> = self.proj.session.libraries.iter().map(|l| &l.doc).collect();
+        match project_libs::add_to_project(&mut self.proj.session.project.doc, &loaded, &lib) {
             Ok(()) => {
                 let name = lib.name().to_string();
                 let key = self.add_library(lib, show);
@@ -2497,10 +2542,10 @@ impl PcbApp {
                 {
                     self.set_status(format!("{name}: {}", art.warnings.join("; ")));
                 }
-                if board && self.pcb.tool() == PcbTool::Image {
-                    self.pcb.image = Some(placing);
-                } else if !board && self.sch.tool() == SchTool::Image {
-                    self.sch.image = Some(placing);
+                if board && self.win.pcb.tool() == PcbTool::Image {
+                    self.win.pcb.image = Some(placing);
+                } else if !board && self.win.sch.tool() == SchTool::Image {
+                    self.win.sch.image = Some(placing);
                 }
             }
             Err(e) => {
@@ -2512,9 +2557,9 @@ impl PcbApp {
 
     /// Back to Select from an Image tool that has no image.
     fn image_tool_done(&mut self, board: bool) {
-        if board && self.pcb.tool() == PcbTool::Image && self.pcb.image.is_none() {
+        if board && self.win.pcb.tool() == PcbTool::Image && self.win.pcb.image.is_none() {
             self.set_pcb_tool(PcbTool::Select);
-        } else if !board && self.sch.tool() == SchTool::Image && self.sch.image.is_none() {
+        } else if !board && self.win.sch.tool() == SchTool::Image && self.win.sch.image.is_none() {
             self.set_sch_tool(SchTool::Select);
         }
     }
@@ -2603,7 +2648,7 @@ impl PcbApp {
         {
             self.set_status(e.to_string());
         }
-        self.session.libraries.resync();
+        self.proj.session.libraries.resync();
         true
     }
 
@@ -2652,8 +2697,8 @@ impl PcbApp {
             let Some(l) = a.loaded_ref(key) else { return };
             let (builtin, listed, discarded) = (l.is_builtin(), a.is_listed(l.lib), l.lib.is_modified());
             if !builtin && (discarded || !listed) {
-                a.session.libraries.remove(key);
-                a.session.libraries.resync();
+                a.proj.session.libraries.remove(key);
+                a.proj.session.libraries.resync();
                 a.reconcile_tabs();
             }
         });
@@ -2696,7 +2741,7 @@ impl PcbApp {
             Err(e) => return self.set_status(format!("Could not open library: {e}")),
         };
         let others: Vec<PathBuf> = self.doc().project().libraries.iter().filter(|p| **p != from).cloned().collect();
-        let loaded: Vec<&LibraryDoc> = self.session.libraries.iter().map(|l| &l.doc).collect();
+        let loaded: Vec<&LibraryDoc> = self.proj.session.libraries.iter().map(|l| &l.doc).collect();
         if let Err(e) = project_libs::check_new(&others, &loaded, &lib) {
             return self.set_status(e);
         }
@@ -2727,7 +2772,7 @@ impl PcbApp {
             }
         };
         let Some((key, open)) =
-            self.session.libraries.iter().rev().find_map(|l| find(l.doc.library()).map(|o| (l.key, o)))
+            self.proj.session.libraries.iter().rev().find_map(|l| find(l.doc.library()).map(|o| (l.key, o)))
         else {
             return;
         };
@@ -2749,8 +2794,13 @@ impl PcbApp {
                 imported.errors.join("; ")
             });
         }
-        let (key, added, replaced) =
-            self.session.import_into(target, new_name, &imported.symbols, &imported.footprints, &imported.parts)?;
+        let (key, added, replaced) = self.proj.session.import_into(
+            target,
+            new_name,
+            &imported.symbols,
+            &imported.footprints,
+            &imported.parts,
+        )?;
         self.reconcile_tabs();
         Ok((key, added, replaced))
     }
@@ -2763,14 +2813,14 @@ impl PcbApp {
         new_name: &str,
         req: &kicad::Request,
     ) -> Result<(u64, kicad::Imported, usize, usize), String> {
-        let imported = self.kicad_libs.import(req);
+        let imported = self.app.kicad_libs.import(req);
         let (key, added, replaced) = self.import_into(target, new_name, &imported)?;
         Ok((key, imported, added, replaced))
     }
 
     /// Import from the KiCad window.
     fn run_kicad_import(&mut self, target: Option<u64>, req: kicad::Request) {
-        let imported = self.kicad_libs.import(&req);
+        let imported = self.app.kicad_libs.import(&req);
         self.finish_import(target, "KiCad", imported);
     }
 
@@ -2805,13 +2855,13 @@ impl PcbApp {
         match self.import_into(target, &format!("{source} import"), &imported) {
             Ok((key, added, replaced)) => {
                 let name = self.lib(key).map(|l| l.lib.name().to_string()).unwrap_or_default();
-                self.kicad.target = Some(key);
+                self.win.kicad.target = Some(key);
                 match source {
                     #[cfg(not(target_arch = "wasm32"))]
-                    "LCSC" => self.kicad.lcsc.finish(),
-                    _ => self.kicad.finish(),
+                    "LCSC" => self.win.kicad.lcsc.finish(),
+                    _ => self.win.kicad.finish(),
                 }
-                self.import_report = Some(ImportReport::parts(source, &imported, &name, added, replaced));
+                self.proj.import_report = Some(ImportReport::parts(source, &imported, &name, added, replaced));
                 self.set_status(format!("Imported from {source} into {name}"));
                 let first = (imported.parts.first().map(|p| Open::Part(p.id)))
                     .or(imported.symbols.first().map(|s| Open::Item(Item::Symbol(s.id))))
@@ -2821,13 +2871,13 @@ impl PcbApp {
                     None => self.show_library_node(key),
                 }
             }
-            Err(e) => self.import_report = Some(ImportReport::failed(source, e)),
+            Err(e) => self.proj.import_report = Some(ImportReport::failed(source, e)),
         }
     }
 
     /// Answer an agent's KiCad import.
     fn agent_kicad_import(&mut self, job: mcp::host::KicadImport) -> Result<serde_json::Value, String> {
-        let req = mcp::host::kicad_request(&job, |symbol| self.kicad_libs.suggested(symbol))?;
+        let req = mcp::host::kicad_request(&job, |symbol| self.app.kicad_libs.suggested(symbol))?;
         let target = job.library.as_deref().and_then(|n| self.libs().find(|l| l.lib.name() == n)).map(|l| l.key);
         let target = target.or_else(|| self.libs().find(|l| l.lib.name() == "KiCad import").map(|l| l.key));
         let new_name = job.library.as_deref().unwrap_or("KiCad import");
@@ -2847,7 +2897,7 @@ impl PcbApp {
         }
         let mut updated = 0;
         for (lib, parts) in by_lib {
-            let command = Command::update_parts(self.session.libraries[lib].doc.library(), &parts);
+            let command = Command::update_parts(self.proj.session.libraries[lib].doc.library(), &parts);
             match command.and_then(|c| self.doc_mut().execute(c)) {
                 Ok(_) => updated += parts.len(),
                 Err(e) => return self.set_status(format!("Update failed: {e}")),
@@ -2903,32 +2953,32 @@ impl PcbApp {
         if self.doc().project().library.parts.get(part).is_some_and(Part::is_board_part) {
             self.show_view(ViewId::Board);
             self.set_pcb_tool(PcbTool::Place);
-            self.pcb.place(part);
+            self.win.pcb.place(part);
             return;
         }
         self.focus_schematic();
         self.set_sch_tool(SchTool::Place);
-        self.sch.place(part);
+        self.win.sch.place(part);
     }
 
     /// Start dragging a part from library `owner` (Project tree, Parts panel).
     fn start_part_drag(&mut self, owner: Owner, part: Id) {
         let lib = match owner {
-            Owner::Project => Some(&self.session.project),
+            Owner::Project => Some(&self.proj.session.project),
             Owner::Lib(k) => self.loaded_ref(k).map(|l| l.lib),
         };
         let Some(p) = lib.and_then(|l| l.library().parts.get(part)) else { return };
         let (name, board) = (p.name.clone(), p.is_board_part());
-        self.part_drag = Some(PartDrag { owner, part, name, board, over: None, started: None, dropped: false });
+        self.win.part_drag = Some(PartDrag { owner, part, name, board, over: None, started: None, dropped: false });
     }
 
     /// Per frame, after the canvases: a dragged part entering a canvas that takes it
     /// starts the Place tool there; its name follows the pointer elsewhere. Released
     /// anywhere but where it started the tool, the tool ends again.
     fn update_part_drag(&mut self, ctx: &egui::Context) {
-        let Some(d) = self.part_drag.clone() else { return };
+        let Some(d) = self.win.part_drag.clone() else { return };
         if !ctx.input(|i| i.pointer.primary_down()) {
-            self.part_drag = None;
+            self.win.part_drag = None;
             if d.started.is_some() && !d.dropped {
                 if d.board {
                     self.set_pcb_tool(PcbTool::Select);
@@ -2941,8 +2991,8 @@ impl PcbApp {
         ctx.request_repaint();
         match d.over {
             Some(view) if d.started != Some(view) => {
-                self.active = view;
-                self.focus = Focus::Project;
+                self.win.active = view;
+                self.win.focus = Focus::Project;
                 let key = match d.owner {
                     Owner::Project => None,
                     Owner::Lib(k) => Some(k),
@@ -2954,7 +3004,7 @@ impl PcbApp {
                         m.surrender_focus(id);
                     }
                 });
-                if let Some(d) = &mut self.part_drag {
+                if let Some(d) = &mut self.win.part_drag {
                     d.started = Some(view);
                 }
             }
@@ -2977,20 +3027,25 @@ impl PcbApp {
     /// After tab changes (clicks, drag and drop, closing): keyboard focus goes to a view
     /// or item tab that is visible.
     fn follow_visible_tabs(&mut self) {
-        let visible: Vec<Tab> =
-            self.tree.active_tiles().into_iter().filter_map(|t| self.tree.tiles.get_pane(&t).copied()).collect();
-        match self.focus {
-            Focus::Item(id) if !visible.contains(&Tab::Item(id)) => self.focus = Focus::Project,
-            Focus::Gerber if !visible.contains(&Tab::Gerber) => self.focus = Focus::Project,
-            Focus::Simulation(a) if !visible.contains(&Tab::Simulation(a)) => self.focus = Focus::Project,
+        let visible: Vec<Tab> = self
+            .win
+            .tree
+            .active_tiles()
+            .into_iter()
+            .filter_map(|t| self.win.tree.tiles.get_pane(&t).copied())
+            .collect();
+        match self.win.focus {
+            Focus::Item(id) if !visible.contains(&Tab::Item(id)) => self.win.focus = Focus::Project,
+            Focus::Gerber if !visible.contains(&Tab::Gerber) => self.win.focus = Focus::Project,
+            Focus::Simulation(a) if !visible.contains(&Tab::Simulation(a)) => self.win.focus = Focus::Project,
             _ => {}
         }
-        if self.focus.item().is_none() && !visible.contains(&Tab::View(self.active)) {
+        if self.win.focus.item().is_none() && !visible.contains(&Tab::View(self.win.active)) {
             match visible.iter().find_map(|t| if let Tab::View(k) = t { Some(*k) } else { None }) {
-                Some(kind) => self.active = kind,
-                None if self.focus == Focus::Project => {
+                Some(kind) => self.win.active = kind,
+                None if self.win.focus == Focus::Project => {
                     if let Some(id) = visible.iter().find_map(|t| if let Tab::Item(k) = t { Some(*k) } else { None }) {
-                        self.focus = Focus::Item(id);
+                        self.win.focus = Focus::Item(id);
                     }
                 }
                 None => {}
@@ -3000,7 +3055,7 @@ impl PcbApp {
 
     /// Schematic and PCB are open in different tab groups (visible at the same time).
     fn is_side_by_side(&self) -> bool {
-        let parent = |k| self.tree.tiles.find_pane(&Tab::View(k)).and_then(|t| self.tree.tiles.parent_of(t));
+        let parent = |k| self.win.tree.tiles.find_pane(&Tab::View(k)).and_then(|t| self.win.tree.tiles.parent_of(t));
         match (parent(self.sheet_view()), parent(ViewId::Board)) {
             (Some(a), Some(b)) => a != b,
             _ => false,
@@ -3009,32 +3064,32 @@ impl PcbApp {
 
     /// Is the tab in front of its group?
     fn is_tab_visible(&self, tab: Tab) -> bool {
-        self.tree.active_tiles().into_iter().any(|t| self.tree.tiles.get_pane(&t) == Some(&tab))
+        self.win.tree.active_tiles().into_iter().any(|t| self.win.tree.tiles.get_pane(&t) == Some(&tab))
     }
 
     /// Does the view have a tab (it may be behind another one)?
     fn is_open(&self, view: ViewId) -> bool {
-        self.tree.tiles.find_pane(&Tab::View(view)).is_some()
+        self.win.tree.tiles.find_pane(&Tab::View(view)).is_some()
     }
 
     /// Close a view's tab. Its camera and selection stay for when it is shown again; a
     /// tool in progress is cancelled.
     fn close_view(&mut self, view: ViewId) {
-        let Some(tile) = self.tree.tiles.find_pane(&Tab::View(view)) else { return };
-        self.view_groups.retain(|(v, _)| *v != view);
-        if let Some(group) = self.tree.tiles.parent_of(tile) {
-            self.view_groups.push((view, group));
+        let Some(tile) = self.win.tree.tiles.find_pane(&Tab::View(view)) else { return };
+        self.win.view_groups.retain(|(v, _)| *v != view);
+        if let Some(group) = self.win.tree.tiles.parent_of(tile) {
+            self.win.view_groups.push((view, group));
         }
-        self.tree.remove_recursively(tile);
+        self.win.tree.remove_recursively(tile);
         match view.kind() {
             ViewKind::Schematic => self.set_sch_tool(SchTool::Select),
             ViewKind::Board => self.set_pcb_tool(PcbTool::Select),
         }
-        let pane = self.panes.get(view);
+        let pane = self.win.panes.get(view);
         pane.it.reset();
-        pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, view));
-        if self.hovered == Some(view) {
-            self.hovered = None;
+        pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, view));
+        if self.win.hovered == Some(view) {
+            self.win.hovered = None;
         }
         self.follow_visible_tabs();
     }
@@ -3046,7 +3101,7 @@ impl PcbApp {
         let sheets = self.doc().project().schematic.sheets.ids().map(|s| Tab::View(ViewId::Sheet(s)));
         let sheets = sheets.filter(|t| *t != Tab::View(root));
         let items: Vec<Tab> = self.all_tabs().map(|t| Tab::Item(t.id)).collect();
-        let others: Vec<Tab> = sheets.chain(items).filter(|t| self.tree.tiles.find_pane(t).is_some()).collect();
+        let others: Vec<Tab> = sheets.chain(items).filter(|t| self.win.tree.tiles.find_pane(t).is_some()).collect();
         let mut tree = if side_by_side { side_by_side_tree(root) } else { default_tree(root) };
         let group =
             tree.tiles.find_pane(&Tab::View(root)).and_then(|t| tree.tiles.parent_of(t)).expect("schematic tab");
@@ -3056,11 +3111,11 @@ impl PcbApp {
                 c.add_child(tile);
             }
         }
-        self.tree = tree;
+        self.win.tree = tree;
         // Tile ids are sequential: the old tree's groups must not be looked up in the new one.
-        self.view_groups.clear();
-        self.show_view(self.active);
-        for pane in self.panes.iter_mut() {
+        self.win.view_groups.clear();
+        self.show_view(self.win.active);
+        for pane in self.win.panes.iter_mut() {
             pane.canvas.request_fit();
         }
     }
@@ -3070,12 +3125,12 @@ impl PcbApp {
     /// last or the board.
     fn show_view(&mut self, view: ViewId) {
         let sheet = self.sheet_view();
-        self.active = view;
-        self.focus = Focus::Project;
+        self.win.active = view;
+        self.win.focus = Focus::Project;
         if let Some(s) = view.sheet() {
-            self.last_sheet = Some(s);
+            self.win.last_sheet = Some(s);
         }
-        let tile = match self.tree.tiles.find_pane(&Tab::View(view)) {
+        let tile = match self.win.tree.tiles.find_pane(&Tab::View(view)) {
             Some(tile) => tile,
             None => {
                 let root = ViewId::root(self.doc().project());
@@ -3085,13 +3140,13 @@ impl PcbApp {
                 if view != ViewId::Board {
                     near.push(Tab::View(ViewId::Board));
                 }
-                let group = self.view_groups.iter().find(|(v, _)| *v == view).map(|(_, g)| *g);
-                let tile = insert_tab(&mut self.tree, Tab::View(view), group, &near);
-                self.panes.get(view).canvas.request_fit();
+                let group = self.win.view_groups.iter().find(|(v, _)| *v == view).map(|(_, g)| *g);
+                let tile = insert_tab(&mut self.win.tree, Tab::View(view), group, &near);
+                self.win.panes.get(view).canvas.request_fit();
                 tile
             }
         };
-        self.tree.make_active(|id, _| id == tile);
+        self.win.tree.make_active(|id, _| id == tile);
     }
 
     /// Give the schematic tab (of the sheet worked on) keyboard focus and bring it to the
@@ -3103,12 +3158,12 @@ impl PcbApp {
     fn set_sch_tool(&mut self, tool: SchTool) {
         self.commit_text_edit();
         let view = self.sheet_view();
-        let pane = self.panes.get(view);
+        let pane = self.win.panes.get(view);
         if tool != SchTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, view));
+            pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, view));
         }
-        self.sch.set_tool(tool);
+        self.win.sch.set_tool(tool);
     }
 
     /// Cross-probing: the schematic's and the board's selections are kept in sync. When a
@@ -3121,18 +3176,18 @@ impl PcbApp {
         let known = |synced: &[(ViewId, Vec<ObjectId>)], view: ViewId| {
             synced.iter().find(|(v, _)| *v == view).map_or(&[][..], |(_, s)| s.as_slice()).to_vec()
         };
-        let changed = |p: &Pane| p.it.selection != known(&self.synced, p.view);
-        let from = match self.panes.find(self.active).filter(|p| changed(p)) {
+        let changed = |p: &Pane| p.it.selection != known(&self.win.synced, p.view);
+        let from = match self.win.panes.find(self.win.active).filter(|p| changed(p)) {
             Some(p) => p.view,
-            None => match self.panes.iter().find(|p| changed(p)) {
+            None => match self.win.panes.iter().find(|p| changed(p)) {
                 Some(p) => p.view,
                 None => return,
             },
         };
-        let selection = self.panes.selection(from);
-        let doc = &mut self.session.project.doc;
+        let selection = self.win.panes.selection(from);
+        let doc = &mut self.proj.session.project.doc;
         let probe = view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), from.kind(), &selection);
-        let mut views: Vec<ViewId> = self.panes.iter().map(|p| p.view).filter(|&v| v != from).collect();
+        let mut views: Vec<ViewId> = self.win.panes.iter().map(|p| p.view).filter(|&v| v != from).collect();
         // Sheets not shown yet hold their part too.
         if from == ViewId::Board {
             let sch = &doc.project().schematic;
@@ -3144,38 +3199,38 @@ impl PcbApp {
         }
         for view in views {
             let ids = view::probe::synced_selection(doc.project(), from, &probe, view);
-            let pane = self.panes.get(view);
+            let pane = self.win.panes.get(view);
             if pane.it.selection != ids {
-                pane.it.set_selection(&mut self.views.target(doc, view), ids);
+                pane.it.set_selection(&mut self.win.views.target(doc, view), ids);
             }
         }
-        self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
+        self.win.synced = self.win.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
     }
 
     /// Net highlights: the nets of the selection (the board's and the sheet's shown last,
     /// in sync), on the board with their pads and zones; or the net being routed.
     fn update_highlights(&mut self) {
         let sheet = self.sheet_view();
-        let (board, schematic) = (self.panes.selection(ViewId::Board), self.panes.selection(sheet));
-        let routing = self.pcb.routing_net().or(self.pcb.zone_net()).map(str::to_string);
+        let (board, schematic) = (self.win.panes.selection(ViewId::Board), self.win.panes.selection(sheet));
+        let routing = self.win.pcb.routing_net().or(self.win.pcb.zone_net()).map(str::to_string);
         let key = Some((sheet, board.clone(), schematic.clone(), self.doc().revision, routing.clone()));
-        if key == self.probe_key {
+        if key == self.win.probe_key {
             return;
         }
-        self.probe_key = key;
-        let doc = &self.session.project.doc;
+        self.win.probe_key = key;
+        let doc = &self.proj.session.project.doc;
         let (project, conn, copper) = (doc.project(), doc.connectivity(), doc.copper());
         let mut nets = view::probe::cross_probe(project, conn, copper, ViewKind::Board, &board).nets;
         nets.extend(view::probe::cross_probe(project, conn, copper, ViewKind::Schematic, &schematic).nets);
         nets.sort();
         nets.dedup();
         let nets = routing.map_or(nets, |n| vec![n]);
-        self.views.highlight_nets(doc, &nets);
+        self.win.views.highlight_nets(doc, &nets);
     }
 
     /// Where keyboard shortcuts go.
     fn context(&self) -> Context {
-        match (self.focus.item(), self.active.kind()) {
+        match (self.win.focus.item(), self.win.active.kind()) {
             (Some(_), _) => Context::Library,
             (None, ViewKind::Schematic) => Context::Schematic,
             (None, ViewKind::Board) => Context::Board,
@@ -3203,27 +3258,27 @@ impl PcbApp {
             Action::ToolSelect => SchTool::Select,
             Action::Posture => {
                 // Turns the arc being drawn; else flips the wire's or track's corner.
-                self.sch.flip_arc();
-                self.sch.toggle_posture();
+                self.win.sch.flip_arc();
+                self.win.sch.toggle_posture();
                 return true;
             }
             Action::NextCorners => {
-                if let Some(name) = self.sch.next_corners() {
+                if let Some(name) = self.win.sch.next_corners() {
                     self.set_status(format!("Corners: {name}"));
                 }
                 return true;
             }
-            _ if !self.sch.is_placing() => return false,
+            _ if !self.win.sch.is_placing() => return false,
             Action::Rotate => {
-                self.sch.rotate();
+                self.win.sch.rotate();
                 return true;
             }
             Action::Mirror => {
-                self.sch.mirror();
+                self.win.sch.mirror();
                 return true;
             }
             Action::Cancel => {
-                self.sch.escape();
+                self.win.sch.escape();
                 return true;
             }
             _ => return false,
@@ -3234,12 +3289,12 @@ impl PcbApp {
 
     fn set_pcb_tool(&mut self, tool: PcbTool) {
         self.commit_text_edit();
-        let pane = self.panes.get(ViewId::Board);
+        let pane = self.win.panes.get(ViewId::Board);
         if tool != PcbTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, ViewId::Board));
+            pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, ViewId::Board));
         }
-        self.pcb.set_tool(tool);
+        self.win.pcb.set_tool(tool);
     }
 
     /// Board tool shortcuts. Returns true if handled.
@@ -3258,10 +3313,10 @@ impl PcbApp {
             Action::PcbArc => PcbTool::Draw(Draw::Arc),
             Action::PcbPolygon => PcbTool::Draw(Draw::Polygon),
             Action::MeasureClearance => {
-                if self.pcb.tool() != PcbTool::Measure {
+                if self.win.pcb.tool() != PcbTool::Measure {
                     self.set_pcb_tool(PcbTool::Measure);
                 }
-                let mode = self.pcb.toggle_clearance();
+                let mode = self.win.pcb.toggle_clearance();
                 self.set_status(mode);
                 return true;
             }
@@ -3269,47 +3324,50 @@ impl PcbApp {
             Action::ToolSelect => PcbTool::Select,
             Action::Posture => {
                 // Turns the arc being drawn; else flips the wire's or track's corner.
-                self.pcb.flip_arc();
-                self.pcb.toggle_posture();
+                self.win.pcb.flip_arc();
+                self.win.pcb.toggle_posture();
                 return true;
             }
             Action::NextCorners => {
-                if let Some(name) = self.pcb.next_corners() {
+                if let Some(name) = self.win.pcb.next_corners() {
                     self.set_status(format!("Corners: {name}"));
                 }
                 return true;
             }
             Action::PcbNextLayer => {
                 // Shift+L: the via even where it breaks a rule.
-                self.pcb.force = self.egui_ctx.input(|i| i.modifiers.shift);
-                let r = self.pcb.next_layer(&mut self.session.project.doc);
-                self.pcb.force = false;
+                self.win.pcb.force = self.app.egui_ctx.input(|i| i.modifiers.shift);
+                let r = self.win.pcb.next_layer(&mut self.proj.session.project.doc);
+                self.win.pcb.force = false;
                 if let Err(e) = r {
                     self.set_status(e);
                 }
                 return true;
             }
             Action::NextRouteMode => {
-                let s = &mut self.pcb.settings;
+                let s = &mut self.win.pcb.settings;
                 s.route_mode = s.route_mode.next();
                 let label = s.route_mode.label();
                 self.set_status(format!("Routing: {label}"));
                 return true;
             }
-            Action::Cancel if self.pcb.is_placing() => {
-                self.pcb.escape();
+            Action::Cancel if self.win.pcb.is_placing() => {
+                self.win.pcb.escape();
                 return true;
             }
             Action::Rotate | Action::Rotate45
-                if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Image) =>
+                if matches!(self.win.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Image) =>
             {
-                self.pcb.rotate_by(if action == Action::Rotate { Angle::DEG90 } else { Angle::deg(45.0) });
+                self.win.pcb.rotate_by(if action == Action::Rotate { Angle::DEG90 } else { Angle::deg(45.0) });
                 return true;
             }
             Action::Flip
-                if matches!(self.pcb.tool(), PcbTool::Place | PcbTool::Text | PcbTool::Draw(_) | PcbTool::Image) =>
+                if matches!(
+                    self.win.pcb.tool(),
+                    PcbTool::Place | PcbTool::Text | PcbTool::Draw(_) | PcbTool::Image
+                ) =>
             {
-                self.pcb.flip();
+                self.win.pcb.flip();
                 return true;
             }
             _ => return false,
@@ -3326,18 +3384,18 @@ impl PcbApp {
         if action == Action::Copy
             && let Some(text) = self.measure_reading()
         {
-            self.copy_out = Some(text);
+            self.win.copy_out = Some(text);
             return self.set_status("Copied the measurement");
         }
-        if self.gerber_focused() || matches!(self.focus, Focus::Simulation(_)) {
+        if self.gerber_focused() || matches!(self.win.focus, Focus::Simulation(_)) {
             return;
         }
-        let result = if let Some(id) = self.focus.item() {
+        let result = if let Some(id) = self.win.focus.item() {
             let before = self.tab_revision(id);
             let r = self.lib_clipboard(id, action);
             self.keep_if_edited(id, before);
             r
-        } else if self.is_open(self.active) {
+        } else if self.is_open(self.win.active) {
             self.view_clipboard(action)
         } else {
             Ok(None)
@@ -3351,24 +3409,24 @@ impl PcbApp {
     fn measure_reading(&mut self) -> Option<String> {
         let text = |r: view::measure::Reading| r.text(units::fmt);
         if self.gerber_focused() {
-            return self.gerber.measure.reading().filter(|_| self.gerber.measuring).map(text);
+            return self.win.gerber.measure.reading().filter(|_| self.win.gerber.measuring).map(text);
         }
-        if self.focus.item().is_some() {
+        if self.win.focus.item().is_some() {
             let t = self.focused_tab()?;
             return t.placer.measure.reading().filter(|_| t.placer.tool == Tool::Measure).map(text);
         }
-        if self.active != ViewId::Board || self.pcb.tool() != PcbTool::Measure {
+        if self.win.active != ViewId::Board || self.win.pcb.tool() != PcbTool::Measure {
             return None;
         }
-        if self.pcb.settings.clearance {
-            return self.pcb.gap.as_ref().map(|g| view::measure::gap_text(g, units::fmt));
+        if self.win.pcb.settings.clearance {
+            return self.win.pcb.gap.as_ref().map(|g| view::measure::gap_text(g, units::fmt));
         }
-        self.pcb.measure.reading().map(text)
+        self.win.pcb.measure.reading().map(text)
     }
 
     /// The clip on the system clipboard.
     fn clip_from_clipboard(&mut self) -> Result<Clip, String> {
-        let text = self.paste_text.take().or_else(clipboard::read).unwrap_or_default();
+        let text = self.win.paste_text.take().or_else(clipboard::read).unwrap_or_default();
         Clip::from_text(&text).unwrap_or_else(|| Err("The clipboard holds no objects to paste".into()))
     }
 
@@ -3384,7 +3442,7 @@ impl PcbApp {
             _ => {
                 let clip = l.copy(action == Action::Cut)?;
                 let n = clip.content.len();
-                self.copy_out = Some(clip.to_text());
+                self.win.copy_out = Some(clip.to_text());
                 return Ok(Some(copied(action, n)));
             }
         }
@@ -3397,8 +3455,8 @@ impl PcbApp {
             self.paste_into_view(clip)?;
             return Ok(None);
         }
-        let view = self.active;
-        let it = &self.panes.get(view).it;
+        let view = self.win.active;
+        let it = &self.win.panes.get(view).it;
         let (grid, snap) = (it.grid, it.snap);
         let selection = it.selection.clone();
         let mut snapper = Interaction::<ObjectId>::new(grid);
@@ -3409,11 +3467,11 @@ impl PcbApp {
             return Ok(note);
         }
         if action == Action::Cut {
-            let doc = &mut self.session.project.doc;
-            self.panes.get(view).it.key(&mut self.views.target(doc, view), KeyAction::Delete);
+            let doc = &mut self.proj.session.project.doc;
+            self.win.panes.get(view).it.key(&mut self.win.views.target(doc, view), KeyAction::Delete);
         }
         let n = clip.content.len();
-        self.copy_out = Some(clip.to_text());
+        self.win.copy_out = Some(clip.to_text());
         Ok(Some(note.unwrap_or_else(|| copied(action, n))))
     }
 
@@ -3423,27 +3481,34 @@ impl PcbApp {
         if self.busy() {
             return Ok(());
         }
-        let view = self.hovered.filter(|v| self.is_open(*v)).unwrap_or(self.active);
+        let view = self.win.hovered.filter(|v| self.is_open(*v)).unwrap_or(self.win.active);
         if view.kind() == ViewKind::Schematic {
-            self.sch.set_tool(SchTool::Select);
+            self.win.sch.set_tool(SchTool::Select);
         } else {
-            self.pcb.set_tool(PcbTool::Select);
+            self.win.pcb.set_tool(PcbTool::Select);
         }
-        self.carry_clip = Some((view, clip.clone()));
-        let pointer = self.panes.get(view).canvas.cursor_world.map(|[x, y]| Point::mm(x, y));
-        paste_and_carry(&mut self.session.project.doc, &mut self.views, self.panes.get(view), view, clip, pointer)?;
-        self.active = view;
-        self.focus = Focus::Project;
+        self.win.carry_clip = Some((view, clip.clone()));
+        let pointer = self.win.panes.get(view).canvas.cursor_world.map(|[x, y]| Point::mm(x, y));
+        paste_and_carry(
+            &mut self.proj.session.project.doc,
+            &mut self.win.views,
+            self.win.panes.get(view),
+            view,
+            clip,
+            pointer,
+        )?;
+        self.win.active = view;
+        self.win.focus = Focus::Project;
         Ok(())
     }
 
     /// Keys of the Gerber tab: its tools and fitting. Returns true if handled.
     fn gerber_action(&mut self, action: Action) -> bool {
         match action {
-            Action::ToolMeasure => self.gerber.set_measuring(true),
-            Action::ToolSelect => self.gerber.set_measuring(false),
-            Action::Cancel => self.gerber.escape(),
-            Action::FitView => self.gerber.canvas.request_fit(),
+            Action::ToolMeasure => self.win.gerber.set_measuring(true),
+            Action::ToolSelect => self.win.gerber.set_measuring(false),
+            Action::Cancel => self.win.gerber.escape(),
+            Action::FitView => self.win.gerber.canvas.request_fit(),
             _ => return false,
         }
         true
@@ -3456,7 +3521,7 @@ impl PcbApp {
         let result = view::handles::without_corner(&o, grip)
             .and_then(|o| self.doc_mut().execute(Command::Update { objects: vec![o] }).map_err(|e| e.to_string()));
         match result {
-            Ok(_) => self.panes.get(ViewId::Board).grip_hover = None,
+            Ok(_) => self.win.panes.get(ViewId::Board).grip_hover = None,
             Err(e) => self.set_status(e),
         }
     }
@@ -3464,7 +3529,7 @@ impl PcbApp {
     /// The selected rectangle drawing (the board outline) as a polygon, whose corners can
     /// then be added and deleted.
     fn convert_to_polygon(&mut self) {
-        let sel = self.panes.selection(ViewId::Board);
+        let sel = self.win.panes.selection(ViewId::Board);
         let converted: Vec<Object> = sel
             .iter()
             .filter_map(|&id| self.doc().project().get(id))
@@ -3480,6 +3545,7 @@ impl PcbApp {
 
     fn round_corners(&mut self) {
         let tracks: Vec<Id> = self
+            .win
             .panes
             .selection(ViewId::Board)
             .iter()
@@ -3489,10 +3555,10 @@ impl PcbApp {
             return self.set_status("Select the tracks whose corners to round (on the board)".to_string());
         }
         let total = editor_core::fillet::corners(self.doc().project(), &tracks).len();
-        let radius = self.pcb.settings.corner_radius;
+        let radius = self.win.pcb.settings.corner_radius;
         let arcs = |p: &Project| p.board.tracks.iter().filter(|t| t.mid.is_some()).count();
         let before = arcs(self.doc().project());
-        match self.session.project.doc.execute(Command::RoundCorners { tracks, radius }) {
+        match self.proj.session.project.doc.execute(Command::RoundCorners { tracks, radius }) {
             Ok(_) => {
                 let n = arcs(self.doc().project()) - before;
                 self.set_status(format!("Rounded {n} of {total} corners ({} mm radius)", radius as f64 / 1e6));
@@ -3573,7 +3639,7 @@ impl PcbApp {
                 }
             };
             if copied.is_some() {
-                self.copy_out = copied;
+                self.win.copy_out = copied;
             }
             if let Err(e) = r {
                 self.set_status(e);
@@ -3593,29 +3659,29 @@ impl PcbApp {
     fn run_action(&mut self, action: Action) {
         self.commit_text_edit();
         if let Some(panel) = Panel::of_action(action) {
-            return self.dock.toggle(panel);
+            return self.win.dock.toggle(panel);
         }
         match action {
             Action::RunSimulation => return self.run_simulation(None),
             Action::RunAllSimulations => return self.run_all_simulations(),
-            Action::StopSimulation => return self.session.sim.stop(),
-            Action::ShowSimNetlist => return self.sim.show_window(false),
+            Action::StopSimulation => return self.proj.session.sim.stop(),
+            Action::ShowSimNetlist => return self.win.sim.show_window(false),
             Action::ShowSimPlot => return self.show_sim_output(),
             Action::ToggleCrosshair => {
-                self.settings.crosshair = !self.settings.crosshair;
-                canvas::set_crosshair(self.settings.crosshair);
+                self.app.settings.crosshair = !self.app.settings.crosshair;
+                canvas::set_crosshair(self.app.settings.crosshair);
                 return self.save_settings();
             }
             _ => {}
         }
         if matches!(action, Action::SchFindPart | Action::PcbFindPart) {
-            self.dock.show(Panel::Parts);
-            return self.parts.focus_search();
+            self.win.dock.show(Panel::Parts);
+            return self.win.parts.focus_search();
         }
         if matches!(action, Action::Cut | Action::Copy | Action::Paste | Action::Duplicate) {
             return self.clipboard_action(action);
         }
-        if let Some(id) = self.focus.item() {
+        if let Some(id) = self.win.focus.item() {
             let before = self.tab_revision(id);
             let handled = self.lib_action(id, action);
             if !matches!(action, Action::Undo | Action::Redo) {
@@ -3629,12 +3695,12 @@ impl PcbApp {
         if gerber && self.gerber_action(action) {
             return;
         }
-        let plot = match self.focus {
-            Focus::Simulation(a) => self.tree.tiles.find_pane(&Tab::Simulation(a)).map(|_| a),
+        let plot = match self.win.focus {
+            Focus::Simulation(a) => self.win.tree.tiles.find_pane(&Tab::Simulation(a)).map(|_| a),
             _ => None,
         };
         if let Some(a) = plot {
-            let state = self.sim.plot_state(a);
+            let state = self.win.sim.plot_state(a);
             match action {
                 Action::FitView => return state.fit(),
                 Action::Cancel => return state.clear_cursors(),
@@ -3644,7 +3710,7 @@ impl PcbApp {
         let plot = plot.is_some();
         // A closed view takes no keys (only the project-level actions below), nor does
         // one without focus while the Gerber tab has it.
-        let view_keys = !gerber && !plot && (self.focus.item().is_some() || self.is_open(self.active));
+        let view_keys = !gerber && !plot && (self.win.focus.item().is_some() || self.is_open(self.win.active));
         if view_keys && self.context() == Context::Schematic && self.sch_action(action) {
             return;
         }
@@ -3653,8 +3719,8 @@ impl PcbApp {
         }
         if view_keys
             && action == Action::Delete
-            && self.active == ViewId::Board
-            && let Some((id, grip)) = self.panes.get(ViewId::Board).grip_hover
+            && self.win.active == ViewId::Board
+            && let Some((id, grip)) = self.win.panes.get(ViewId::Board).grip_hover
             && matches!(grip, view::handles::Grip::Corner { .. })
         {
             return self.delete_corner(id, grip);
@@ -3663,7 +3729,7 @@ impl PcbApp {
             Action::New => return self.new_document(),
             Action::NewWindow => return self.new_window(),
             Action::Settings => {
-                self.settings_win.show(None, &mut self.settings);
+                self.app.settings_win.show(None, &mut self.app.settings);
                 return;
             }
             Action::Open => return self.open(),
@@ -3687,7 +3753,7 @@ impl PcbApp {
             Action::Undo => return self.undo(),
             Action::Redo => return self.redo(),
             _ if !view_keys => return,
-            Action::FitView => return self.panes.get(self.active).canvas.request_fit(),
+            Action::FitView => return self.win.panes.get(self.win.active).canvas.request_fit(),
             Action::SelectAll => KeyAction::SelectAll,
             Action::Rotate => KeyAction::Rotate,
             Action::Rotate45 if self.context() == Context::Board => KeyAction::Rotate45,
@@ -3758,17 +3824,17 @@ impl PcbApp {
             | Action::ShowSimPlot
             | Action::ToggleCrosshair => return,
         };
-        let view = self.active;
+        let view = self.win.active;
         if key_action == KeyAction::Delete {
-            let sel = self.panes.selection(view);
+            let sel = self.win.panes.selection(view);
             self.confirm_sheet_delete(&sel, move |a| {
-                let pane = a.panes.get(view);
-                pane.it.key(&mut a.views.target(&mut a.session.project.doc, view), KeyAction::Delete);
+                let pane = a.win.panes.get(view);
+                pane.it.key(&mut a.win.views.target(&mut a.proj.session.project.doc, view), KeyAction::Delete);
             });
             return;
         }
-        let pane = self.panes.get(view);
-        pane.it.key(&mut self.views.target(&mut self.session.project.doc, view), key_action);
+        let pane = self.win.panes.get(view);
+        pane.it.key(&mut self.win.views.target(&mut self.proj.session.project.doc, view), key_action);
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
@@ -3842,11 +3908,11 @@ impl PcbApp {
             Action::ConvertToPolygon => l.convert_to_polygon().err(),
             Action::CreateArray => {
                 if l.start_array() {
-                    let group = self.dock.group_of(Panel::Properties);
-                    if !self.dock.is_open(Panel::Properties) {
-                        self.array_dock = Some((tab, self.dock.open(group)));
+                    let group = self.win.dock.group_of(Panel::Properties);
+                    if !self.win.dock.is_open(Panel::Properties) {
+                        self.win.array_dock = Some((tab, self.win.dock.open(group)));
                     }
-                    self.dock.show(Panel::Properties);
+                    self.win.dock.show(Panel::Properties);
                     None
                 } else {
                     l.message.take()
@@ -3952,7 +4018,7 @@ impl PcbApp {
         if cfg!(target_os = "macos") {
             #[cfg(target_os = "macos")]
             {
-                self.native_menu.sync(self.menus(true));
+                self.app.native_menu.sync(self.menus(true));
                 // Our own title strip, unless full screen hides the title bar.
                 let chrome = title_bar::chrome(frame).unwrap_or(title_bar::Chrome::DEFAULT);
                 let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
@@ -3960,7 +4026,7 @@ impl PcbApp {
                     let edited = self.doc().is_modified();
                     title_bar::set_document_edited(frame, edited);
                     let name = self.project_name();
-                    self.title_bar.show(ui, frame, chrome, &name, edited);
+                    self.win.title_bar.show(ui, frame, chrome, &name, edited);
                     return;
                 }
             }
@@ -3972,7 +4038,7 @@ impl PcbApp {
             #[cfg(windows)]
             let picked = {
                 let (name, edited) = (self.project_name(), self.doc().is_modified());
-                self.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
+                self.win.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
             };
             #[cfg(not(windows))]
             let picked = panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner;
@@ -3989,21 +4055,21 @@ impl PcbApp {
         };
         menu::menus(&MenuState {
             native,
-            keymap: &self.keymap,
+            keymap: &self.app.keymap,
             library_focus: self.focused_lib_key().is_some_and(|k| k != PROJECT_LIB),
-            recent: &self.settings.recent,
+            recent: &self.app.settings.recent,
             undo: h.undo_label().map(|l| format!("Undo {l}")),
             redo: h.redo_label().map(|l| format!("Redo {l}")),
             side_by_side: self.is_side_by_side(),
             theme: view::style::app_theme(),
-            agent_running: self.agent.is_running(),
-            agent_error: self.agent.error.clone(),
-            agent_url: self.agent.url(),
-            agent_port: self.agent.port,
+            agent_running: self.app.agent.is_running(),
+            agent_error: self.app.agent.error.clone(),
+            agent_url: self.app.agent.url(),
+            agent_port: self.app.agent.port,
             headless_command: self.headless_command(),
             move_to_sheet: !self.movable_to_sheet().is_empty(),
-            sim_running: self.session.sim.session.running().is_some(),
-            crosshair: self.settings.crosshair,
+            sim_running: self.proj.session.sim.session.running().is_some(),
+            crosshair: self.app.settings.crosshair,
         })
     }
 
@@ -4012,7 +4078,7 @@ impl PcbApp {
             Cmd::Action(a) => self.run_action(a),
             Cmd::OpenRecent(p) => self.open_project(&p),
             Cmd::ClearRecent => {
-                self.settings.recent.clear();
+                self.app.settings.recent.clear();
                 self.save_settings();
             }
             Cmd::OpenExample(example) => {
@@ -4026,7 +4092,7 @@ impl PcbApp {
             }
             Cmd::NewLibrary => self.new_library(),
             Cmd::AddLibrary => self.open_library(),
-            Cmd::ImportKicad => self.kicad.open_on(Origin::Kicad),
+            Cmd::ImportKicad => self.win.kicad.open_on(Origin::Kicad),
             Cmd::ImportKicadProject => self.import_kicad_project(),
             Cmd::ExportKicadProject => self.export_kicad_project(),
             Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
@@ -4048,23 +4114,23 @@ impl PcbApp {
                 });
             }
             Cmd::ToggleAgent => {
-                if self.agent.is_running() {
-                    self.agent.stop();
+                if self.app.agent.is_running() {
+                    self.app.agent.stop();
                 } else {
-                    self.agent.port = self.mcp_port.unwrap_or(self.settings.mcp.port);
-                    self.agent.start(ctx);
+                    self.app.agent.port = self.app.mcp_port.unwrap_or(self.app.settings.mcp.port);
+                    self.app.agent.start(ctx);
                 }
             }
             Cmd::Copy(text) => ctx.copy_text(text),
             Cmd::ResetPanels => {
-                let d = &self.dock;
+                let d = &self.win.dock;
                 let sizes = (d.left_width, d.right_width, d.bottom_height);
-                self.dock = Dock::default();
-                (self.dock.left_width, self.dock.right_width, self.dock.bottom_height) = sizes;
+                self.win.dock = Dock::default();
+                (self.win.dock.left_width, self.win.dock.right_width, self.win.dock.bottom_height) = sizes;
             }
-            Cmd::ShowShortcuts => self.settings_win.show(Some(SettingsPage::Keymap), &mut self.settings),
+            Cmd::ShowShortcuts => self.app.settings_win.show(Some(SettingsPage::Keymap), &mut self.app.settings),
             Cmd::OpenDocs => ctx.open_url(egui::OpenUrl::new_tab(crate::about::DOCS_URL)),
-            Cmd::About => self.about = Some(crate::about::About::default()),
+            Cmd::About => self.win.about = Some(crate::about::About::default()),
         }
     }
 
@@ -4076,22 +4142,22 @@ impl PcbApp {
 
     /// The Settings window (saved in the settings file).
     fn settings_window(&mut self, ctx: &egui::Context) {
-        if !self.settings_win.open {
+        if !self.app.settings_win.open {
             return;
         }
         let status = AgentStatus {
-            url: self.agent.url(),
-            error: self.agent.error.clone(),
-            note: self.agent.note.clone(),
+            url: self.app.agent.url(),
+            error: self.app.agent.error.clone(),
+            note: self.app.agent.note.clone(),
             headless_command: self.headless_command(),
         };
-        let remembered: Vec<String> = self.tools.keys().cloned().collect();
-        let c = self.settings_win.ui(
+        let remembered: Vec<String> = self.proj.tools.keys().cloned().collect();
+        let c = self.app.settings_win.ui(
             ctx,
-            &mut self.settings,
-            &self.keymap,
+            &mut self.app.settings,
+            &self.app.keymap,
             &status,
-            &mut KicadUi::of(&mut self.kicad_libs, &mut self.kicad),
+            &mut KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad),
             &remembered,
         );
         if let Some(t) = c.theme {
@@ -4100,7 +4166,7 @@ impl PcbApp {
         if c.editor_theme.is_some() {
             // Each editor whose setting changed (one, or all on a reset).
             for e in view::style::Editor::ALL {
-                let t = self.settings.editor_themes.get(&e).copied();
+                let t = self.app.settings.editor_themes.get(&e).copied();
                 if view::style::editor_theme_setting(e) != t {
                     view::style::set_editor_theme(e, t);
                     self.restyle_editor(e);
@@ -4108,25 +4174,25 @@ impl PcbApp {
             }
         }
         if c.ui_scale {
-            ctx.set_zoom_factor(self.settings.ui_scale());
+            ctx.set_zoom_factor(self.app.settings.ui_scale());
         }
         if c.layer_colors {
-            view::style::set_layer_colors(self.settings.layer_colors());
+            view::style::set_layer_colors(self.app.settings.layer_colors());
             self.restyle(ctx);
         }
         if c.keymap {
-            self.keymap = self.settings.keymap();
+            self.app.keymap = self.app.settings.keymap();
         }
         match c.agent {
             Some(AgentCmd::Start) => {
-                self.agent.port = self.settings.mcp.port;
-                self.agent.start(ctx);
+                self.app.agent.port = self.app.settings.mcp.port;
+                self.app.agent.start(ctx);
             }
-            Some(AgentCmd::Stop) => self.agent.stop(),
+            Some(AgentCmd::Stop) => self.app.agent.stop(),
             Some(AgentCmd::Restart) => {
-                self.agent.stop();
-                self.agent.port = self.settings.mcp.port;
-                self.agent.start(ctx);
+                self.app.agent.stop();
+                self.app.agent.port = self.app.settings.mcp.port;
+                self.app.agent.start(ctx);
             }
             None => {}
         }
@@ -4138,21 +4204,21 @@ impl PcbApp {
             self.limit_item_tabs(&[]);
         }
         if c.library_cache {
-            self.kicad_libs.set_root(self.settings.kicad_dir());
+            self.app.kicad_libs.set_root(self.app.settings.kicad_dir());
             #[cfg(not(target_arch = "wasm32"))]
-            if self.settings.lcsc_cache().is_some_and(|dir| dir != self.lcsc.cache_dir()) {
-                self.lcsc = lcsc_service(&self.settings);
-                self.kicad.lcsc.set_service(self.lcsc.clone());
+            if self.app.settings.lcsc_cache().is_some_and(|dir| dir != self.app.lcsc.cache_dir()) {
+                self.app.lcsc = lcsc_service(&self.app.settings);
+                self.win.kicad.lcsc.set_service(self.app.lcsc.clone());
             }
         }
         if c.kicad_folders {
-            self.kicad_libs.set_folders(&self.settings.kicad_folders);
+            self.app.kicad_libs.set_folders(&self.app.settings.kicad_folders);
         }
         if c.ngspice {
-            self.session.sim.forget_ngspice();
+            self.proj.session.sim.forget_ngspice();
         }
         if c.lcsc {
-            self.kicad.set_lcsc(!self.settings.no_lcsc);
+            self.win.kicad.set_lcsc(!self.app.settings.no_lcsc);
         }
         if c.save {
             self.save_settings();
@@ -4165,7 +4231,7 @@ impl PcbApp {
         let (Some(outer), Some(inner)) = (info.outer_rect, info.inner_rect) else { return };
         let maximized = info.maximized.unwrap_or(false);
         let fullscreen = info.fullscreen.unwrap_or(false);
-        let mut state = self.window_state.unwrap_or(crate::settings::WindowState {
+        let mut state = self.win.window_state.unwrap_or(crate::settings::WindowState {
             pos: None,
             size: [inner.width(), inner.height()],
             maximized: false,
@@ -4177,26 +4243,26 @@ impl PcbApp {
         }
         state.maximized = maximized;
         state.fullscreen = fullscreen;
-        self.window_state = Some(state);
+        self.win.window_state = Some(state);
     }
 
     /// Takes `tools` as the remembered tool settings: the tools' settings become them, or
     /// the defaults for a family missing (the routing layer, rotations and names stay).
     fn set_tools(&mut self, tools: std::collections::BTreeMap<String, serde_json::Value>) {
         use view::tool_memory::recall;
-        self.tools = tools;
-        self.sch.settings = recall(self.tools.get("schematic"));
-        self.pcb.settings = PcbSettings {
-            layer: self.pcb.settings.layer,
-            layer_focus: self.pcb.settings.layer_focus,
-            ..recall(self.tools.get("board"))
+        self.proj.tools = tools;
+        self.win.sch.settings = recall(self.proj.tools.get("schematic"));
+        self.win.pcb.settings = PcbSettings {
+            layer: self.win.pcb.settings.layer,
+            layer_focus: self.win.pcb.settings.layer_focus,
+            ..recall(self.proj.tools.get("board"))
         };
-        let tools = &self.tools.clone();
+        let tools = &self.proj.tools.clone();
         for t in self.all_tabs_mut() {
             t.forget_tools();
             t.recall(tools);
         }
-        self.tools_changed = None;
+        self.proj.tools_changed = None;
     }
 
     /// Remember the tools' style choices (saved a second after the last change), and hand
@@ -4205,14 +4271,14 @@ impl PcbApp {
         use view::tool_memory::remember;
         // (family, value, default)
         let mut current = vec![
-            ("schematic", remember(&self.sch.settings), remember(&SchSettings::default())),
-            ("board", remember(&self.pcb.settings), remember(&PcbSettings::default())),
+            ("schematic", remember(&self.win.sch.settings), remember(&SchSettings::default())),
+            ("board", remember(&self.win.pcb.settings), remember(&PcbSettings::default())),
         ];
         if let Some(ed) = self.focused_tab() {
             let defaults = ItemTab::default_remembered();
             current.extend(ed.remembered().into_iter().zip(defaults).map(|((k, v), (_, d))| (k, v, d)));
         }
-        let tools = &mut self.tools;
+        let tools = &mut self.proj.tools;
         let mut changed = false;
         for (key, v, default) in current {
             let unchanged = match tools.get(key) {
@@ -4225,16 +4291,16 @@ impl PcbApp {
             }
         }
         // Editors opened since, and the others after a change, take the remembered ones.
-        let tools = &self.tools.clone();
+        let tools = &self.proj.tools.clone();
         let tabs = self.all_tabs_mut();
         for t in tabs {
             t.recall(tools);
         }
         if changed {
-            self.tools_changed = Some(Instant::now());
+            self.proj.tools_changed = Some(Instant::now());
         }
-        if self.tools_changed.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
-            self.tools_changed = None;
+        if self.proj.tools_changed.is_some_and(|t| t.elapsed() > Duration::from_secs(1)) {
+            self.proj.tools_changed = None;
             self.save_workspace();
         }
     }
@@ -4242,7 +4308,7 @@ impl PcbApp {
     /// While a shortcut is being recorded, the next key press (with modifiers) becomes it.
     /// Returns true if input was consumed.
     fn record_shortcut(&mut self, ctx: &egui::Context) -> bool {
-        let Some(action) = self.settings_win.recording else { return false };
+        let Some(action) = self.app.settings_win.recording else { return false };
         let pressed = ctx.input(|i| {
             i.events.iter().find_map(|e| match e {
                 egui::Event::Key { key, pressed: true, modifiers, .. } => Some((*key, *modifiers)),
@@ -4250,16 +4316,16 @@ impl PcbApp {
             })
         });
         let Some((key, m)) = pressed else { return true };
-        self.settings_win.recording = None;
+        self.app.settings_win.recording = None;
         if key == egui::Key::Escape {
             return true;
         }
         let shortcut = Shortcut { command: m.command, shift: m.shift, alt: m.alt, key };
-        let mut keys = self.keymap.shortcuts(action).to_vec();
+        let mut keys = self.app.keymap.shortcuts(action).to_vec();
         if !keys.contains(&shortcut) {
             keys.push(shortcut);
-            self.keymap.set(action, keys);
-            self.settings.set_keymap(&self.keymap);
+            self.app.keymap.set(action, keys);
+            self.app.settings.set_keymap(&self.app.keymap);
             self.save_settings();
         }
         true
@@ -4319,10 +4385,10 @@ impl PcbApp {
                 schematic,
                 Some(TreeNode::new(NodeId::Board, "PCB", Info::icon(Icon::Board))),
                 Some(project_panel::simulation_node(&p.schematic.simulation, |a| {
-                    crate::sim_ui::tree_detail(&self.session.sim, a)
+                    crate::sim_ui::tree_detail(&self.proj.session.sim, a)
                 })),
                 Some(project_lib),
-                Some(self.outputs.node(self.outputs_outdated)),
+                Some(self.proj.outputs.node(self.proj.outputs_outdated)),
             ]
             .into_iter()
             .flatten()
@@ -4363,7 +4429,7 @@ impl PcbApp {
                 self.libs().find(|l| l.lib.path.as_deref().is_some_and(|p| project_libs::absolute(p) == *path));
             if let Some(l) = loaded {
                 external.push(library(l, l.lib.name().to_string()));
-            } else if let Some(m) = self.session.libraries.missing.iter().find(|m| m.path == *path) {
+            } else if let Some(m) = self.proj.session.libraries.missing.iter().find(|m| m.path == *path) {
                 let name = m.path.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
                 let info = Info {
                     detail: "missing".into(),
@@ -4393,7 +4459,7 @@ impl PcbApp {
 
     /// The tree node of the focused tab (the item open in a library tab).
     fn focus_node(&self) -> Option<NodeId> {
-        if let Focus::Simulation(a) = self.focus {
+        if let Focus::Simulation(a) = self.win.focus {
             return Some(NodeId::Analysis(a));
         }
         match self.focused_lib_ref().zip(self.focused_tab()) {
@@ -4401,8 +4467,8 @@ impl PcbApp {
                 let owner = if l.is_project() { Owner::Project } else { Owner::Lib(l.key) };
                 Some(NodeId::Item(owner, t.open.object_id()))
             }
-            None if !self.is_open(self.active) => None,
-            None => Some(match self.active {
+            None if !self.is_open(self.win.active) => None,
+            None => Some(match self.win.active {
                 ViewId::Sheet(s) => NodeId::Sheet(s),
                 ViewId::Board => NodeId::Board,
             }),
@@ -4410,9 +4476,9 @@ impl PcbApp {
     }
 
     fn project_panel_ui(&mut self, ui: &mut egui::Ui, roots: &[TreeNode]) {
-        self.project_tree.expand_defaults(ViewId::root(self.doc().project()).sheet());
-        self.project_tree.follow(roots, self.focus_node());
-        if let Some(act) = self.project_tree.ui(ui, roots) {
+        self.win.project_tree.expand_defaults(ViewId::root(self.doc().project()).sheet());
+        self.win.project_tree.follow(roots, self.focus_node());
+        if let Some(act) = self.win.project_tree.ui(ui, roots) {
             self.tree_act(act);
         }
     }
@@ -4430,11 +4496,11 @@ impl PcbApp {
                 let text = crate::file_browser::unused(&dir.join("New folder"))
                     .file_name()
                     .map_or("New folder".into(), |n| n.to_string_lossy().into_owned());
-                self.rename = Some(Rename { what: Naming::NewFolder(dir), text, focused: false });
+                self.win.rename = Some(Rename { what: Naming::NewFolder(dir), text, focused: false });
             }
             Act::Rename(path) => {
                 let text = name(&path);
-                self.rename = Some(Rename { what: Naming::RenamePath(path), text, focused: false });
+                self.win.rename = Some(Rename { what: Naming::RenamePath(path), text, focused: false });
             }
             Act::Delete(path) => {
                 let folder = model::fs::is_dir(&path);
@@ -4454,8 +4520,8 @@ impl PcbApp {
                     }
                 });
             }
-            Act::Upload(dir, folder) => self.files.upload(dir, folder),
-            Act::Download(path) => self.files.download(&path),
+            Act::Upload(dir, folder) => self.win.files.upload(dir, folder),
+            Act::Download(path) => self.win.files.download(&path),
         }
     }
 
@@ -4467,16 +4533,17 @@ impl PcbApp {
                 let parent = parent.or(self.sheet_view().sheet());
                 if let Some(parent) = parent {
                     let text = self.new_sheet_name(parent);
-                    self.rename = Some(Rename { what: Naming::NewSheet(parent), text, focused: false });
+                    self.win.rename = Some(Rename { what: Naming::NewSheet(parent), text, focused: false });
                 }
             }
             Act::RenameProject => {
                 let text = self.doc().project().name.clone();
-                self.rename = Some(Rename { what: Naming::Project, text, focused: false });
+                self.win.rename = Some(Rename { what: Naming::Project, text, focused: false });
             }
             Act::RenameSheet(sheet) => {
                 if let Some(sh) = self.doc().project().schematic.sheets.get(sheet) {
-                    self.rename = Some(Rename { what: Naming::Sheet(sheet), text: sh.name.clone(), focused: false });
+                    self.win.rename =
+                        Some(Rename { what: Naming::Sheet(sheet), text: sh.name.clone(), focused: false });
                 }
             }
             Act::MoveSheet { sheet, to } => {
@@ -4505,12 +4572,12 @@ impl PcbApp {
             Act::AddAnalysis(kind) => {
                 self.commit_text_edit();
                 let mut setup = self.doc().project().schematic.simulation.clone();
-                let added = self.sim.add(&mut setup, self.session.project.doc.project(), kind);
+                let added = self.win.sim.add(&mut setup, self.proj.session.project.doc.project(), kind);
                 match added {
                     Ok(id) => match self.doc_mut().set_simulation(setup) {
                         Ok(_) => {
                             self.select_analysis(id);
-                            self.dock.show(Panel::Simulation);
+                            self.win.dock.show(Panel::Simulation);
                         }
                         Err(e) => self.set_status(e.to_string()),
                     },
@@ -4518,22 +4585,22 @@ impl PcbApp {
                 }
             }
             Act::PreviewAnalysis(id) => {
-                self.sim.current = Some(id);
+                self.win.sim.current = Some(id);
                 self.open_analysis(id, true, false);
             }
             Act::OpenAnalysis(id) => {
-                self.sim.current = Some(id);
+                self.win.sim.current = Some(id);
                 self.open_analysis(id, false, true);
             }
             Act::RunAnalysis(id) => {
-                self.sim.current = Some(id);
+                self.win.sim.current = Some(id);
                 self.run_simulation(Some(id));
             }
             Act::RunAllSimulations => self.run_all_simulations(),
             Act::RenameAnalysis(id) => {
                 let setup = &self.doc().project().schematic.simulation;
                 if let Some(a) = setup.analyses.iter().find(|a| a.id == id) {
-                    self.rename = Some(Rename { what: Naming::Analysis(id), text: a.name.clone(), focused: false });
+                    self.win.rename = Some(Rename { what: Naming::Analysis(id), text: a.name.clone(), focused: false });
                 }
             }
             Act::DuplicateAnalysis(id) => {
@@ -4570,7 +4637,7 @@ impl PcbApp {
             }
             Act::NewLibrary => self.new_library(),
             Act::AddLibrary => self.open_library(),
-            Act::ImportKicad => self.kicad.open_on(Origin::Kicad),
+            Act::ImportKicad => self.win.kicad.open_on(Origin::Kicad),
             Act::OpenItem(key, open) => _ = self.open_item(key, open, false, true),
             Act::PreviewItem(key, open) => _ = self.open_item(key, open, true, false),
             Act::SaveLibrary(key) => {
@@ -4618,12 +4685,12 @@ impl PcbApp {
                     _ => None,
                 });
                 if let Some(name) = name {
-                    self.rename = Some(Rename { what: Naming::Item(key, item), text: name, focused: false });
+                    self.win.rename = Some(Rename { what: Naming::Item(key, item), text: name, focused: false });
                 }
             }
             Act::RenameCategory(key, group, name) => {
                 let text = name.clone();
-                self.rename = Some(Rename { what: Naming::Category(key, group, name), text, focused: false });
+                self.win.rename = Some(Rename { what: Naming::Category(key, group, name), text, focused: false });
             }
             Act::Delete(key, item) => {
                 let Some(l) = self.lib(key) else { return };
@@ -4700,7 +4767,7 @@ impl PcbApp {
     }
 
     fn rename_ui(&mut self, ctx: &egui::Context) {
-        let Some(r) = &mut self.rename else { return };
+        let Some(r) = &mut self.win.rename else { return };
         let (title, button) = match r.what {
             Naming::NewSheet(_) => ("New sheet", "Place"),
             Naming::Sheet(_) => ("Rename sheet", "Rename"),
@@ -4714,7 +4781,7 @@ impl PcbApp {
             Naming::RenamePath(_) => ("Rename", "Rename"),
         };
         // Sheet names are checked as they are typed.
-        let schematic = &self.session.project.doc.project().schematic;
+        let schematic = &self.proj.session.project.doc.project().schematic;
         let issue = match r.what {
             Naming::NewSheet(parent) => schematic.sheet_name_issue(Some(parent), &r.text, None),
             Naming::Sheet(s) => {
@@ -4740,7 +4807,7 @@ impl PcbApp {
             Naming::NewFolder(ref dir) => crate::files_panel::name_issue(dir, &r.text, None),
             #[cfg(target_arch = "wasm32")]
             Naming::RenamePath(ref path) => {
-                let open = self.session.project.doc.path.as_deref().is_some_and(|p| p.starts_with(path));
+                let open = self.proj.session.project.doc.path.as_deref().is_some_and(|p| p.starts_with(path));
                 if open {
                     Some("The open project is in it: Save As puts it elsewhere".into())
                 } else {
@@ -4790,7 +4857,7 @@ impl PcbApp {
             done = Some(false);
         }
         let Some(ok) = done else { return };
-        let Rename { what, text, .. } = self.rename.take().unwrap();
+        let Rename { what, text, .. } = self.win.rename.take().unwrap();
         if !ok {
             return;
         }
@@ -4837,13 +4904,13 @@ impl PcbApp {
                 // The symbol follows the cursor on the parent sheet; a click adds the sheet.
                 self.show_view(ViewId::Sheet(parent));
                 self.set_sch_tool(SchTool::Select);
-                self.sch.place_sheet(text);
+                self.win.sch.place_sheet(text);
             }
             #[cfg(target_arch = "wasm32")]
             Naming::NewFolder(dir) => {
                 let path = dir.join(text.trim());
                 match model::fs::create_dir_all(&path) {
-                    Ok(()) => self.files.reveal(&path),
+                    Ok(()) => self.win.files.reveal(&path),
                     Err(e) => self.set_status(format!("New folder failed: {e}")),
                 }
             }
@@ -4851,7 +4918,7 @@ impl PcbApp {
             Naming::RenamePath(from) => {
                 let to = from.parent().unwrap_or(&from).join(text.trim());
                 match model::fs::rename(&from, &to) {
-                    Ok(()) => self.files.reveal(&to),
+                    Ok(()) => self.win.files.reveal(&to),
                     Err(e) => self.set_status(format!("Rename failed: {e}")),
                 }
             }
@@ -4868,29 +4935,29 @@ impl PcbApp {
         };
         let mut clicked = None;
         let mut zones = Vec::new();
-        let dragging = self.dock_drag;
+        let dragging = self.win.dock_drag;
         panel.exact_size(DOCK_BAR).resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let mut group_ui = |ui: &mut egui::Ui, group: DockGroup, zones: &mut Vec<DropZone>| {
                     let mut buttons = Vec::new();
-                    for &panel in self.dock.panels(group) {
+                    for &panel in self.win.dock.panels(group) {
                         let badge = match panel {
-                            Panel::Messages if !self.dock.is_open(panel) => Some(Badge::Problems {
-                                new: self.unseen.new,
-                                total: self.unseen.total,
-                                errors: self.unseen.errors,
+                            Panel::Messages if !self.win.dock.is_open(panel) => Some(Badge::Problems {
+                                new: self.win.unseen.new,
+                                total: self.win.unseen.total,
+                                errors: self.win.unseen.errors,
                             }),
-                            Panel::Activity => self.agent.url().map(Badge::Live),
+                            Panel::Activity => self.app.agent.url().map(Badge::Live),
                             _ => None,
                         };
-                        let open = self.dock.is_open(panel);
-                        let r = dock_button(ui, panel, open, badge, &self.keymap, dragging == Some(panel));
+                        let open = self.win.dock.is_open(panel);
+                        let r = dock_button(ui, panel, open, badge, &self.app.keymap, dragging == Some(panel));
                         if r.clicked() {
                             clicked = Some(panel);
                         }
                         if r.drag_started() {
-                            self.dock_drag = Some(panel);
+                            self.win.dock_drag = Some(panel);
                         }
                         buttons.push(r.rect);
                     }
@@ -4919,7 +4986,7 @@ impl PcbApp {
                     // The bottom area's panels sit at the bar's foot.
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         let start = ui.cursor().bottom();
-                        let n = self.dock.panels(DockGroup::Bottom).len().max(1) as f32;
+                        let n = self.win.dock.panels(DockGroup::Bottom).len().max(1) as f32;
                         let height = n * DOCK_BUTTON + (n - 1.0) * 4.0;
                         let (r, _) = ui.allocate_exact_size(egui::vec2(DOCK_BUTTON, height), egui::Sense::hover());
                         let mut child = ui.new_child(
@@ -4934,24 +5001,24 @@ impl PcbApp {
                 }
             });
         });
-        self.drop_zones.extend(zones);
+        self.win.drop_zones.extend(zones);
         if let Some(p) = clicked {
-            self.dock.toggle(p);
+            self.win.dock.toggle(p);
         }
     }
 
     /// While a panel button is dragged: the button under the pointer and where it would go;
     /// on release, move it there. Call after both bars are drawn.
     fn dock_drag_ui(&mut self, ctx: &egui::Context) {
-        let zones = std::mem::take(&mut self.drop_zones);
-        let Some(panel) = self.dock_drag else { return };
+        let zones = std::mem::take(&mut self.win.drop_zones);
+        let Some(panel) = self.win.dock_drag else { return };
         let (pos, down) = ctx.input(|i| (i.pointer.interact_pos(), i.pointer.primary_down()));
         let Some(pos) = pos else { return };
         let target = crate::dock::drop_target(&zones, pos);
         if !down {
-            self.dock_drag = None;
+            self.win.dock_drag = None;
             if let Some((group, index)) = target {
-                self.dock.move_panel(panel, group, index);
+                self.win.dock.move_panel(panel, group, index);
             }
             return;
         }
@@ -4975,7 +5042,7 @@ impl PcbApp {
     /// The panels shown on `side` (two stack with a draggable split), each with a title bar
     /// to hide it.
     fn dock_panel(&mut self, ui: &mut egui::Ui, side: Side) {
-        let shown = self.dock.shown(side);
+        let shown = self.win.dock.shown(side);
         if shown.is_empty() {
             return;
         }
@@ -4995,7 +5062,7 @@ impl PcbApp {
             .frame(egui::Frame::NONE.outer_margin(margin))
             .show_separator_line(false)
             .resizable(true)
-            .default_size(self.dock.size(side))
+            .default_size(self.win.dock.size(side))
             .size_range(if side == Side::Bottom { 80.0..=800.0 } else { 160.0..=700.0 })
             .show(ui, |ui| {
                 // The panel's size is the user's: overflowing content is clipped.
@@ -5005,7 +5072,7 @@ impl PcbApp {
                         1 => vec![all],
                         _ => {
                             let g = f32::from(gap);
-                            let top_h = ((all.height() - g) * self.dock.split(side)).round();
+                            let top_h = ((all.height() - g) * self.win.dock.split(side)).round();
                             let top = egui::Rect::from_min_size(all.min, egui::vec2(all.width(), top_h));
                             let handle = egui::Rect::from_min_max(
                                 egui::pos2(all.left(), top.bottom()),
@@ -5050,14 +5117,14 @@ impl PcbApp {
                 })
             });
         if let Some(g) = hide {
-            self.dock.hide(g);
+            self.win.dock.hide(g);
         }
         if let Some(s) = split {
-            self.dock.set_split(side, s);
+            self.win.dock.set_split(side, s);
         }
         let rect = r.response.rect;
         let size = if side == Side::Bottom { rect.height() } else { rect.width() };
-        self.dock.set_size(side, size);
+        self.win.dock.set_size(side, size);
     }
 
     /// A panel's title bar and contents. Returns whether its hide button was clicked and
@@ -5072,9 +5139,9 @@ impl PcbApp {
         let message_tabs = (panel == Panel::Messages)
             .then(|| {
                 messages::status(
-                    &self.session.project.doc,
-                    &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                    self.session.sim.session.attempt(),
+                    &self.proj.session.project.doc,
+                    &mut library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs),
+                    self.proj.session.sim.session.attempt(),
                 )
             })
             .map(|status| (status, ui.available_width() >= messages::TABS_WIDTH + 120.0));
@@ -5082,7 +5149,7 @@ impl PcbApp {
             theme::bold_label(ui, panel.title(), theme::TITLE_SIZE, ui.visuals().strong_text_color());
             if let Some((status, true)) = &message_tabs {
                 ui.add_space(8.0);
-                messages::tabs_ui(ui, &mut self.message_tab, status);
+                messages::tabs_ui(ui, &mut self.win.message_tab, status);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::click());
@@ -5094,19 +5161,19 @@ impl PcbApp {
                 #[cfg(target_arch = "wasm32")]
                 if panel == Panel::Files {
                     ui.add_space(6.0);
-                    files_act = self.files.header_ui(ui);
+                    files_act = self.win.files.header_ui(ui);
                 }
                 if panel == Panel::Project {
                     ui.add_space(6.0);
                     let roots = self.tree_nodes();
-                    header_act = self.project_tree.header_ui(ui, &roots);
+                    header_act = self.win.project_tree.header_ui(ui, &roots);
                 }
                 if panel == Panel::Activity {
                     // After a gap behind the title, up to the hide button.
                     ui.add_space(6.0);
-                    let port = self.mcp_port.unwrap_or(self.settings.mcp.port);
-                    let (url, error) = (self.agent.url(), self.agent.error.clone());
-                    let calls = self.agent.activity.len();
+                    let port = self.app.mcp_port.unwrap_or(self.app.settings.mcp.port);
+                    let (url, error) = (self.app.agent.url(), self.app.agent.error.clone());
+                    let calls = self.app.agent.activity.len();
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         ui.add_space(16.0);
                         toggle_agent =
@@ -5129,7 +5196,7 @@ impl PcbApp {
         if let Some((status, false)) = &message_tabs {
             ui.add_space(2.0);
             title_bottom =
-                ui.horizontal(|ui| messages::tabs_ui(ui, &mut self.message_tab, status)).response.rect.bottom();
+                ui.horizontal(|ui| messages::tabs_ui(ui, &mut self.win.message_tab, status)).response.rect.bottom();
         }
         ui.add_space(8.0);
         // These scroll themselves.
@@ -5148,20 +5215,24 @@ impl PcbApp {
     /// The Parts panel, over the project's library, the loaded libraries (Built-in last)
     /// and for the editor last active.
     fn parts_ui(&mut self, ui: &mut egui::Ui) -> Option<crate::parts_ui::PartsAct> {
-        let kind = match self.active.kind() {
+        let kind = match self.win.active.kind() {
             ViewKind::Schematic => crate::parts_ui::Kind::Schematic,
             ViewKind::Board => crate::parts_ui::Kind::Board,
         };
         // Board parts are made from footprints, schematic parts from symbols.
         let board = kind == crate::parts_ui::Kind::Board;
-        let kicad = KicadUi::of(&mut self.kicad_libs, &mut self.kicad).match_count(ui.ctx(), self.parts.query(), board);
-        let lcsc = self.kicad.lcsc_matches(ui.ctx(), self.parts.query());
+        let kicad = KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad).match_count(
+            ui.ctx(),
+            self.win.parts.query(),
+            board,
+        );
+        let lcsc = self.win.kicad.lcsc_matches(ui.ctx(), self.win.parts.query());
         let issues: Vec<Option<String>> =
             self.all_libs_mut().map(|mut l| l.issues().first().map(|(_, m)| m.clone())).collect();
         // The fields, not `all_libs`: the panel is borrowed mutably alongside.
-        let project = LibraryRef { lib: &self.session.project, ui: &self.project_tabs };
+        let project = LibraryRef { lib: &self.proj.session.project, ui: &self.win.project_tabs };
         let mut sources: Vec<crate::parts_ui::Source> = std::iter::once(project)
-            .chain(library::refs(&self.session.libraries, &self.lib_tabs))
+            .chain(library::refs(&self.proj.session.libraries, &self.win.lib_tabs))
             .zip(issues)
             .map(|(l, issue)| crate::parts_ui::Source {
                 key: l.key,
@@ -5178,7 +5249,7 @@ impl PcbApp {
             .collect();
         // Project Library first, Built-in last.
         sources.sort_by_key(|s| (s.key != PROJECT_LIB, s.doc.is_builtin()));
-        self.parts.ui(ui, kind, &sources, kicad, lcsc)
+        self.win.parts.ui(ui, kind, &sources, kicad, lcsc)
     }
 
     fn panel_ui(&mut self, ui: &mut egui::Ui, panel: Panel) {
@@ -5189,27 +5260,29 @@ impl PcbApp {
                 self.project_panel_ui(ui, &roots);
             }
             // While a tool other than select is active: its settings.
-            Panel::Properties if self.focus.item().is_none() && self.tool_active() => match self.active.kind() {
-                ViewKind::Schematic => sch_ui::settings(ui, &mut self.sch, &self.session.project.doc),
-                _ => pcb_ui::settings(ui, &mut self.pcb, &self.session.project.doc),
-            },
+            Panel::Properties if self.win.focus.item().is_none() && self.tool_active() => {
+                match self.win.active.kind() {
+                    ViewKind::Schematic => sch_ui::settings(ui, &mut self.win.sch, &self.proj.session.project.doc),
+                    _ => pcb_ui::settings(ui, &mut self.win.pcb, &self.proj.session.project.doc),
+                }
+            }
             Panel::Properties => {
-                if let Some(id) = self.focus.item() {
+                if let Some(id) = self.win.focus.item() {
                     let before = self.tab_revision(id);
                     if let Some(mut ed) = self.editor(id) {
                         ed.properties_ui(ui);
                     }
                     return self.keep_if_edited(id, before);
                 }
-                let view = self.active;
-                let mut selection = if self.is_open(view) { self.panes.selection(view) } else { Vec::new() };
+                let view = self.win.active;
+                let mut selection = if self.is_open(view) { self.win.panes.selection(view) } else { Vec::new() };
                 // Nothing selected on a sheet: the sheet itself (its page and the title block).
                 if let (true, Some(s)) = (selection.is_empty() && self.is_open(view), view.sheet())
                     && self.doc().project().schematic.sheets.contains(s)
                 {
                     selection = vec![ObjectId::Sheet(s)];
                 }
-                self.properties.ui(ui, &mut self.session.project.doc, &selection, &mut message);
+                self.win.properties.ui(ui, &mut self.proj.session.project.doc, &selection, &mut message);
             }
             Panel::ToolSettings => {}
             Panel::BoardSetup => pcb_ui::board_setup(ui, self.doc_mut(), &mut message),
@@ -5219,23 +5292,23 @@ impl PcbApp {
                 None => crate::properties::project_summary(ui, self.doc()),
             },
             Panel::Messages => {
-                let tab = self.message_tab;
-                let attempt = self.session.sim.session.attempt();
-                let mut libs = library::editors(&mut self.session.libraries, &mut self.lib_tabs);
-                if let Some(show) = messages::ui(ui, tab, &mut self.session.project.doc, &mut libs, attempt) {
+                let tab = self.win.message_tab;
+                let attempt = self.proj.session.sim.session.attempt();
+                let mut libs = library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs);
+                if let Some(show) = messages::ui(ui, tab, &mut self.proj.session.project.doc, &mut libs, attempt) {
                     self.show_message(show);
                 }
             }
             Panel::Parts => match self.parts_ui(ui) {
                 Some(crate::parts_ui::PartsAct::Tree(act)) => self.tree_act(act),
                 Some(crate::parts_ui::PartsAct::Import(origin)) => {
-                    let board = self.active.kind() == ViewKind::Board;
-                    let query = self.parts.query().to_string();
-                    self.kicad.open_searching(origin, &query, board);
+                    let board = self.win.active.kind() == ViewKind::Board;
+                    let query = self.win.parts.query().to_string();
+                    self.win.kicad.open_searching(origin, &query, board);
                 }
                 None => {}
             },
-            Panel::Nets => match self.nets.ui(ui, &self.session.project.doc) {
+            Panel::Nets => match self.win.nets.ui(ui, &self.proj.session.project.doc) {
                 Some(NetsAct::Select(net)) => self.select_net(&net, false),
                 Some(NetsAct::Zoom(net)) => self.select_net(&net, true),
                 Some(NetsAct::SetClass(net, class)) => {
@@ -5247,26 +5320,26 @@ impl PcbApp {
             },
             Panel::Simulation => {
                 // Look for ngspice once the panel shows (its hint shows when missing).
-                _ = self.session.sim.engine(&self.settings.engine());
-                let circuit = self.project_tree.state.selected == Some(NodeId::Simulations);
-                match SimUi::of(&mut self.session.sim, &mut self.sim).ui(
+                _ = self.proj.session.sim.engine(&self.app.settings.engine());
+                let circuit = self.win.project_tree.state.selected == Some(NodeId::Simulations);
+                match SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).ui(
                     ui,
-                    &mut self.session.project.doc,
+                    &mut self.proj.session.project.doc,
                     circuit,
                     &mut message,
                 ) {
                     Some(SimAct::Run(id)) => self.run_simulation(Some(id)),
                     Some(SimAct::RunAll) => self.run_all_simulations(),
-                    Some(SimAct::Stop) => self.session.sim.stop(),
-                    Some(SimAct::ShowNetlist) => self.sim.show_window(false),
-                    Some(SimAct::ShowLog) => self.sim.show_window(true),
+                    Some(SimAct::Stop) => self.proj.session.sim.stop(),
+                    Some(SimAct::ShowNetlist) => self.win.sim.show_window(false),
+                    Some(SimAct::ShowLog) => self.win.sim.show_window(true),
                     Some(SimAct::OpenSettings) => {
-                        self.settings_win.show(Some(SettingsPage::Simulation), &mut self.settings)
+                        self.app.settings_win.show(Some(SettingsPage::Simulation), &mut self.app.settings)
                     }
                     Some(SimAct::ShowMessages) => {
-                        self.message_tab = messages::Category::Simulation;
-                        self.messages_open = true;
-                        self.dock.show(Panel::Messages);
+                        self.win.message_tab = messages::Category::Simulation;
+                        self.win.messages_open = true;
+                        self.win.dock.show(Panel::Messages);
                     }
                     Some(SimAct::SelectNet(net)) => self.select_net(&net, false),
                     Some(SimAct::ShowPlot(id)) => self.open_analysis(id, false, true),
@@ -5276,25 +5349,25 @@ impl PcbApp {
             Panel::Files =>
             {
                 #[cfg(target_arch = "wasm32")]
-                if let Some(act) = self.files.ui(ui) {
+                if let Some(act) = self.win.files.ui(ui) {
                     self.files_act(act);
                 }
             }
             Panel::Activity => {
                 match crate::activity_ui::ui(
                     ui,
-                    &self.agent.activity,
-                    self.agent.url().as_deref(),
-                    self.agent.error.as_deref(),
+                    &self.app.agent.activity,
+                    self.app.agent.url().as_deref(),
+                    self.app.agent.error.as_deref(),
                 ) {
-                    Some(crate::activity_ui::Act::Clear) => self.agent.activity.clear(),
+                    Some(crate::activity_ui::Act::Clear) => self.app.agent.activity.clear(),
                     None => {}
                 }
                 ui.ctx().request_repaint_after(Duration::from_secs(1));
             }
         }
         if let Some(m) = message {
-            self.status = Some((m, Instant::now()));
+            self.win.status = Some((m, Instant::now()));
         }
     }
 
@@ -5313,6 +5386,7 @@ impl PcbApp {
     fn apply_tune(&mut self, param: Option<TuneParam>) {
         let project = self.doc().project();
         let tuned: Vec<(TuneParam, f64)> = self
+            .proj
             .session
             .sim
             .tuned(project)
@@ -5327,7 +5401,7 @@ impl PcbApp {
         match self.doc_mut().execute(Command::Update { objects }) {
             Ok(_) => {
                 for (p, _) in &tuned {
-                    self.session.sim.tuner.forget(p);
+                    self.proj.session.sim.tuner.forget(p);
                 }
             }
             Err(e) => self.set_status(e.to_string()),
@@ -5365,28 +5439,28 @@ impl PcbApp {
     /// Show the output of the current simulation (else the first) in a tab of its own.
     fn show_sim_output(&mut self) {
         let setup = &self.doc().project().schematic.simulation;
-        let Some(id) = self.sim.current(setup).or(setup.analyses.first()).map(|a| a.id) else {
+        let Some(id) = self.win.sim.current(setup).or(setup.analyses.first()).map(|a| a.id) else {
             return self.set_status("No simulation yet: add one in the project tree");
         };
-        self.sim.current = Some(id);
+        self.win.sim.current = Some(id);
         self.open_analysis(id, false, true);
     }
 
     /// Run every simulation, one after the other.
     fn run_all_simulations(&mut self) {
         self.commit_text_edit();
-        let setup = &self.session.project.doc.project().schematic.simulation;
+        let setup = &self.proj.session.project.doc.project().schematic.simulation;
         if setup.analyses.is_empty() {
             return self.set_status("No simulation yet: add one in the project tree");
         }
-        self.session.sim.run_all(setup);
+        self.proj.session.sim.run_all(setup);
     }
 
     fn run_simulation(&mut self, analysis: Option<Id>) {
         self.commit_text_edit();
-        self.dock.show(Panel::Simulation);
+        self.win.dock.show(Panel::Simulation);
         let setup = &self.doc().project().schematic.simulation;
-        let id = match analysis.or(self.sim.current(setup).map(|a| a.id)) {
+        let id = match analysis.or(self.win.sim.current(setup).map(|a| a.id)) {
             Some(id) => id,
             None if setup.analyses.is_empty() => {
                 let mut setup = setup.clone();
@@ -5401,9 +5475,9 @@ impl PcbApp {
             }
             None => return self.set_status("Select the simulation to run in the project tree"),
         };
-        self.sim.current = Some(id);
-        let engine = self.settings.engine();
-        match self.session.sim.run(&mut self.session.project.doc, id, &engine) {
+        self.win.sim.current = Some(id);
+        let engine = self.app.settings.engine();
+        match self.proj.session.sim.run(&mut self.proj.session.project.doc, id, &engine) {
             // Its output comes to the front (in the preview tab when it has no tab).
             Ok(()) => self.open_analysis(id, true, false),
             Err(e) => self.set_status(e),
@@ -5412,16 +5486,16 @@ impl PcbApp {
 
     /// Make a simulation the current one, selected in the project tree.
     fn select_analysis(&mut self, id: Id) {
-        self.sim.current = Some(id);
-        self.project_tree.state.set_expanded(NodeId::Simulations, true);
-        self.project_tree.reveal(NodeId::Analysis(id));
+        self.win.sim.current = Some(id);
+        self.win.project_tree.state.set_expanded(NodeId::Simulations, true);
+        self.win.project_tree.reveal(NodeId::Analysis(id));
     }
 
     /// Select a net (Nets panel): its wires, labels and junctions on the sheet worked on
     /// (or the first sheet it is on; its parts if it has no wires), which highlights its
     /// copper on the board. `zoom`: also show all of it in the active view.
     fn select_net(&mut self, name: &str, zoom: bool) {
-        let doc = &self.session.project.doc;
+        let doc = &self.proj.session.project.doc;
         let Some(net) = doc.connectivity().net(name) else { return };
         let sch = &doc.project().schematic;
         let mut objects: Vec<(Id, ObjectId, Vec<Point>)> = Vec::new();
@@ -5463,20 +5537,20 @@ impl PcbApp {
                 copper.items_of_net(i).map(|c| c.geo.bounds()).reduce(|a, b| a.union(b))
             })
             .flatten();
-        let board_active = self.active == ViewId::Board;
+        let board_active = self.win.active == ViewId::Board;
         if !board_active {
             self.show_view(view);
         }
-        let pane = self.panes.get(view);
-        pane.it.set_selection(&mut self.views.target(&mut self.session.project.doc, view), ids.clone());
+        let pane = self.win.panes.get(view);
+        pane.it.set_selection(&mut self.win.views.target(&mut self.proj.session.project.doc, view), ids.clone());
         if board_active {
             // The board selects the net's copper; both sides are set, so nothing to sync.
-            let doc = &mut self.session.project.doc;
+            let doc = &mut self.proj.session.project.doc;
             let probe =
                 view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), ViewKind::Schematic, &ids);
             let board = view::probe::synced_selection(doc.project(), view, &probe, ViewId::Board);
-            self.panes.get(ViewId::Board).it.set_selection(&mut self.views.target(doc, ViewId::Board), board);
-            self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
+            self.win.panes.get(ViewId::Board).it.set_selection(&mut self.win.views.target(doc, ViewId::Board), board);
+            self.win.synced = self.win.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
         }
         if !zoom {
             return;
@@ -5487,12 +5561,12 @@ impl PcbApp {
             let vp = pane.canvas.viewport();
             pane.canvas.camera.fit([b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad], vp, 32.0);
         };
-        if self.active == ViewId::Board {
+        if self.win.active == ViewId::Board {
             if let Some(r) = board_bounds {
-                fit(self.panes.get(ViewId::Board), r);
+                fit(self.win.panes.get(ViewId::Board), r);
             }
         } else if let Some(r) = points.iter().map(|&p| Rect::from_points(p, p)).reduce(|a, b| a.union(b)) {
-            fit(self.panes.get(view), r);
+            fit(self.win.panes.get(view), r);
         }
     }
 
@@ -5501,9 +5575,9 @@ impl PcbApp {
         match show {
             messages::Show::Objects(view, ids, pos) => {
                 self.show_view(view);
-                let pane = self.panes.get(view);
+                let pane = self.win.panes.get(view);
                 if !ids.is_empty() {
-                    pane.it.set_selection(&mut self.views.target(&mut self.session.project.doc, view), ids);
+                    pane.it.set_selection(&mut self.win.views.target(&mut self.proj.session.project.doc, view), ids);
                 }
                 if let Some(pos) = pos {
                     let cam = &mut pane.canvas.camera;
@@ -5519,46 +5593,46 @@ impl PcbApp {
 
     /// Per frame: the Messages badge, saving the dock.
     fn update_dock(&mut self, ctx: &egui::Context) {
-        if let Some((tab, before)) = self.array_dock
+        if let Some((tab, before)) = self.win.array_dock
             && !self.lib_of_tab(tab).and_then(|l| l.tab(tab)).is_some_and(|t| t.in_array())
         {
-            self.array_dock = None;
-            if self.dock.is_open(Panel::Properties) {
+            self.win.array_dock = None;
+            if self.win.dock.is_open(Panel::Properties) {
                 match before {
-                    Some(p) => self.dock.show(p),
-                    None => self.dock.hide(self.dock.group_of(Panel::Properties)),
+                    Some(p) => self.win.dock.show(p),
+                    None => self.win.dock.hide(self.win.dock.group_of(Panel::Properties)),
                 }
             }
         }
         // Opening the Messages panel on a fine category shows the first one with problems.
-        let open = self.dock.is_open(Panel::Messages);
-        if open && !self.messages_open {
+        let open = self.win.dock.is_open(Panel::Messages);
+        if open && !self.win.messages_open {
             let status = messages::status(
-                &self.session.project.doc,
-                &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                self.session.sim.session.attempt(),
+                &self.proj.session.project.doc,
+                &mut library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs),
+                self.proj.session.sim.session.attempt(),
             );
-            self.message_tab = messages::tab_to_open(self.message_tab, &status);
+            self.win.message_tab = messages::tab_to_open(self.win.message_tab, &status);
         }
-        self.messages_open = open;
+        self.win.messages_open = open;
         let keys = messages::keys(
-            &self.session.project.doc,
-            &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-            self.session.sim.session.attempt(),
+            &self.proj.session.project.doc,
+            &mut library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs),
+            self.proj.session.sim.session.attempt(),
         );
-        self.unseen.update(keys, open);
+        self.win.unseen.update(keys, open);
         // The bar button's badge (shown while the panel is closed) is red with errors.
-        if !open && self.unseen.total > 0 {
+        if !open && self.win.unseen.total > 0 {
             let status = messages::status(
-                &self.session.project.doc,
-                &mut library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                self.session.sim.session.attempt(),
+                &self.proj.session.project.doc,
+                &mut library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs),
+                self.proj.session.sim.session.attempt(),
             );
-            self.unseen.errors = status.iter().any(|s| s.errors > 0);
+            self.win.unseen.errors = status.iter().any(|s| s.errors > 0);
         }
         // Save once a resize is done.
-        if self.dock != self.saved_dock && !ctx.input(|i| i.pointer.any_down()) {
-            self.saved_dock = self.dock.clone();
+        if self.win.dock != self.win.saved_dock && !ctx.input(|i| i.pointer.any_down()) {
+            self.win.saved_dock = self.win.dock.clone();
             self.save_workspace();
         }
     }
@@ -5568,16 +5642,16 @@ impl PcbApp {
             // Nothing about an editor when none is showing (all view tabs closed).
             let selected = match self.focused_tab() {
                 Some(t) => Some(t.it.selection.len()),
-                None if !self.is_open(self.active) => None,
-                None => Some(self.panes.selection(self.active).len()),
+                None if !self.is_open(self.win.active) => None,
+                None => Some(self.win.panes.selection(self.win.active).len()),
             };
             let has_editor = selected.is_some();
             let hint = self.status_hint();
             if let Some(selected) = selected {
                 ui.label(format!("{selected} selected"));
             }
-            let msg = self.panes.iter().find_map(|p| p.it.message.clone());
-            let status = self.status.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(6));
+            let msg = self.win.panes.iter().find_map(|p| p.it.message.clone());
+            let status = self.win.status.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(6));
             if let Some(m) = msg.as_deref().or(status.map(|s| s.0.as_str())) {
                 if has_editor {
                     ui.separator();
@@ -5587,13 +5661,13 @@ impl PcbApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 unit_picker(ui);
                 toolbar::text_separator(ui);
-                if let Some(text) = SimUi::of(&mut self.session.sim, &mut self.sim).running_text() {
+                if let Some(text) = SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).running_text() {
                     let r = ui
                         .add(egui::Label::new(RichText::new(text).color(theme::accent())).sense(egui::Sense::click()))
                         .on_hover_text("Show the Simulation panel (⌘. stops it)");
                     ui.spinner();
                     if r.clicked() {
-                        self.dock.show(Panel::Simulation);
+                        self.win.dock.show(Panel::Simulation);
                     }
                     ui.separator();
                 }
@@ -5612,34 +5686,35 @@ impl PcbApp {
         if let Some((l, t)) = self.focused_lib_ref().zip(self.focused_tab()) {
             return matches!(t.open, Open::Item(_)).then(|| t.status_hint(l));
         }
-        let view = match (self.hovered, self.focus) {
+        let view = match (self.win.hovered, self.win.focus) {
             (Some(v), _) => v,
-            (None, Focus::Gerber) => return self.gerber.status_hint(),
+            (None, Focus::Gerber) => return self.win.gerber.status_hint(),
             (None, Focus::Simulation(_)) => return None,
-            (None, _) if !self.is_open(self.active) => return None,
-            (None, _) => self.active,
+            (None, _) if !self.is_open(self.win.active) => return None,
+            (None, _) => self.win.active,
         };
         let selecting = match view.kind() {
-            ViewKind::Schematic => self.sch.tool() == view::sch_tools::SchTool::Select,
-            ViewKind::Board => self.pcb.tool() == view::pcb_tools::PcbTool::Select,
+            ViewKind::Schematic => self.win.sch.tool() == view::sch_tools::SchTool::Select,
+            ViewKind::Board => self.win.pcb.tool() == view::pcb_tools::PcbTool::Select,
         };
         if let Some(n) = self
+            .win
             .panes
             .find(view)
             .map(|p| p.it.under.len())
-            .filter(|&n| selecting && n > 1 && self.hovered == Some(view))
+            .filter(|&n| selecting && n > 1 && self.win.hovered == Some(view))
         {
             return Some(view::hint::stacked(n));
         }
         Some(match view.kind() {
-            ViewKind::Schematic => Hint::new(self.sch.tool().hint()),
-            ViewKind::Board => self.pcb.status_hint(self.doc()),
+            ViewKind::Schematic => Hint::new(self.win.sch.tool().hint()),
+            ViewKind::Board => self.win.pcb.status_hint(self.doc()),
         })
     }
 
     /// Every editor's grid rounded for the display unit, after it changed.
     fn round_grids(&mut self) {
-        for p in &mut self.panes.list {
+        for p in &mut self.win.panes.list {
             let kind = if p.view.kind() == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
             toolbar::round_grid(&mut p.it.grid, &mut p.canvas.background, kind);
             p.it.fine = kind.nearest_preset(p.it.fine, units::unit());
@@ -5655,7 +5730,7 @@ impl PcbApp {
                 t.it.fine = kind.nearest_preset(t.it.fine, units::unit());
             }
         }
-        let g = &mut self.gerber;
+        let g = &mut self.win.gerber;
         toolbar::round_grid(&mut g.grid, &mut g.canvas.background, GridKind::Board);
         g.fine = GridKind::Board.nearest_preset(g.fine, units::unit());
     }
@@ -5671,7 +5746,7 @@ impl PcbApp {
     fn update_title(&mut self, ctx: &egui::Context) {
         let name = self.project_name();
         let title = format!("{}{} — PCB Designer", name, if self.doc().is_modified() { " •" } else { "" });
-        if title != self.title {
+        if title != self.win.title {
             #[cfg(not(target_arch = "wasm32"))]
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             #[cfg(target_arch = "wasm32")]
@@ -5679,12 +5754,12 @@ impl PcbApp {
                 let _ = ctx;
                 crate::web::set_title(&title);
             }
-            self.title = title;
+            self.win.title = title;
         }
     }
 
     fn handle_close(&mut self, ctx: &egui::Context) {
-        if !ctx.input(|i| i.viewport().close_requested()) || self.allow_close {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.win.allow_close {
             return;
         }
         let has_modified_lib = self.libs().any(|l| l.lib.is_modified());
@@ -5700,7 +5775,7 @@ impl PcbApp {
         if !ctx.input(|i| i.focused) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if self.closing.is_some() && (self.ask.is_some() || self.file_dialog.is_open()) {
+        if self.win.closing.is_some() && (self.win.ask.is_some() || self.win.file_dialog.is_open()) {
             return;
         }
         self.ask_close();
@@ -5739,9 +5814,9 @@ impl PcbApp {
                 Answer::Primary => items,
                 Answer::Selected(ticked) => ticked.into_iter().filter_map(|i| items.get(i).copied()).collect(),
                 Answer::Secondary => Vec::new(),
-                Answer::Cancel => return a.closing = None,
+                Answer::Cancel => return a.win.closing = None,
             };
-            a.closing = Some(CloseFlow { to_save: to_save.into() });
+            a.win.closing = Some(CloseFlow { to_save: to_save.into() });
             a.continue_close();
         });
         let prompt = match &unsaved[..] {
@@ -5752,7 +5827,7 @@ impl PcbApp {
                 on_answer,
             ),
         };
-        self.closing = Some(CloseFlow { to_save: Default::default() });
+        self.win.closing = Some(CloseFlow { to_save: Default::default() });
         self.show_ask(prompt);
     }
 
@@ -5761,7 +5836,7 @@ impl PcbApp {
     /// or close once all are saved. A failed or cancelled save stops the close.
     fn continue_close(&mut self) {
         loop {
-            let Some(flow) = self.closing.as_mut() else { return };
+            let Some(flow) = self.win.closing.as_mut() else { return };
             let Some(next) = flow.to_save.pop_front() else { break };
             let then: Then = Box::new(Self::continue_close);
             let outcome = match next {
@@ -5774,29 +5849,29 @@ impl PcbApp {
             };
             // Saved: `then` went on already; a file dialog: it goes on once answered.
             if outcome == SaveOutcome::Failed {
-                self.closing = None;
+                self.win.closing = None;
             }
             return;
         }
-        self.closing = None;
-        self.allow_close = true;
-        self.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        self.win.closing = None;
+        self.win.allow_close = true;
+        self.app.egui_ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     fn ask_ui(&mut self, ctx: &egui::Context) {
-        let Some(answer) = self.ask.as_mut().and_then(|p| p.ui(ctx)) else { return };
-        let prompt = self.ask.take().unwrap();
+        let Some(answer) = self.win.ask.as_mut().and_then(|p| p.ui(ctx)) else { return };
+        let prompt = self.win.ask.take().unwrap();
         (prompt.into_callback())(self, answer);
     }
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
-        if self.script.is_some() {
+        if self.app.script.is_some() {
             ctx.request_repaint();
         }
-        if self.script.as_ref().is_some_and(|s| !s.is_done()) {
+        if self.app.script.as_ref().is_some_and(|s| !s.is_done()) {
             return;
         }
-        let Some((path, frames)) = &mut self.screenshot else {
+        let Some((path, frames)) = &mut self.app.screenshot else {
             return;
         };
         ctx.request_repaint();
@@ -5805,7 +5880,7 @@ impl PcbApp {
             return;
         }
         let path = path.clone();
-        self.screenshot = None;
+        self.app.screenshot = None;
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |img| {
             let rgba = img.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
             let image = render::offscreen::Image { width: img.size[0] as u32, height: img.size[1] as u32, rgba };
@@ -6884,39 +6959,39 @@ impl eframe::App for PcbApp {
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         #[cfg(target_os = "macos")]
-        for picked in self.native_menu.picked() {
+        for picked in self.app.native_menu.picked() {
             match picked {
                 crate::native_menu::Picked::Key(s) => raw.events.push(s.event()),
-                crate::native_menu::Picked::Cmd(cmd) => self.menu_cmds.push(cmd),
+                crate::native_menu::Picked::Cmd(cmd) => self.app.menu_cmds.push(cmd),
             }
         }
         let sheet = self.sheet_view();
         // A `run` step waits for the simulation.
-        let simulating = self.session.sim.session.running().is_some();
-        if let Some(script) = &mut self.script
+        let simulating = self.proj.session.sim.session.running().is_some();
+        if let Some(script) = &mut self.app.script
             && !(simulating && script.waits_for_run())
         {
-            let panes = &self.panes;
+            let panes = &self.win.panes;
             let view = if script.view() == ViewKind::Board { ViewId::Board } else { sheet };
             raw.events.extend(
                 script.events(|_, w| panes.find(view).map(|p| p.canvas.world_to_screen(w)).unwrap_or_default()),
             );
         }
-        self.pointer_filter.filter(raw);
+        self.app.pointer_filter.filter(raw);
     }
 
     fn on_exit(&mut self) {
         // Quitting cleanly: changes were saved or discarded.
-        if let Some(slot) = self.recovery.take() {
+        if let Some(slot) = self.proj.recovery.take() {
             slot.close();
         }
-        if self.screenshot.is_some() || self.script.is_some() {
+        if self.app.screenshot.is_some() || self.app.script.is_some() {
             return;
         }
         self.save_workspace();
         // This window closed last (so far): its project opens at the next start.
-        self.settings.last_project = self.doc().path.clone();
-        if let Err(e) = self.settings.save_changes_always(&mut self.settings_base, &["last_project"]) {
+        self.app.settings.last_project = self.doc().path.clone();
+        if let Err(e) = self.app.settings.save_changes_always(&mut self.app.settings_base, &["last_project"]) {
             log::warn!("settings not saved: {e}");
         }
     }
@@ -6933,42 +7008,44 @@ impl eframe::App for PcbApp {
             let unsaved = self.doc().is_modified() || self.libs().any(|l| l.lib.is_modified());
             crate::web::after_frame(unsaved, || self.save_workspace());
             // Uploads land, and a drop goes to the panel (if it's there to take it).
-            self.files.receive(self.dock.is_open(Panel::Files));
+            self.win.files.receive(self.win.dock.is_open(Panel::Files));
         }
         self.track_window(&ctx);
-        canvas::set_crosshair(self.settings.crosshair);
+        canvas::set_crosshair(self.app.settings.crosshair);
         self.sync_tool_memory();
         self.sync_libraries();
         self.file_dialog_answer();
         self.keep_recovery_copy(&ctx);
         // The name dialog takes the keys while it is open.
-        self.paste_text = ctx.input(|i| {
+        self.win.paste_text = ctx.input(|i| {
             i.events.iter().find_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None })
         });
-        let modal =
-            self.name_prompt.is_some() || self.sheet_picker.is_some() || self.about.is_some() || self.ask.is_some();
+        let modal = self.win.name_prompt.is_some()
+            || self.win.sheet_picker.is_some()
+            || self.win.about.is_some()
+            || self.win.ask.is_some();
         if !modal && !ctx.egui_wants_keyboard_input() && self.editing().is_some() {
             self.text_edit_input(&ctx);
         }
         if !self.record_shortcut(&ctx) && !modal {
-            for action in self.keymap.triggered(&ctx, self.context()) {
+            for action in self.app.keymap.triggered(&ctx, self.context()) {
                 self.run_action(action);
             }
         }
-        for cmd in std::mem::take(&mut self.menu_cmds) {
+        for cmd in std::mem::take(&mut self.app.menu_cmds) {
             self.run_menu_cmd(&ctx, cmd);
         }
-        if let Some(text) = self.copy_out.take() {
+        if let Some(text) = self.win.copy_out.take() {
             ctx.copy_text(text);
         }
         // The export folder: scanned when the project folder changes and when the window
         // gets focus back (files may have changed outside).
         let focused = ctx.input(|i| i.focused);
-        if self.outputs_scanned.as_ref() != Some(&self.doc().path) || (focused && !self.window_focused) {
+        if self.proj.outputs_scanned.as_ref() != Some(&self.doc().path) || (focused && !self.win.window_focused) {
             self.refresh_outputs();
         }
-        self.window_focused = focused;
-        self.outputs_outdated = self.outputs.outdated(&self.session.project.doc, self.busy());
+        self.win.window_focused = focused;
+        self.proj.outputs_outdated = self.proj.outputs.outdated(&self.proj.session.project.doc, self.busy());
 
         let gap = theme::GAP;
         let bar = |m: egui::Margin| egui::Frame::NONE.fill(theme::window_bg()).inner_margin(m);
@@ -6984,49 +7061,50 @@ impl eframe::App for PcbApp {
         self.dock_panel(ui, Side::Right);
         self.dock_panel(ui, Side::Bottom);
 
-        self.hovered = None;
+        self.win.hovered = None;
         // Set again by whatever hovers a probe target this frame (the Probe tool, a table).
-        self.sim.hover = None;
-        let sim_shown = self.dock.is_open(Panel::Simulation) || self.sim_tab_open();
+        self.win.sim.hover = None;
+        let sim_shown = self.win.dock.is_open(Panel::Simulation) || self.sim_tab_open();
         let central = egui::Frame::NONE.fill(theme::window_bg()).inner_margin(egui::Margin {
             left: gap,
             right: gap,
             ..Default::default()
         });
         let tab_groups: Vec<TileId> = self
+            .win
             .tree
             .tiles
             .iter()
             .filter(|(_, t)| matches!(t, Tile::Container(Container::Tabs(_))))
             .map(|(&id, _)| id)
             .collect();
-        if let Some(d) = &mut self.part_drag {
+        if let Some(d) = &mut self.win.part_drag {
             d.over = None;
         }
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
             let mut behavior = TreeBehavior {
                 tab_groups,
-                project: LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs },
-                views: &mut self.views,
-                panes: &mut self.panes,
-                libraries: library::editors(&mut self.session.libraries, &mut self.lib_tabs),
-                active: &mut self.active,
-                focus: &mut self.focus,
-                carry_clip: &mut self.carry_clip,
-                part_drag: &mut self.part_drag,
-                hovered: &mut self.hovered,
-                deferred: &mut self.deferred,
-                sch: &mut self.sch,
-                pcb: &mut self.pcb,
-                status: &mut self.status,
-                keymap: &self.keymap,
-                gerber: &mut self.gerber,
-                gerber_outdated: self.outputs_outdated,
-                sim: SimUi::of(&mut self.session.sim, &mut self.sim),
+                project: LibraryEditor { lib: &mut self.proj.session.project, ui: &mut self.win.project_tabs },
+                views: &mut self.win.views,
+                panes: &mut self.win.panes,
+                libraries: library::editors(&mut self.proj.session.libraries, &mut self.win.lib_tabs),
+                active: &mut self.win.active,
+                focus: &mut self.win.focus,
+                carry_clip: &mut self.win.carry_clip,
+                part_drag: &mut self.win.part_drag,
+                hovered: &mut self.win.hovered,
+                deferred: &mut self.win.deferred,
+                sch: &mut self.win.sch,
+                pcb: &mut self.win.pcb,
+                status: &mut self.win.status,
+                keymap: &self.app.keymap,
+                gerber: &mut self.win.gerber,
+                gerber_outdated: self.proj.outputs_outdated,
+                sim: SimUi::of(&mut self.proj.session.sim, &mut self.win.sim),
                 sim_shown,
             };
-            if self.tree.root.is_none() {
-                let shortcut = self.keymap.menu_text(ui.ctx(), Action::PanelProject);
+            if self.win.tree.root.is_none() {
+                let shortcut = self.app.keymap.menu_text(ui.ctx(), Action::PanelProject);
                 ui.centered_and_justified(|ui| {
                     ui.colored_label(
                         theme::text_dim(),
@@ -7034,22 +7112,22 @@ impl eframe::App for PcbApp {
                     );
                 });
             } else {
-                self.tree.ui(&mut behavior, ui);
+                self.win.tree.ui(&mut behavior, ui);
             }
         });
         self.follow_visible_tabs();
         self.update_part_drag(ui.ctx());
         // The status bar and the settings change the display unit.
-        if units::unit() != self.settings.unit {
-            self.settings.unit = units::unit();
+        if units::unit() != self.app.settings.unit {
+            self.app.settings.unit = units::unit();
             self.round_grids();
             self.save_settings();
         }
-        if let Some(kind) = self.script.as_mut().and_then(Script::take_switch) {
+        if let Some(kind) = self.app.script.as_mut().and_then(Script::take_switch) {
             let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
             self.show_view(view);
         }
-        for d in std::mem::take(&mut self.deferred) {
+        for d in std::mem::take(&mut self.win.deferred) {
             match d {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
                 Deferred::Close(Tab::Item(id)) => self.close_item_tab(id),
@@ -7060,24 +7138,24 @@ impl eframe::App for PcbApp {
                 }
                 Deferred::Close(Tab::View(view)) => self.close_view(view),
                 Deferred::Close(Tab::Gerber) => {
-                    if let Some(tile) = self.tree.tiles.find_pane(&Tab::Gerber) {
-                        self.tree.remove_recursively(tile);
+                    if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::Gerber) {
+                        self.win.tree.remove_recursively(tile);
                     }
                 }
                 Deferred::Gerber(GerberAct::Reexport) => self.export_gerber(),
-                Deferred::Gerber(GerberAct::Focus) => self.focus = Focus::Gerber,
+                Deferred::Gerber(GerberAct::Focus) => self.win.focus = Focus::Gerber,
                 Deferred::Close(Tab::Simulation(a)) => {
-                    if let Some(tile) = self.tree.tiles.find_pane(&Tab::Simulation(a)) {
-                        self.tree.remove_recursively(tile);
+                    if let Some(tile) = self.win.tree.tiles.find_pane(&Tab::Simulation(a)) {
+                        self.win.tree.remove_recursively(tile);
                     }
-                    if self.sim.preview == Some(a) {
-                        self.sim.preview = None;
+                    if self.win.sim.preview == Some(a) {
+                        self.win.sim.preview = None;
                     }
                     self.follow_visible_tabs();
                 }
                 Deferred::Plot(PlotAct::Focus(a)) => {
-                    self.focus = Focus::Simulation(a);
-                    self.sim.current = Some(a);
+                    self.win.focus = Focus::Simulation(a);
+                    self.win.sim.current = Some(a);
                 }
                 Deferred::Plot(PlotAct::Run(id)) => self.run_simulation(Some(id)),
                 Deferred::Plot(PlotAct::RemoveProbe(analysis, i)) => {
@@ -7092,24 +7170,26 @@ impl eframe::App for PcbApp {
                 }
                 Deferred::Plot(PlotAct::SetTune(rows)) => self.set_tune_rows(rows),
                 Deferred::Plot(PlotAct::TuneRun) => {
-                    let engine = self.settings.engine();
-                    SimUi::of(&mut self.session.sim, &mut self.sim).tune_run(&mut self.session.project.doc, &engine);
+                    let engine = self.app.settings.engine();
+                    SimUi::of(&mut self.proj.session.sim, &mut self.win.sim)
+                        .tune_run(&mut self.proj.session.project.doc, &engine);
                 }
                 Deferred::Plot(PlotAct::ApplyTune(param)) => self.apply_tune(param),
                 Deferred::Tune(component) => self.tune_component(component),
                 Deferred::PlaceRemaining(component) => {
                     self.set_sch_tool(SchTool::Place);
-                    self.sch.place_remaining(self.session.project.doc.project(), component);
+                    self.win.sch.place_remaining(self.proj.session.project.doc.project(), component);
                 }
                 Deferred::Action(a) => self.run_action(a),
                 Deferred::PickImage { board } => self.pick_image(board),
             }
         }
-        let overlay = SimUi::of(&mut self.session.sim, &mut self.sim).overlay(&self.session.project.doc, sim_shown);
-        self.views.set_sim_overlay(&self.session.project.doc, overlay);
+        let overlay =
+            SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).overlay(&self.proj.session.project.doc, sim_shown);
+        self.win.views.set_sim_overlay(&self.proj.session.project.doc, overlay);
         self.maintain_item_tabs();
-        if let ViewId::Sheet(s) = self.active {
-            self.last_sheet = Some(s);
+        if let ViewId::Sheet(s) = self.win.active {
+            self.win.last_sheet = Some(s);
         }
         let message = self.all_libs_mut().find_map(|l| l.ui.message.take());
         if let Some(m) = message {
@@ -7122,14 +7202,14 @@ impl eframe::App for PcbApp {
 
         // Agent requests are answered between user interactions.
         if !self.busy() {
-            let jobs = self.agent.process(
+            let jobs = self.app.agent.process(
                 &ctx,
-                &mut self.session,
-                (&mut self.views, &mut self.panes),
-                &mut self.kicad_libs,
+                &mut self.proj.session,
+                (&mut self.win.views, &mut self.win.panes),
+                &mut self.app.kicad_libs,
                 #[cfg(not(target_arch = "wasm32"))]
-                &self.lcsc,
-                (&mut self.sim, self.settings.engine()),
+                &self.app.lcsc,
+                (&mut self.win.sim, self.app.settings.engine()),
             );
             for job in jobs {
                 match job {
@@ -7144,18 +7224,18 @@ impl eframe::App for PcbApp {
             }
             self.sync_libraries();
         }
-        self.agent.poll_answers(&ctx);
+        self.app.agent.poll_answers(&ctx);
 
         // Junction dots and unconnected pins follow the schematic.
         // Drags in the Project Library's editors count: they change the project.
         // So does routing with shove: every step edits the board.
-        let busy = self.panes.iter().any(|p| !p.it.is_idle())
-            || self.project_tabs.tabs.iter().any(ItemTab::busy)
-            || self.pcb.wants_route_preview();
-        self.views.set_busy(busy);
-        let recomputed = self.session.project.doc.update_connectivity(busy);
-        if self.views.sync(&self.session.project.doc) || recomputed {
-            self.probe_key = None;
+        let busy = self.win.panes.iter().any(|p| !p.it.is_idle())
+            || self.win.project_tabs.tabs.iter().any(ItemTab::busy)
+            || self.win.pcb.wants_route_preview();
+        self.win.views.set_busy(busy);
+        let recomputed = self.proj.session.project.doc.update_connectivity(busy);
+        if self.win.views.sync(&self.proj.session.project.doc) || recomputed {
+            self.win.probe_key = None;
             ctx.request_repaint();
         }
 
@@ -7163,19 +7243,19 @@ impl eframe::App for PcbApp {
         self.update_highlights();
 
         // Model changed (any source): drop stale selections, refresh highlights.
-        if self.doc().revision != self.revision {
-            self.revision = self.doc().revision;
+        if self.doc().revision != self.win.revision {
+            self.win.revision = self.doc().revision;
             self.close_missing_sheets();
             self.close_deleted_analyses();
-            for pane in self.panes.iter_mut() {
-                pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, pane.view));
+            for pane in self.win.panes.iter_mut() {
+                pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, pane.view));
             }
         }
-        if let Some(name) = self.script.as_mut().and_then(Script::take_run) {
+        if let Some(name) = self.app.script.as_mut().and_then(Script::take_run) {
             let setup = &self.doc().project().schematic.simulation;
             // No name: the current simulation, else the first.
             let id = match name.as_str() {
-                "" => self.sim.current(setup).or(setup.analyses.first()),
+                "" => self.win.sim.current(setup).or(setup.analyses.first()),
                 _ => setup.analyses.iter().find(|a| a.name == name),
             }
             .map(|a| a.id);
@@ -7184,30 +7264,31 @@ impl eframe::App for PcbApp {
             }
             self.run_simulation(id);
         }
-        let polled = SimUi::of(&mut self.session.sim, &mut self.sim).poll(&self.session.project.doc);
+        let polled = SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).poll(&self.proj.session.project.doc);
         if let Some(Err(m)) = polled {
             self.set_status(m);
         }
-        let engine = self.settings.engine();
-        if let Some(done) = self.session.sim.next_in_queue(&mut self.session.project.doc, &engine) {
+        let engine = self.app.settings.engine();
+        if let Some(done) = self.proj.session.sim.next_in_queue(&mut self.proj.session.project.doc, &engine) {
             self.set_status(done);
         }
         // The tree's outdated marks (at most once a second; not while dragging).
         let marks = self.sim_tab_open()
-            || self.dock.is_open(Panel::Simulation)
-            || (self.dock.is_open(Panel::Project) && self.project_tree.state.is_expanded(NodeId::Simulations));
+            || self.win.dock.is_open(Panel::Simulation)
+            || (self.win.dock.is_open(Panel::Project) && self.win.project_tree.state.is_expanded(NodeId::Simulations));
         if marks && !self.busy() && self.doc().is_connectivity_current() {
-            self.session.sim.check_stale(&self.session.project.doc);
+            self.proj.session.sim.check_stale(&self.proj.session.project.doc);
         }
         // A tuned value changed while the last run went: run it with the newest.
-        if self.sim.tune_pending && self.session.sim.session.running().is_none() {
-            let engine = self.settings.engine();
-            SimUi::of(&mut self.session.sim, &mut self.sim).tune_run(&mut self.session.project.doc, &engine);
+        if self.win.sim.tune_pending && self.proj.session.sim.session.running().is_none() {
+            let engine = self.app.settings.engine();
+            SimUi::of(&mut self.proj.session.sim, &mut self.win.sim)
+                .tune_run(&mut self.proj.session.project.doc, &engine);
         }
-        if self.session.sim.session.running().is_some() {
+        if self.proj.session.sim.session.running().is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
-        SimUi::of(&mut self.session.sim, &mut self.sim).window_ui(&ctx, &self.session.project.doc);
+        SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).window_ui(&ctx, &self.proj.session.project.doc);
         self.update_dock(&ctx);
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
@@ -7216,26 +7297,26 @@ impl eframe::App for PcbApp {
         self.import_report_ui(&ctx);
         self.recovery_ui(&ctx);
         self.ask_ui(&ctx);
-        if let Some(about) = &mut self.about
+        if let Some(about) = &mut self.win.about
             && !about.ui(&ctx)
         {
-            self.about = None;
+            self.win.about = None;
         }
         let libs: Vec<(u64, String)> = self.libs().map(|l| (l.key, l.lib.name().to_string())).collect();
-        if let Some(result) = self.kicad_libs.poll() {
-            self.agent.kicad_downloaded(&result);
+        if let Some(result) = self.app.kicad_libs.poll() {
+            self.app.agent.kicad_downloaded(&result);
         }
         // An agent's LCSC import whose parts are fetched: inserted and answered.
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(done) = self.agent.lcsc_fetched(&ctx) {
+        if let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
             self.lcsc_done(done);
         }
-        match KicadUi::of(&mut self.kicad_libs, &mut self.kicad).ui(&ctx, &libs) {
+        match KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad).ui(&ctx, &libs) {
             Some(ImportAction::Import(target, req)) => self.run_kicad_import(target, req),
             #[cfg(not(target_arch = "wasm32"))]
             Some(ImportAction::Lcsc(done)) => self.lcsc_done(done),
             Some(ImportAction::Settings) => {
-                self.settings_win.show(Some(SettingsPage::Libraries), &mut self.settings);
+                self.app.settings_win.show(Some(SettingsPage::Libraries), &mut self.app.settings);
             }
             None => {}
         }
