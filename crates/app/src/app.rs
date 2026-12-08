@@ -2999,19 +2999,12 @@ impl WindowCtx<'_> {
     #[cfg(not(target_arch = "wasm32"))]
     fn lcsc_done(&mut self, done: crate::lcsc_import::Done) {
         use crate::lcsc_import::Done;
-        let convert = |i: easyeda::Imported| kicad::Imported {
-            symbols: i.symbols,
-            footprints: i.footprints,
-            parts: i.parts,
-            warnings: i.warnings,
-            errors: i.errors,
-        };
         match done {
-            Done::Window(target, imported) => self.finish_import(target, "LCSC", convert(imported)),
+            Done::Window(target, imported) => self.finish_import(target, "LCSC", imported),
             Done::Agent(request, imported, reply) => {
                 let new_name = request.library.as_deref().unwrap_or("LCSC import");
                 let target = self.libs().find(|l| l.lib.name() == new_name).map(|l| l.key);
-                let parts = convert(imported.clone());
+                let parts = imported.clone();
                 let result = self.import_into(target, new_name, &parts).map(|(key, added, replaced)| {
                     let library = self.lib(key).map(|l| l.lib.name().to_string()).unwrap_or_default();
                     mcp::Reply::Json(mcp::host::lcsc_import_reply(&library, added, replaced, &imported))

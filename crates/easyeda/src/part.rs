@@ -24,17 +24,7 @@ pub struct Fetched {
     pub footprint: Option<String>,
 }
 
-/// Library objects ready to be inserted, plus notes for the user.
-#[derive(Clone, Debug, Default)]
-pub struct Imported {
-    pub symbols: Vec<Symbol>,
-    pub footprints: Vec<Footprint>,
-    pub parts: Vec<Part>,
-    /// `C25804: message`.
-    pub warnings: Vec<String>,
-    /// Parts that failed.
-    pub errors: Vec<String>,
-}
+pub use model::Imported;
 
 /// A device attribute, trimmed; empty when missing.
 pub fn attribute(device: &Value, key: &str) -> String {

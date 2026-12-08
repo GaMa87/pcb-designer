@@ -19,17 +19,7 @@ pub struct Request {
     pub footprints: Vec<String>,
 }
 
-/// Library objects ready to be inserted, plus notes for the user.
-#[derive(Clone, Debug, Default)]
-pub struct Imported {
-    pub symbols: Vec<Symbol>,
-    pub footprints: Vec<Footprint>,
-    pub parts: Vec<Part>,
-    /// `Lib:Name: message`.
-    pub warnings: Vec<String>,
-    /// Requested items that failed to load.
-    pub errors: Vec<String>,
-}
+pub use model::Imported;
 
 /// The KiCad libraries' licence (their `LICENSE.md`), kept with what is imported from them.
 pub const LICENSE: &str = "The KiCad libraries are licensed under the Creative Commons CC-BY-SA 4.0 License \
@@ -48,15 +38,14 @@ pub fn attribution(reference: &str) -> Attribution {
     }
 }
 
-impl Imported {
-    fn add_footprint(&mut self, fp: &KiFootprint) {
-        if !self.footprints.iter().any(|f| f.id == fp.footprint.id) {
-            let mut footprint = fp.footprint.clone();
-            footprint.attribution = Some(attribution(&fp.full_name()));
-            self.footprints.push(footprint);
-            let name = fp.full_name();
-            self.warnings.extend(fp.warnings.iter().map(|w| format!("{name}: {w}")));
-        }
+/// Add a loaded footprint (once), with its attribution and its warnings.
+fn add_footprint(out: &mut Imported, fp: &KiFootprint) {
+    if !out.footprints.iter().any(|f| f.id == fp.footprint.id) {
+        let mut footprint = fp.footprint.clone();
+        footprint.attribution = Some(attribution(&fp.full_name()));
+        out.footprints.push(footprint);
+        let name = fp.full_name();
+        out.warnings.extend(fp.warnings.iter().map(|w| format!("{name}: {w}")));
     }
 }
 
@@ -92,7 +81,7 @@ pub fn import(catalog: &mut Catalog, req: &Request) -> Imported {
         for f in fps {
             match footprint(catalog, f) {
                 Ok(fp) => {
-                    out.add_footprint(&fp);
+                    add_footprint(&mut out, &fp);
                     variants.push(fp);
                 }
                 Err(e) => out.errors.push(e),
@@ -116,7 +105,7 @@ pub fn import(catalog: &mut Catalog, req: &Request) -> Imported {
     }
     for f in &req.footprints {
         match footprint(catalog, f) {
-            Ok(fp) => out.add_footprint(&fp),
+            Ok(fp) => add_footprint(&mut out, &fp),
             Err(e) => out.errors.push(e),
         }
     }

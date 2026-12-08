@@ -173,14 +173,9 @@ pub fn convert(lib: &str, node: &Node, parent: Option<&Node>) -> KiSymbol {
                             stacked.insert(at, pin.id);
                             // Names are unique within a symbol: a repeat elsewhere gets
                             // the number appended (GND_10).
-                            if sym.pins.iter().any(|p| p.name == pin.name) {
-                                let base = format!("{}_{number}", pin.name);
-                                pin.name = base.clone();
-                                let mut i = 2;
-                                while sym.pins.iter().any(|p| p.name == pin.name) {
-                                    pin.name = format!("{base}_{i}");
-                                    i += 1;
-                                }
+                            let taken = |n: &str| sym.pins.iter().any(|p| p.name == n);
+                            if taken(&pin.name) {
+                                pin.name = model::numbered_pin_name(&pin.name, &number, taken);
                             }
                             numbers.push((unit, pin.id, number));
                             sym.pins.insert(pin);

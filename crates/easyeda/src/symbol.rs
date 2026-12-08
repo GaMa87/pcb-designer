@@ -180,8 +180,9 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
         }
         // Repeated names (not stacked) become NAME_NUMBER.
         for (mut pin, number) in pending {
+            // Every pin of a repeated name gets its number (GND_3, GND_10).
             if taken.get(&pin.name).is_some_and(|&n| n > 1) {
-                pin.name = format!("{}_{number}", pin.name);
+                pin.name = model::numbered_pin_name(&pin.name, &number, |n| sym.pins.iter().any(|p| p.name == n));
             }
             sym.pins.insert(pin);
         }

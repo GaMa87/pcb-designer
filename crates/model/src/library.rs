@@ -878,6 +878,33 @@ impl Library {
     }
 }
 
+/// Library objects an importer made, ready to be inserted, plus notes for the user.
+/// Every importer (KiCad's libraries, LCSC's parts) hands back this.
+#[derive(Clone, Debug, Default)]
+pub struct Imported {
+    pub symbols: Vec<Symbol>,
+    pub footprints: Vec<Footprint>,
+    pub parts: Vec<Part>,
+    /// `Source: message`, for what was imported with a caveat.
+    pub warnings: Vec<String>,
+    /// Requested items that failed.
+    pub errors: Vec<String>,
+}
+
+/// A pin name that no other pin of its symbol has: pin names are unique within a
+/// symbol, and sources repeat them (several GND pins). `name` with the pin's `number`
+/// appended (`GND_10`), and a count after that should even this be `taken` (`GND_10_2`).
+pub fn numbered_pin_name(name: &str, number: &str, taken: impl Fn(&str) -> bool) -> String {
+    let base = format!("{name}_{number}");
+    let mut unique = base.clone();
+    let mut i = 2;
+    while taken(&unique) {
+        unique = format!("{base}_{i}");
+        i += 1;
+    }
+    unique
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
