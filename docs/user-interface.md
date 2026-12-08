@@ -33,9 +33,9 @@ others (its footprint for a symbol, and the other way round). Each window has it
 tabs, panels, tools and zoom, and the project remembers its windows: they open again
 with it, where they were. Closing such a window closes its tabs; opening them again
 from the Project panel shows them in the window you do it in. Opening another project,
-saving, exporting, the settings and quitting are carried out by the project's first
-window, whichever window the command comes from; the first window closes the others
-when it closes or opens another project. Not in the browser.
+saving and exporting are carried out by the project's main window (its first),
+whichever window the command comes from; the main window closes the others when it
+closes or opens another project. Not in the browser.
 
 You can also drag a tab out of its window. Dropped onto another window of the project,
 it joins the tab group under the pointer (that window outlines the group while you
@@ -53,15 +53,27 @@ A new window starts with few panels: Properties (for the tool settings), plus Pa
 a schematic or the PCB, or the Simulation panel for a simulation's output. **View →
 Panels** brings the others back.
 
-A project's windows aside, a window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
-opens another one with a new project; on macOS the Dock icon's menu has **New Window**
+### Several projects
+
+A project's windows aside, a window holds one project, and the app can have several
+projects open. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere) opens
+another window with a new project; on macOS the Dock icon's menu has **New Window**
 too. **Open project…**, **Open recent** and **Open example** ask whether to open the
 project in this window or a new one, unless the window shows a new project nothing was
-done to yet (it is simply replaced). The app starts with the project of the window
-closed last. Each window is a separate instance of the app, so a crash in one leaves the others
-running. Settings changed in one window are saved without undoing what another window
-saved; a window applies them at its next start. With the MCP server on in several
-windows, each finds its own port (see [Agents](agents.md)).
+done to yet (it is simply replaced). A project that is open already comes to the front
+instead of opening twice. New windows open a little below and right of the window
+you're in, or where the project's window was last time.
+
+Closing a project's main window closes the project (asking about unsaved changes
+first); the app keeps running while any project is open. **Quit** closes them all, each
+asking in its window, and a Cancel stops it. The next start opens the projects that
+were open at Quit again, each in its window; after the last window was closed instead,
+only its project. Settings, the libraries' downloads and the agent server are shared:
+a setting changed in one window applies in all of them, and agents reach every open
+project through one server (see [Agents](agents.md#several-open-projects)). Settings
+changed in another running instance of the app are saved without undoing what this one
+saved, and apply at its next start. In the browser a project always opens in place of the open
+one.
 
 ## Tool bars
 

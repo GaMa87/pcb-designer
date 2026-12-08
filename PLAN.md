@@ -2029,12 +2029,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 
 ## Windows of a project
 
-- `PcbApp { shared: Arc<Mutex<Shared { app: AppState, proj: ProjectState }>>, win:
-  WindowState, more: Vec<Arc<Mutex<OtherWindow>>> }`: what the process has once
-  (settings, keymap, agent server, KiCad and LCSC services, native menu, dev script),
-  the open project (session, outputs, recovery slot, remembered tool settings), and its
-  windows: `win` is the first (the root viewport), `more` the others. A new field goes
-  where "would two windows of one project disagree about it?" says.
+- `PcbApp { shared: Arc<Mutex<Shared { app: AppState, projects: Vec<ProjectState> }>>,
+  win: WindowState, project: u64, more: Vec<Arc<Mutex<OtherWindow { win, project, closed
+  }>>> }`: what the process has once (settings, keymap, agent server, KiCad and LCSC
+  services, native menu, dev script), the open projects (session, outputs, recovery
+  slot, remembered tool settings; `ProjectState::id`), and all windows: `win` is the
+  first (the root viewport), `more` the others, each with its project's id. A new field
+  goes where "would two windows of one project disagree about it?" and "would two
+  projects?" say.
 - Each other window is a **deferred** viewport: egui calls its callback when that window
   needs a frame, not with the first's. The callbacks must be `Send + Sync + 'static`, so
   they hold `Arc`s and lock: `Shared`, then their `OtherWindow`. eframe runs every
@@ -2081,11 +2083,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   only (agents, KiCad catalog); what it changes reaches the others through `marks`. A
   window that is covered or minimised gets no frames from eframe; the first's `ui` still
   runs while any of the project's windows shows.
-- Two roles, the same window while there is one project: the **lead** of a project
-  (`WindowCtx::lead`, `ProjectState::lead`) and the process's **first** window
-  (`WindowCtx::first`, the root viewport: agent server, catalog results, the settings
-  and recovery windows, the dev script). Ask which of the two a once-per-frame piece
-  of work is before gating it.
+- Two roles: the **lead** of a project (`WindowCtx::lead`, `ProjectState::lead`: its
+  agents' calls, simulations, LCSC imports, recovery offers, unsaved-changes questions)
+  and the process's **first** window (`WindowCtx::first`, the root viewport: KiCad
+  catalog results, the settings window, startup recovery offers, reopening, the dev
+  script). The first is always its project's lead. Ask which of the two a
+  once-per-frame piece of work is before gating it.
 - The workspace file keeps the other windows in `Workspace::more`, each a `Workspace`
   of its own (tabs, cameras, panels, frame; no `tools`). `PcbApp::ui` brings
   `ProjectState::other_windows` up to date every frame, since the lead writes the file
@@ -2163,6 +2166,44 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   canvas along and the window it left makes a new one for the same scene. A canvas
   remembers which scene its GPU copy is of (`Canvas::fed`, `Scene::take_upload_for`)
   and gets the whole scene when that changes.
+
+### Several projects
+
+- Projects are `ProjectState`s in `Shared::projects`, one window each at least; the
+  process ends with the last. `open_in_new_window(open)` makes a project with its lead
+  window (`AppState::new_projects`, `new_windows`) and runs `open` on it (New window,
+  Open in a new window, examples, a recovery copy for another project, reopening).
+  `follow_windows` (in the first's `ui`) adds them, drops windows that closed, a
+  project whose lead closed, and `close_windows` (replaced project: all but the lead;
+  handled before the new windows go in, else a project opened into a new window loses
+  it), and rebuilds `AppState::open_projects` (id, name, folder, lead), which
+  `window_of_project` (no project opens twice), `quit` and agents read. Ids: windows
+  from `AppState::window_count`, projects from `project_count`.
+- eframe ends the app when the root viewport closes, so the first window can't close
+  while others are open. **Swap**: its project closes (`handle_close` cancels the close,
+  runs `on_exit`, sets `swap_root`), then `PcbApp::swap_root` swaps the root's
+  `WindowState` with another project's lead and closes that viewport: the root takes
+  its tabs and frame (`InnerSize` before `OuterPosition`: macOS keeps the bottom left
+  corner when resizing, and the move would land wrong on a screen of another scale),
+  `id` becomes ROOT, the title is cleared so `update_title` sends it. It flickers
+  briefly. The alternative, a hidden root that never shows (spiked, not taken): eframe
+  throttles hidden windows (a 100 ms interval, 10 ms sleeps when invisible), which
+  stalls every child's frames, and the first window's duties need another home.
+- Quit (`quit`, every Quit command, any window): `quitting`, Close to every other lead;
+  each asks about its unsaved changes in its window and closes; the first refuses
+  (`handle_close`) until it is alone, then `PcbApp::ui` closes it. A Cancel clears
+  `quitting`. `quit_projects` snapshots the saved projects at Quit; the last project's
+  `on_exit` writes `Settings::last_project` (itself) and `reopen` (the others), so
+  closing windows one by one reopens only the last; `on_exit` of a project that isn't
+  the last open writes neither. At start (`Startup::Last`, not scripted) the first
+  window opens `reopen` in new windows (`AppState::reopen`, `begin_frame`).
+- Placement: a project's window opens at its workspace's frame, else `cascade`d
+  `CASCADE` down and right of the window it was opened from, past the windows there
+  (`AppState::window_pos`, from `track_window`, plus the windows made this frame).
+- Recovery copies (`AppState::recover`, `Option<project id>`): startup offers (`None`)
+  show in the first window and restore into it when it's blank, else into a new window;
+  an offer for a project shows in its lead. Offers for a project that closed go.
+- Agents: see MCP, "Several projects in the app".
 
 ## Session (`session`)
 
@@ -2661,23 +2702,19 @@ selections, tabs, panel state) or reach for egui.
   Edited with `color_edit` (app): a swatch with our own picker popup (egui's has a copy
   button whose glyph our fonts lack) and the hex code, editable (pasted codes apply while
   typing, `#` optional).
-- **Several windows:** one project per window and process. File → New window
-  (`Action::NewWindow`, Cmd+Shift+N) starts the executable again
-  (`desktop::spawn_window`, `--new-window`: an empty project; `--frame X,Y,W,H`: the
-  opening window's frame, offset by `CASCADE` unless the project has its own); a started process isn't redirected by LaunchServices, which
-  would focus a running app opened from Finder or the Dock. The Dock menu's New Window
-  (`native_menu::dock_menu`) adds `applicationDockMenu:` to winit's
+- **Several windows:** File → New window (`Action::NewWindow`, Cmd+Shift+N) opens a
+  new project in a window of this process ("Several projects"). The Dock menu's New
+  Window (`native_menu::dock_menu`) adds `applicationDockMenu:` to winit's
   `WinitApplicationDelegate` class at runtime (`class_addMethod`) and returns a muda
   menu, whose item comes back through muda's events. Gotcha: that relies on winit's
-  delegate class name. A taken MCP port moves the server to the next free one (up to 20
-  tries, `Agent::note` says so). Recovery slots are per process already.
+  delegate class name. A taken MCP port (another instance) moves the server to the next
+  free one (up to 20 tries, `Agent::note` says so).
   Opening (Open, Open recent, Open example) asks This Window / New Window
-  (`ask::open_where`; a new window gets the path or `--example NAME` after
-  `--new-window`), except in a blank window (`is_blank`: untitled, unmodified, no
-  symbols, wires, footprints…). Quitting stores the window's project in
-  `Settings::last_project`, written even when unchanged (`save_changes_always`) so the
-  window closed last wins; a start without a project (`Startup::Last`) opens it.
-  `--new-window` and the headless server start empty.
+  (`ask::open_where`), except in a blank window (`is_blank`: untitled, unmodified, no
+  symbols, wires, footprints…). `Settings::last_project` (and `reopen`) are written
+  even when unchanged (`save_changes_always`), so the instance that quit last wins; a
+  start without a project (`Startup::Last`) opens them. The headless server starts
+  empty.
 - **Window** size, position, maximized and fullscreen are tracked every frame
   (`track_window`) and saved in `on_exit` (eframe persistence stays off). Scripted and
   screenshot runs keep 1600×1000 and never write settings or workspaces. A position on a
@@ -2700,7 +2737,7 @@ selections, tabs, panel state) or reach for egui.
   (`tools`, every family, the library editors' too: libraries are shared, their tool
   choices needn't be).
   Projects without them (new ones) start with the defaults (`PcbApp::dock` is
-  `Dock::default`, the window the OS's or `--frame`'s). Panel changes save the workspace
+  `Dock::default`, the window the OS's or cascaded). Panel changes save the workspace
   once a resize is done. Scripted and screenshot runs don't apply a project's dock or
   tools (`--panel`, predictable tools).
   Saved on save, before another project replaces it and in `on_exit`; restored in
@@ -3267,46 +3304,9 @@ defers.
   - `DocCore::drag_shove` is a tool setting kept on the core (the last window drawn
     sets it each frame); make it an argument of the move. One route preview per core:
     a second window starting to route drops the first's.
-- Several projects in one process (one Dock icon, Cmd+` between project windows, as
-  today New window starts another process with its own icon). What is there
-  ("Windows of a project"): the state split, the per-window context, ids per window,
-  the lead of a project told apart from the process's first window. What is left:
-  several `ProjectState`s, each with its windows; quit and unsaved-changes prompts
-  across projects; MCP tools target the focused project or take a project parameter
-  (headless and docs too); recovery slots and the settings' `last_project` per
-  project. Loses the crash isolation of separate processes. As planned: File → Open in a
-  new window opens in the process instead of starting another one; the close flow
-  (`CloseFlow`, `Unsaved`: the project and its libraries today) asks about every
-  project; the tools get an optional `project` parameter (name or path), resolved in
-  `mcp::handle`, with the focused project as the default and `Host::interaction`
-  answering with the focused window's; the headless host stays one session;
-  `docs/agents.md` says so.
-  **The root viewport** is the open question: eframe ends the app when it closes, and
-  it belongs to one project. Tried on macOS with a throwaway eframe app (root plus
-  immediate child viewports, 30 ms repaints):
-  - A hidden root (`ViewportCommand::Visible(false)`; the builder's `with_visible(false)`
-    is undone when eframe shows the window after its first frame): the children work,
-    but frames come at about 8 per second instead of 30, since a hidden window gets no
-    redraws from the system. Not usable with immediate viewports. With **deferred**
-    viewports it is: a child under a hidden root ran at the full 32 frames per second
-    while the root idled at 3 (the same as under a visible root), because each child
-    is redrawn for its own window. The windows are deferred viewports now ("Windows of
-    a project"), so a hidden root is the clean answer. What is left for it: the root's
-    `WindowState` and its lead and first-window work (agents, simulation polling,
-    recovery copies, the settings and recovery dialogs, `lead_cmds`) move to a
-    project's lead window or to whichever window draws; `PcbApp` holds a list of
-    projects in `Shared`; `--script` and `--screenshot` address a child window; and
-    background wakes (`kicad_libs`, the agent server) repaint the lead of the project
-    concerned instead of the root.
-  - A root kept visible but 1×1, undecorated and transparent (on screen or far off
-    it): full frame rate, children open and close, `Close` on the root ends the app.
-    It works, but it is a trick per platform: Wayland can't place windows, Windows
-    needs `with_taskbar(false)`, and the window may show in window lists.
-  - Not tried, no tricks: the root always shows a real window. When its project closes
-    while others are open, another project's lead window moves into the root (its
-    `WindowState` takes the root's place, the root OS window is moved to that window's
-    frame, the child viewport closes). Costs a visible swap, and the root has our own
-    title bar where the others have the system's.
+- Several projects: check the swap on Windows and Linux (our title bar on the root,
+  the system's on the others); the Agent activity panel doesn't say which project a
+  call was for; separate processes isolated crashes, one process doesn't.
 - Structure, from the architecture review (none of it changes what the app does,
   unless said):
   - One description of what is on each board layer. The painter (`view.rs`), Gerber
