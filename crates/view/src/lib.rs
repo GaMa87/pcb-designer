@@ -21,6 +21,7 @@ pub mod export;
 pub mod findings;
 pub mod frame;
 pub mod gerber_view;
+pub mod grips;
 pub mod handles;
 pub mod hint;
 pub mod image_tool;

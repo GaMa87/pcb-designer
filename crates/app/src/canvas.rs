@@ -506,6 +506,47 @@ pub fn draw_box(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, r: model::Rect
     }
 }
 
+/// The pointer over `canvas`, for the handles of what is selected ([`view::grips`]).
+pub fn grip_input(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    canvas: &Canvas,
+    keys: view::SnapKeys,
+) -> view::grips::GripInput {
+    let (pos, pressed, down) =
+        ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
+    let at = pos.map(|p| {
+        let [x, y] = canvas.screen_to_world(p);
+        ([p.x, p.y], model::Point::mm(x, y))
+    });
+    view::grips::GripInput {
+        at,
+        over: response.hovered(),
+        pressed,
+        down,
+        double_clicked: response.double_clicked(),
+        tol: (6.0 / canvas.camera.zoom * 1e6) as model::Coord,
+        keys,
+    }
+}
+
+/// Show what the handles did this frame: the handles, the cursor, and frames while one
+/// is dragged.
+pub fn show_grips<T>(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, out: &view::grips::GripOutcome<T>) {
+    use view::grips::GripCursor;
+    if !out.handles.is_empty() {
+        draw_handles(ui, canvas, clip, &out.handles, out.hot);
+    }
+    match out.cursor {
+        Some(GripCursor::Grab) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
+        Some(GripCursor::Grabbing) => {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            ui.ctx().request_repaint();
+        }
+        None => {}
+    }
+}
+
 /// Handles of the selected drawing, zone or keepout: corners as squares, the others as
 /// small circles; the one under the pointer filled.
 pub fn draw_handles(

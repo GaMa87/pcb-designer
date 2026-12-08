@@ -153,7 +153,10 @@ pub struct ItemTab {
     pub text_edit: view::text_edit::ItemTextEdit,
     /// The handle under the pointer: of the selected graphic (by index).
     pub grip_hover: Option<(Id, view::handles::Grip)>,
-    grip_drag: Option<ShapeDrag>,
+    /// The handles of the selected graphic and a drag of one, with the points it snaps
+    /// to (taken when the drag began).
+    grips: view::grips::Grips<Shape>,
+    grip_points: Vec<Point>,
     /// Picked in the canvas's context menu; the app runs it.
     pub picked: Option<Action>,
     /// Array mode ("Create array…"): the item and the pad (pin) it copies.
@@ -171,21 +174,6 @@ pub struct ItemEditor<'a> {
     pub message: &'a mut Option<String>,
     save_copy: &'a mut bool,
     pub tab: &'a mut ItemTab,
-}
-
-/// A handle drag of a graphic: as it was, the handle, its offset from the pointer, the
-/// undo group, the snap points (taken at the start) and whether it moved yet.
-struct ShapeDrag {
-    index: Id,
-    original: Shape,
-    grip: view::handles::Grip,
-    offset: Point,
-    group: u64,
-    points: Vec<Point>,
-    moved: bool,
-    start: egui::Pos2,
-    /// Where the handle is (snapped), once it moved: for the position readout.
-    at: Option<Point>,
 }
 
 /// An array's slots (or why it can't be made), the names in use, the copies to preview and
@@ -367,7 +355,8 @@ impl ItemTab {
             text_drag: false,
             text_edit: Default::default(),
             grip_hover: None,
-            grip_drag: None,
+            grips: Default::default(),
+            grip_points: Vec::new(),
             picked: None,
             array: None,
             array_pads: ArrayForm::new(false),
@@ -731,8 +720,7 @@ impl ItemEditor<'_> {
             self.tab.canvas.request_fit();
         }
         let placing = self.tab.placer.position().filter(|_| self.tab.canvas.cursor_world.is_some());
-        let dragged =
-            self.tab.grip_drag.as_ref().and_then(|d| d.at).or_else(|| self.tab.it.drag_position()).or(placing);
+        let dragged = self.tab.grips.position().or_else(|| self.tab.it.drag_position()).or(placing);
         let it = &self.tab.it;
         toolbar::canvas_readout(ui, rect, self.tab.canvas.cursor_world, dragged, it.step(), it.snaps());
     }
@@ -995,86 +983,43 @@ impl ItemEditor<'_> {
     /// snapping to points, then 0°/45°/90°, then the grid; see [`handles::snap_handle`]). A double click on a polygon corner deletes
     /// it. Returns whether the pointer input went to a handle, and an error.
     fn graphic_handles(&mut self, ui: &egui::Ui, response: &egui::Response, item: Item) -> (bool, Option<String>) {
-        use view::handles;
-        let tol = (6.0 / self.tab.canvas.camera.zoom * 1e6) as Coord;
-        let (pos, pressed, down) =
-            ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
-        let canvas = &self.tab.canvas;
-        let world = |p: egui::Pos2| {
-            let [x, y] = canvas.screen_to_world(p);
-            Point::mm(x, y)
-        };
-        if let Some(d) = &mut self.tab.grip_drag {
-            if !down {
-                if d.moved {
-                    self.lib.doc.close_group();
-                }
-                self.tab.grip_drag = None;
-                return (true, None);
-            }
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            ui.ctx().request_repaint();
-            let Some(pos) = pos else { return (true, None) };
-            if !d.moved && pos.distance(d.start) < 4.0 {
-                return (true, None);
-            }
-            d.moved = true;
-            let raw = world(pos) + d.offset;
-            let grid = self.tab.it.snap(raw);
-            let on = match view::measure::snap(raw, grid, d.points.iter().copied(), None, tol, true) {
-                (q, true) => Some(q),
-                _ => None,
-            };
-            let neighbours = handles::shape_neighbours(&d.original, d.grip);
-            let p = handles::snap_handle(raw, grid, on, &neighbours, tol, self.tab.it.keys);
-            d.at = Some(p);
-            let Some(shape) = handles::shape_moved(&d.original, d.grip, p) else { return (true, None) };
-            let index = d.index;
-            let r = view::item::update_item(&mut self.lib.doc, item, Some(d.group), |c| set_graphic(c, index, shape));
-            self.tab.view.sync(&self.lib.doc);
-            return (true, r.err());
-        }
+        use view::grips::GripEdit;
         let target = match self.tab.it.selection.as_slice() {
             [Elem::Graphic(i)] if self.tab.it.is_idle() => {
                 self.tab.view.content().and_then(|c| graphic(c, *i)).cloned().map(|g| (*i, g))
             }
             _ => None,
         };
-        let Some((index, shape)) = target else {
-            self.tab.grip_hover = None;
-            return (false, None);
-        };
-        let hs = handles::shape_handles(&shape);
-        let at = pos.filter(|_| response.hovered()).map(world);
-        let hit = at.and_then(|p| handles::hit(&hs, p, tol));
-        self.tab.grip_hover = hit.map(|h| (index, h.grip));
-        canvas::draw_handles(ui, &self.tab.canvas, response.rect, &hs, hit.map(|h| h.grip));
-        let Some(h) = hit else { return (false, None) };
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-        if response.double_clicked() {
-            if !h.is_corner() {
+        let input = canvas::grip_input(ui, response, &self.tab.canvas, self.tab.it.keys);
+        let (it, points) = (&self.tab.it, &self.tab.grip_points);
+        let out = self.tab.grips.pointer(target.as_ref().map(|(_, g)| g), &input, |raw| {
+            let grid = it.snap(raw);
+            let on = match view::measure::snap(raw, grid, points.iter().copied(), None, input.tol, true) {
+                (q, true) => Some(q),
+                _ => None,
+            };
+            (grid, on)
+        });
+        self.tab.grip_hover = target.as_ref().zip(out.hot).map(|((index, _), grip)| (*index, grip));
+        canvas::show_grips(ui, &self.tab.canvas, response.rect, &out);
+        if out.started {
+            self.tab.grip_points = self.tab.view.content().map(|c| c.snap_points()).unwrap_or_default();
+        }
+        let (step, group) = match out.edit {
+            Some(GripEdit::Step(shape, group)) => (shape, Some(group)),
+            Some(GripEdit::Replace(shape)) => (shape, None),
+            Some(GripEdit::End) => {
+                self.lib.doc.close_group();
                 return (true, None);
             }
-            self.tab.grip_hover = None;
-            return (true, self.delete_corner(item, index, h.grip).err());
-        }
-        if pressed && let (Some(p), Some(start)) = (at, pos) {
-            let points = self.tab.view.content().map(|c| c.snap_points()).unwrap_or_default();
-            let group = view::interaction::new_group();
-            self.tab.grip_drag = Some(ShapeDrag {
-                index,
-                original: shape,
-                grip: h.grip,
-                offset: h.pos - p,
-                group,
-                points,
-                moved: false,
-                start,
-                at: None,
-            });
-            return (true, None);
-        }
-        (false, None)
+            Some(GripEdit::Refused(e)) => return (true, Some(e)),
+            None => return (out.took, None),
+        };
+        // The graphic stays selected while its handle is dragged.
+        let Some((index, _)) = target else { return (true, None) };
+        let r = view::item::update_item(&mut self.lib.doc, item, group, |c| set_graphic(c, index, step));
+        self.tab.view.sync(&self.lib.doc);
+        (true, r.err())
     }
 
     fn delete_corner(&mut self, item: Item, index: Id, grip: view::handles::Grip) -> Result<(), String> {

@@ -1522,12 +1522,18 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   Rectangles keep their shape (corner: opposite corner fixed, edge: moves); "Convert to
   polygon" in the context menu. Lines: both ends. Circles: a radius handle. Arcs: both
   ends (centre and radius fixed, the sweep changes) and a midpoint (radius changes, the
-  ends stay put). The app (`corner_handles`) runs a drag
-  as `Update`s in one undo group from the original object, on the board snapping like
-  Measure (a `BoardSnap` built once per drag), on sheets to the grid; `handles::snap_handle`: object points, else
-  `align` (0°/45°/90° from the neighbours within the tolerance, a crossing of two first,
-  along the line from the grid point), else the grid; `SnapKeys` as everywhere. The
-  library editor does the same in `ItemEditor::graphic_handles` with `update_item`.
+  ends stay put). The drag is one state machine, `view::grips::Grips<T>` (`T: Gripped`:
+  an `Object` on the board and sheets, a `Shape` in the library editors): the shell
+  gives it the pointer (`GripInput`, from `canvas::grip_input`) and a snap function,
+  and carries out the `GripEdit` it gets back (`Step` in the drag's undo group, always
+  made from the object as it was; `End` closes the group; `Replace` for a corner
+  double-clicked away; `Refused`); `canvas::show_grips` draws the handles and sets the
+  cursor. The callers differ only in target, snap points and how they apply:
+  `corner_handles` (the board snaps like Measure, a `BoardSnap` built when the drag
+  starts; sheets to the grid) and `ItemEditor::graphic_handles` (`update_item`).
+  `handles::snap_handle`: object points, else `align` (0°/45°/90° from the neighbours
+  within the tolerance, a crossing of two first, along the line from the grid point),
+  else the grid; `SnapKeys` as everywhere. Tests: `view/tests/all/grips.rs`.
 - `array`: "Create array…" (⌘⇧D, context and Edit menu) on one selected pad or pin.
   `slots` lays out Linear, Dual row (the second row 90° counterclockwise of the first's
   direction, running back: numbers go round counterclockwise), Grid (selected pad top
@@ -2195,8 +2201,7 @@ selections, tabs, panel state) or reach for egui.
   `toolbar::canvas_readout` at each editor canvas's bottom right (not the previews'), in
   the proportional body font; while dragging it shows, in the strong text colour, the
   dragged position instead (`Interaction::drag_position`: the grabbed object's anchor
-  plus the snapped offset; a handle drag's snapped point, `GripDrag::at` /
-  `ShapeDrag::at`; every tool's but Select's snapped cursor, `position()` of `SchPlacer`,
+  plus the snapped offset; a handle drag's snapped point, `Grips::position`; every tool's but Select's snapped cursor, `position()` of `SchPlacer`,
   `PcbPlacer` and `Placer`, only on the canvas under the pointer), `Unit::cursor_decimals` (mm 2, mil 1, in 3). A unit change
   (status bar or settings: `units::set_unit` only) is caught after the frame, which
   saves the settings and rounds every editor's grid (`PcbApp::round_grids`).

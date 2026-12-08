@@ -180,8 +180,11 @@ pub(crate) struct Pane {
     pub text_drag: bool,
     /// The corner handle under the pointer (board: a selected zone, keepout or drawing).
     pub grip_hover: Option<(ObjectId, view::handles::Grip)>,
-    /// A corner handle being dragged.
-    pub grip_drag: Option<GripDrag>,
+    /// The handles of the selected object and a drag of one.
+    pub grips: view::grips::Grips<Object>,
+    /// What a dragged handle snaps to (the board's points, taken when the drag began;
+    /// a sheet snaps to the grid).
+    grip_snap: Option<view::measure::BoardSnap>,
     /// The list a long press opened of what lies under the pointer.
     pub pick: Option<PickMenu>,
     /// When and where (screen) the last press of a board tool was: a second one soon
@@ -199,26 +202,21 @@ pub(crate) struct PickMenu {
 /// How long a press without moving takes to open the [`PickMenu`] (seconds).
 const LONG_PRESS: f64 = 0.5;
 
-/// A corner handle drag: the object as it was, the handle, its offset from the pointer,
-/// the undo group, the snap points (built once at the start; the board's, a sheet snaps to
-/// the grid) and whether it moved yet.
-pub(crate) struct GripDrag {
-    original: Object,
-    grip: view::handles::Grip,
-    offset: Point,
-    group: u64,
-    snap: Option<view::measure::BoardSnap>,
-    moved: bool,
-    start: egui::Pos2,
-    /// Where the handle is (snapped), once it moved: for the position readout.
-    at: Option<Point>,
-}
-
 impl Pane {
     fn new(view: ViewId) -> Self {
         let it = Interaction::for_view(view.kind());
         let canvas = Canvas::new(view::view::editor_of(view.kind()), (it.grid as f64 / 1e6) as f32);
-        Pane { view, canvas, it, text_drag: false, grip_hover: None, grip_drag: None, pick: None, last_press: None }
+        Pane {
+            view,
+            canvas,
+            it,
+            text_drag: false,
+            grip_hover: None,
+            grips: Default::default(),
+            grip_snap: None,
+            pick: None,
+            last_press: None,
+        }
     }
 }
 
@@ -6541,7 +6539,7 @@ impl<'a> TreeBehavior<'a> {
             ViewKind::Board => self.pcb.position(),
         }
         .filter(|_| pane.canvas.cursor_world.is_some());
-        let dragged = pane.grip_drag.as_ref().and_then(|d| d.at).or_else(|| pane.it.drag_position()).or(placing);
+        let dragged = pane.grips.position().or_else(|| pane.it.drag_position()).or(placing);
         toolbar::canvas_readout(ui, rect, pane.canvas.cursor_world, dragged, pane.it.step(), pane.it.snaps());
         if (pane.it.grid, pane.it.fine, pane.it.snap) != (grid, fine, snap) {
             self.panes.share_grid(view);
@@ -8146,85 +8144,39 @@ fn corner_handles(
     doc: &mut DocCore,
     board: bool,
 ) -> (bool, Option<String>) {
-    use view::handles;
-    let nm_per_pt = 1e6 / pane.canvas.camera.zoom;
-    let tol = (6.0 * nm_per_pt) as Coord;
-    let (pos, pressed, down) =
-        ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_pressed(), i.pointer.primary_down()));
-    let world = |p: egui::Pos2| {
-        let [x, y] = pane.canvas.screen_to_world(p);
-        Point::mm(x, y)
-    };
-    if let Some(d) = &mut pane.grip_drag {
-        if !down {
-            if d.moved {
-                doc.close_group();
-            }
-            pane.grip_drag = None;
-            return (true, None);
-        }
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        ui.ctx().request_repaint();
-        let Some(pos) = pos else { return (true, None) };
-        if !d.moved && pos.distance(d.start) < 4.0 {
-            return (true, None);
-        }
-        d.moved = true;
-        let raw = world(pos) + d.offset;
-        // Pads, corners and track ends, else 0°/45°/90° to the neighbours, else the grid.
-        let grid = pane.it.snap(raw);
-        let on = match &d.snap {
-            Some(snap) => Some(snap.snap(raw, grid, tol, true)).filter(|s| s.1).map(|s| s.0),
-            None => None,
-        };
-        let neighbours = handles::neighbours(&d.original, d.grip);
-        let p = handles::snap_handle(raw, grid, on, &neighbours, tol, pane.it.keys);
-        d.at = Some(p);
-        let Some(o) = handles::moved(&d.original, d.grip, p) else { return (true, None) };
-        let err = doc.execute_grouped(Command::Update { objects: vec![o] }, Some(d.group)).err().map(|e| e.to_string());
-        return (true, err);
-    }
+    use view::grips::GripEdit;
     let target = match pane.it.selection.as_slice() {
-        [id] if pane.it.is_idle() => doc.project().get(*id).filter(handles::has_handles).map(|o| (*id, o)),
+        [id] if pane.it.is_idle() => doc.project().get(*id).filter(view::handles::has_handles).map(|o| (*id, o)),
         _ => None,
     };
-    let Some((id, obj)) = target else {
-        pane.grip_hover = None;
-        return (false, None);
-    };
-    let hs = handles::handles(&obj);
-    let at = pos.filter(|_| response.hovered()).map(world);
-    let hit = at.and_then(|p| handles::hit(&hs, p, tol));
-    pane.grip_hover = hit.map(|h| (id, h.grip));
-    canvas::draw_handles(ui, &pane.canvas, response.rect, &hs, hit.map(|h| h.grip));
-    let Some(h) = hit else { return (false, None) };
-    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
-    if response.double_clicked() {
-        if !h.is_corner() {
-            return (true, None);
+    let input = canvas::grip_input(ui, response, &pane.canvas, pane.it.keys);
+    let (it, snap) = (&pane.it, &pane.grip_snap);
+    let out = pane.grips.pointer(target.as_ref().map(|(_, o)| o), &input, |raw| {
+        // Pads, corners and track ends, else the grid.
+        let grid = it.snap(raw);
+        let on = snap.as_ref().map(|s| s.snap(raw, grid, input.tol, true)).filter(|s| s.1).map(|s| s.0);
+        (grid, on)
+    });
+    pane.grip_hover = target.as_ref().zip(out.hot).map(|((id, _), grip)| (*id, grip));
+    canvas::show_grips(ui, &pane.canvas, response.rect, &out);
+    if out.started {
+        pane.grip_snap = board.then(|| view::measure::BoardSnap::build(doc.project(), doc.revision));
+    }
+    if !pane.grips.is_dragging() {
+        pane.grip_snap = None;
+    }
+    let update = |o| Command::Update { objects: vec![o] };
+    let err = match out.edit {
+        Some(GripEdit::Step(o, group)) => doc.execute_grouped(update(o), Some(group)).err().map(|e| e.to_string()),
+        Some(GripEdit::Replace(o)) => doc.execute(update(o)).err().map(|e| e.to_string()),
+        Some(GripEdit::End) => {
+            doc.close_group();
+            None
         }
-        let err = handles::without_corner(&obj, h.grip)
-            .and_then(|o| doc.execute(Command::Update { objects: vec![o] }).map(|_| ()).map_err(|e| e.to_string()))
-            .err();
-        pane.grip_hover = None;
-        return (true, err);
-    }
-    if pressed && let (Some(p), Some(start)) = (at, pos) {
-        let snap = board.then(|| view::measure::BoardSnap::build(doc.project(), doc.revision));
-        let group = view::interaction::new_group();
-        pane.grip_drag = Some(GripDrag {
-            original: obj,
-            grip: h.grip,
-            offset: h.pos - p,
-            group,
-            snap,
-            moved: false,
-            start,
-            at: None,
-        });
-        return (true, None);
-    }
-    (false, None)
+        Some(GripEdit::Refused(e)) => Some(e),
+        None => None,
+    };
+    (out.took, err)
 }
 
 /// "; N nets were renamed" for the status after a move to another sheet.

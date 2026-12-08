@@ -8,6 +8,7 @@ mod findings;
 mod footprint_fields;
 mod frames;
 mod gerber;
+mod grips;
 mod interaction;
 mod keepouts;
 mod layers;
