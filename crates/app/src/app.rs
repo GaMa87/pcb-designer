@@ -4054,15 +4054,13 @@ impl WindowCtx<'_> {
         if action == Action::MoveTabToWindow {
             return self.move_tab(None, None);
         }
-        // What is about the project as a whole is the first window's to do.
+        // What is about the project as a whole is its main window's to do (the settings
+        // go there by themselves, raising it: `show_settings`).
         if !self.lead() {
             let for_lead = match action {
-                Action::New
-                | Action::NewWindow
-                | Action::Open
-                | Action::Settings
-                | Action::ExportGerber
-                | Action::ExportSchematicPdf => true,
+                Action::New | Action::NewWindow | Action::Open | Action::ExportGerber | Action::ExportSchematicPdf => {
+                    true
+                }
                 // A library's tab saves its library, here.
                 Action::Save | Action::SaveAs => self.win.focus.item().is_none(),
                 _ => false,
@@ -7815,7 +7813,7 @@ impl WindowCtx<'_> {
                 self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
             }
             Some(to) => {
-                if last && self.first() {
+                if last && self.lead() {
                     return self.set_status("The main window's only tab stays in it");
                 }
                 let Some(moved) = self.take_tab(tab) else { return };
@@ -8575,9 +8573,8 @@ impl WindowCtx<'_> {
         self.recovery_ui(&ctx);
         if lead {
             self.import_report_ui(&ctx);
-            // A dialog that another window of the project asked for (open, save; the
-            // settings, which only the first shows) shows here: this window comes to the
-            // front, or it is missed.
+            // A dialog that another window of the project asked for (open, save, the
+            // settings) shows here: this window comes to the front, or it is missed.
             let dialog = self.win.ask.is_some()
                 || self.win.name_prompt.is_some()
                 || (self.app.settings_in == self.win.id && self.app.settings_win.open)
