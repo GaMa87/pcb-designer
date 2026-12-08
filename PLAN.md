@@ -3013,10 +3013,14 @@ defers.
     script), `proj: ProjectState` (the session, outputs, recovery slot, remembered tool
     settings) and `win: WindowState` (tiles, `ViewSet`, panes, placing tools, panels,
     dialogs, status). A new field goes where "would two windows of one project
-    disagree about it?" says. All methods are still `PcbApp`'s; next they move to a
-    context borrowed per window and frame (`{app, proj, win}`, the same field paths),
-    so that there can be several of `proj` and of `win`; MCP's "which project" is
-    "which session".
+    disagree about it?" says. Nearly all methods are `WindowCtx`'s (`{app, proj, win}`
+    borrowed for one window's turn: `PcbApp::ctx`), not `PcbApp`'s, so the same code
+    runs for any window of any project once there are several of `proj` and `win`.
+    Callbacks kept for later (`Then`, `OnAsk`, `confirm_discard`'s) take
+    `&mut WindowCtx<'_>`: write them as closures (`|a| a.export_gerber()`), a method
+    path (`Self::export_gerber`) is tied to one lifetime and doesn't fit. Next: the
+    frame (`WindowCtx::ui`) split into a process tick, a project tick and the window's
+    drawing; then a second viewport. MCP's "which project" is "which session".
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so

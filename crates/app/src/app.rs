@@ -345,10 +345,10 @@ fn open_of_ref(item: ItemRef) -> Open {
 
 /// Runs after a save that waited for a file dialog: what the save interrupted (an
 /// export, closing, opening another project).
-type Then = Box<dyn FnOnce(&mut PcbApp)>;
+type Then = Box<dyn FnOnce(&mut WindowCtx<'_>)>;
 
 /// Runs when a modal [`crate::ask::Prompt`] is answered.
-type OnAsk = Box<dyn FnOnce(&mut PcbApp, crate::ask::Answer)>;
+type OnAsk = Box<dyn FnOnce(&mut WindowCtx<'_>, crate::ask::Answer)>;
 
 /// Result of a save attempt: saved synchronously, opened a Save As file dialog (which
 /// runs `then` when answered), or failed / blocked by another open file dialog.
@@ -700,7 +700,7 @@ impl PcbApp {
         let sch = SchPlacer::default();
         let pcb = PcbPlacer::default();
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
-        let mut app = Self {
+        let mut me = Self {
             app: AppState {
                 egui_ctx: cc.egui_ctx.clone(),
                 recover: Vec::new(),
@@ -785,6 +785,7 @@ impl PcbApp {
                 title_bar: Default::default(),
             },
         };
+        let mut app = me.ctx();
         match opts.script.as_deref().map(Script::parse) {
             Some(Ok(mut s)) => {
                 if !opts.show.is_empty() {
@@ -899,9 +900,25 @@ impl PcbApp {
             }
             None => {}
         }
-        app
+        me
     }
 
+    /// The window at work, with its project and what the process shares.
+    fn ctx(&mut self) -> WindowCtx<'_> {
+        WindowCtx { app: &mut self.app, proj: &mut self.proj, win: &mut self.win }
+    }
+}
+
+/// One window of a project at work: what its methods (nearly everything the app does)
+/// reach. Borrowed per window and frame, so that there can be several windows and
+/// projects.
+struct WindowCtx<'a> {
+    app: &'a mut AppState,
+    proj: &'a mut ProjectState,
+    win: &'a mut WindowState,
+}
+
+impl WindowCtx<'_> {
     /// The schematic sheet being worked on: the active view's, else the one shown last.
     fn sheet_view(&self) -> ViewId {
         let doc = &self.doc();
@@ -1535,7 +1552,7 @@ impl PcbApp {
         title: impl Into<String>,
         description: impl Into<String>,
         ok: impl Into<String>,
-        then: impl FnOnce(&mut Self) + 'static,
+        then: impl FnOnce(&mut WindowCtx<'_>) + 'static,
     ) {
         self.show_ask(crate::ask::Prompt::confirm(
             title,
@@ -1551,7 +1568,7 @@ impl PcbApp {
 
     /// Ask to save unsaved project changes, then run `then` once saved or discarded
     /// (does nothing if cancelled or saving fails).
-    fn confirm_discard(&mut self, then: impl FnOnce(&mut Self) + 'static) {
+    fn confirm_discard(&mut self, then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
         if !self.doc().is_modified() {
             return then(self);
         }
@@ -1596,7 +1613,7 @@ impl PcbApp {
 
     /// Ask where to open `name`: runs `then(self, new_window)` unless cancelled. A blank
     /// window (a new project nothing was done to) or the browser simply reuses this one.
-    fn ask_open_where(&mut self, name: &str, then: impl FnOnce(&mut Self, bool) + 'static) {
+    fn ask_open_where(&mut self, name: &str, then: impl FnOnce(&mut WindowCtx<'_>, bool) + 'static) {
         if cfg!(target_arch = "wasm32") || self.is_blank() {
             return then(self, false);
         }
@@ -1745,7 +1762,7 @@ impl PcbApp {
 
     /// An agent's project import: replaces the project unless the user cancels.
     fn agent_replace_project(&mut self, import: kicad::ProjectImport, reply: mcp::host::Responder) {
-        let apply = |a: &mut Self, import: kicad::ProjectImport, reply: mcp::host::Responder| {
+        let apply = |a: &mut WindowCtx<'_>, import: kicad::ProjectImport, reply: mcp::host::Responder| {
             let out = mcp::host::project_import_reply(&import.report);
             let name = import.project.name.clone();
             a.open_import(std::path::Path::new(&name), import);
@@ -1999,7 +2016,7 @@ impl PcbApp {
     /// first). Design rule violations are reported in Messages but don't stop it.
     fn export_gerber(&mut self) {
         if self.doc().path.is_none() {
-            self.save(false, Some(Box::new(Self::export_gerber)));
+            self.save(false, Some(Box::new(|a| a.export_gerber())));
             return;
         }
         match view::export::gerber(self.doc_mut()) {
@@ -2022,7 +2039,7 @@ impl PcbApp {
     /// project first).
     fn export_schematic_pdf(&mut self) {
         if self.doc().path.is_none() {
-            self.save(false, Some(Box::new(Self::export_schematic_pdf)));
+            self.save(false, Some(Box::new(|a| a.export_schematic_pdf())));
             return;
         }
         match view::export::schematic_pdf(self.doc_mut()) {
@@ -2665,7 +2682,7 @@ impl PcbApp {
     }
 
     /// Ask to save a library's changes; like [`Self::confirm_discard`].
-    fn confirm_discard_library(&mut self, key: u64, then: impl FnOnce(&mut Self) + 'static) {
+    fn confirm_discard_library(&mut self, key: u64, then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
         if key == PROJECT_LIB {
             return then(self);
         }
@@ -3838,7 +3855,7 @@ impl PcbApp {
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
-    fn confirm_sheet_delete(&mut self, ids: &[ObjectId], then: impl FnOnce(&mut Self) + 'static) {
+    fn confirm_sheet_delete(&mut self, ids: &[ObjectId], then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
         let s = &self.doc().project().schematic;
         let full: Vec<String> = ids
             .iter()
@@ -5838,7 +5855,7 @@ impl PcbApp {
         loop {
             let Some(flow) = self.win.closing.as_mut() else { return };
             let Some(next) = flow.to_save.pop_front() else { break };
-            let then: Then = Box::new(Self::continue_close);
+            let then: Then = Box::new(|a| a.continue_close());
             let outcome = match next {
                 Unsaved::Project if self.doc().is_modified() => self.save(false, Some(then)),
                 Unsaved::Library(key) if self.loaded_ref(key).is_some_and(|l| l.lib.is_modified()) => {
@@ -6694,7 +6711,7 @@ impl<'a> TreeBehavior<'a> {
 impl Behavior<Tab> for TreeBehavior<'_> {
     fn tab_title_for_pane(&mut self, tab: &Tab) -> WidgetText {
         match tab {
-            Tab::View(view) => PcbApp::view_title(self.project.lib.doc.project(), *view).into(),
+            Tab::View(view) => WindowCtx::view_title(self.project.lib.doc.project(), *view).into(),
             Tab::Item(id) => {
                 let Some((l, t)) = self.lib_of(*id).and_then(|l| Some((l, l.tab(*id)?))) else {
                     return "".into();
@@ -6958,6 +6975,26 @@ impl eframe::App for PcbApp {
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.ctx().raw_input(raw);
+    }
+
+    fn on_exit(&mut self) {
+        self.ctx().on_exit();
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.ctx().handle_close(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.ctx().ui(ui, frame);
+    }
+}
+
+/// The frame.
+impl WindowCtx<'_> {
+    /// Events from outside the window: the native menu's picks, the dev script's steps.
+    fn raw_input(&mut self, raw: &mut egui::RawInput) {
         #[cfg(target_os = "macos")]
         for picked in self.app.native_menu.picked() {
             match picked {
@@ -6994,10 +7031,6 @@ impl eframe::App for PcbApp {
         if let Err(e) = self.app.settings.save_changes_always(&mut self.app.settings_base, &["last_project"]) {
             log::warn!("settings not saved: {e}");
         }
-    }
-
-    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.handle_close(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
