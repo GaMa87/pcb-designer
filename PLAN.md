@@ -2125,10 +2125,18 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `draw` notes a dragged tab past `tab_drag::outside` (24 pt margin) before the tree's
   `ui`; `TreeBehavior::tearing_off` hides egui_tiles' drop preview (`paint_drag_preview`)
   and adds "→ new window" to the dragged label (`drag_ui`, held at the window's edge).
+  Every window records where it is on the screen and when it last got the keyboard
+  (`ProjectState::placed`, in `begin_frame`); `tab_drag::window_at` finds the project's
+  window under the pointer (the one used last where they overlap; another app's window
+  on top isn't known). The source publishes `ProjectState::tab_drag` and wakes that
+  window, which draws the tab group under the pointer outlined and the tab's name
+  (`tab_drop_ui`, after the tree; falls back to the group of its tab worked on).
   On release egui_tiles has already put the tab back at the nearest place (its drop
-  ignores whether the pointer is inside), then `Deferred::TearOff` → `tear_off` moves it
-  to a new window whose top left is the drop minus `GRAB`, from the window's
-  `inner_rect` (`None` on Wayland: the system places it).
+  ignores whether the pointer is inside), then `Deferred::TearOff` → `tear_off`:
+  `Drop::Window` goes through `move_tab` with `MovedTab::dropped_at`, which `put_tab`
+  turns into the group there (`tab_group_at`); `Drop::NewWindow` opens a window whose
+  top left is the drop minus `GRAB`, from the window's `inner_rect` (`None` on Wayland:
+  the system places it, and no other window can be found).
 - Windows are numbered (`WindowState::number`, 1 for the first; `ProjectState::windows`
   lists the open ones with numbers, rebuilt by `follow_windows`): the title gets
   " — Window N" (`window_name`), the tab menu's "Move to window" lists the others.
@@ -3206,11 +3214,8 @@ defers.
     layout and button state in one global the subclass reads: it would become a map by
     `HWND`. Can't be built on macOS (`ring` wants the Windows SDK headers); do it on
     Windows. New windows open at a fixed size.
-  - A tab dropped onto another window of the project should go there (now it opens a new
-    window over it): the source knows the screen point; the windows would publish their
-    `inner_rect`s, the one under it (most recently focused when they overlap) draws a
-    drop indicator while woken by the source, and the drop goes through `moved_tabs`
-    with the tab group under the pointer.
+  - A tab dropped onto another window goes into a tab group, not a split; the target
+    isn't raised while hovered.
   - Dialogs of the project and the process (settings, unsaved changes, where to open,
     the import report, recovery) show in the first window, wherever they were asked
     for; it comes to the front when one opens while another window has the keyboard

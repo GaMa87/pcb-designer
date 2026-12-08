@@ -435,9 +435,8 @@ enum Deferred {
     Close(Tab),
     /// "Move to new window" (`None`) or "Move to window" in a tab's menu.
     MoveTab(Tab, Option<egui::ViewportId>),
-    /// A tab was dragged out of the window and dropped: into a new window, at this
-    /// screen position if known.
-    TearOff(Tab, Option<egui::Pos2>),
+    /// A tab was dragged out of the window and dropped.
+    TearOff(Tab, tab_drag::Drop),
     /// A sheet symbol was double-clicked: open its sheet.
     EnterSheet(Id),
     Gerber(GerberAct),
@@ -524,6 +523,8 @@ struct MovedTab {
     gerber: Option<Box<GerberPane>>,
     /// A simulation's plot views: its plot, its spectrum's, and whether it shows one.
     plots: Option<(Option<PlotState>, Option<PlotState>, bool)>,
+    /// Dropped here (on the screen): it goes into the tab group under it.
+    dropped_at: Option<egui::Pos2>,
 }
 
 /// `v` for the windows' callbacks to share.
@@ -553,6 +554,8 @@ struct AppState {
     /// The window that has the keyboard, or had it last: the native menu's commands
     /// are for it.
     focused: egui::ViewportId,
+    /// Counts the windows getting the keyboard (`ProjectState::placed`).
+    focus_seq: u64,
     /// Key equivalents picked in the native menu for a window that is not the first:
     /// it takes them as its input (the first gets them from the backend).
     menu_keys: Vec<egui::Event>,
@@ -614,6 +617,12 @@ struct ProjectState {
     /// The windows where an interaction is going on (a drag, a route): connectivity and
     /// agents wait for all of them.
     busy: HashSet<egui::ViewportId>,
+    /// Where each window is on the screen (points, `None` where the system doesn't say)
+    /// and when it last got the keyboard (`AppState::focus_seq`): which window a tab
+    /// dragged out of another is over.
+    placed: HashMap<egui::ViewportId, (Option<egui::Rect>, u64)>,
+    /// A tab dragged out of a window over another: that one shows where it would go.
+    tab_drag: Option<tab_drag::TabDrag>,
     /// The project's windows, the first included, with their numbers (to wake them,
     /// and to move tabs there).
     windows: Vec<(egui::ViewportId, u64)>,
@@ -840,6 +849,7 @@ impl PcbApp {
                 window_count: 0,
                 close_windows: false,
                 focused: egui::ViewportId::ROOT,
+                focus_seq: 0,
                 menu_keys: Vec::new(),
                 style_epoch: 0,
                 egui_ctx: cc.egui_ctx.clone(),
@@ -866,6 +876,8 @@ impl PcbApp {
                 lead_cmds: Vec::new(),
                 selected: None,
                 busy: HashSet::new(),
+                placed: HashMap::new(),
+                tab_drag: None,
                 windows: vec![(egui::ViewportId::ROOT, 1)],
                 marks: 0,
                 other_windows: Vec::new(),
@@ -6296,8 +6308,9 @@ struct TreeBehavior<'a> {
     sim_shown: bool,
     /// The project's other windows, to move a tab to (their names in the menu).
     windows: Vec<(egui::ViewportId, String)>,
-    /// A tab is dragged outside the window: no drop preview inside it.
-    tearing_off: bool,
+    /// A tab is dragged outside the window, to where (its label says): no drop preview
+    /// inside it.
+    tearing_off: Option<String>,
 }
 
 /// The operating point of a part with more than two pins, as a tooltip at the pointer:
@@ -7085,8 +7098,8 @@ impl Behavior<Tab> for TreeBehavior<'_> {
             ui.horizontal(|ui| {
                 ui.label(title);
                 // Held at the window's edge while the pointer is outside it.
-                if self.tearing_off {
-                    ui.colored_label(theme::text_dim(), "→ new window");
+                if let Some(to) = &self.tearing_off {
+                    ui.colored_label(theme::text_dim(), to);
                 }
             });
         });
@@ -7101,7 +7114,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
     ) {
         // Outside the window the tab leaves it: no place in here is shown.
         // (The rest is egui_tiles' own preview.)
-        if self.tearing_off {
+        if self.tearing_off.is_some() {
             return;
         }
         let stroke = self.drag_preview_stroke(visuals);
@@ -7312,6 +7325,10 @@ impl PcbApp {
             }
         }
         proj.busy.retain(open);
+        proj.placed.retain(|id, _| open(id));
+        if proj.tab_drag.as_ref().is_some_and(|d| !open(&d.from) || !open(&d.to)) {
+            proj.tab_drag = None;
+        }
         app.pointer_filters.retain(|id, _| open(id));
         if !open(&app.focused) {
             app.focused = egui::ViewportId::ROOT;
@@ -7513,9 +7530,20 @@ impl WindowCtx<'_> {
         }
     }
 
-    /// `tab` dropped outside the window: into a new window, its tab bar at the drop
-    /// (`at`, on the screen) where the system says where windows are.
-    fn tear_off(&mut self, tab: Tab, at: Option<egui::Pos2>) {
+    /// `tab` dropped outside the window: into the window it was dropped on, else into a
+    /// new window, its tab bar at the drop where the system says where windows are.
+    fn tear_off(&mut self, tab: Tab, drop: tab_drag::Drop) {
+        let at = match drop {
+            tab_drag::Drop::NewWindow(at) => at,
+            tab_drag::Drop::Window(to, at) => {
+                let before = self.app.moved_tabs.len();
+                self.move_tab(Some(tab), Some(to));
+                if let Some((_, moved)) = self.app.moved_tabs.get_mut(before) {
+                    moved.dropped_at = Some(at);
+                }
+                return;
+            }
+        };
         let before = self.app.new_windows.len();
         self.move_tab(Some(tab), None);
         if let Some(win) = self.app.new_windows.get_mut(before) {
@@ -7526,6 +7554,65 @@ impl WindowCtx<'_> {
                 fullscreen: false,
             });
         }
+    }
+
+    /// A point on the screen in this window's points (`None` where the system doesn't
+    /// say where windows are).
+    fn on_screen_to_window(&self, at: egui::Pos2) -> Option<egui::Pos2> {
+        let origin = self.proj.placed.get(&self.win.id)?.0?.min;
+        Some(at - origin.to_vec2())
+    }
+
+    /// The tab group at `at` (window points), as laid out last frame.
+    fn tab_group_at(&self, at: egui::Pos2) -> Option<TileId> {
+        let tiles = &self.win.tree.tiles;
+        tiles
+            .iter()
+            .filter(|(_, t)| matches!(t, Tile::Container(Container::Tabs(_))))
+            .map(|(&id, _)| id)
+            .filter(|&id| self.win.tree.root == Some(id) || tiles.parent_of(id).is_some())
+            .find(|&id| tiles.rect(id).is_some_and(|r| r.contains(at)))
+    }
+
+    /// A tab from another window is dragged over this one: the tab group it would go
+    /// into, highlighted, and the tab's name at the pointer.
+    fn tab_drop_ui(&self, ctx: &egui::Context) {
+        let Some(drag) = self.proj.tab_drag.as_ref().filter(|d| d.to == self.win.id) else { return };
+        let Some(at) = self.on_screen_to_window(drag.at) else { return };
+        let group = self.tab_group_at(at).or_else(|| {
+            let near = self.win.tree.tiles.find_pane(&self.tab_worked_on())?;
+            self.win.tree.tiles.parent_of(near)
+        });
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, crate::ids::unique("tab_drop")));
+        if let Some(rect) = group.and_then(|g| self.win.tree.tiles.rect(g)) {
+            let stroke = egui::Stroke::new(2.0, theme::accent());
+            painter.rect(rect, theme::RADIUS, theme::accent().gamma_multiply(0.12), stroke, egui::StrokeKind::Inside);
+        }
+        egui::Area::new(crate::ids::unique("tab_drop_label"))
+            .order(egui::Order::Tooltip)
+            .fixed_pos(at)
+            .pivot(egui::Align2::CENTER_CENTER)
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(&drag.title));
+            });
+    }
+
+    /// Tell the window a tab of this one is dragged over (`drag`), or that it no longer
+    /// is: both draw again.
+    fn publish_tab_drag(&mut self, drag: Option<tab_drag::TabDrag>) {
+        let current = self.proj.tab_drag.as_ref().filter(|d| d.from == self.win.id);
+        if current == drag.as_ref() {
+            return;
+        }
+        let was = current.map(|d| d.to);
+        if was.is_none() && drag.is_none() {
+            return;
+        }
+        for to in was.into_iter().chain(drag.as_ref().map(|d| d.to)) {
+            self.app.egui_ctx.request_repaint_of(to);
+        }
+        self.proj.tab_drag = drag;
     }
 
     /// The tab worked on: the one with the keyboard, else the active view's.
@@ -7542,7 +7629,7 @@ impl WindowCtx<'_> {
     fn take_tab(&mut self, tab: Tab) -> Option<MovedTab> {
         let tile = self.win.tree.tiles.find_pane(&tab)?;
         self.commit_text_edit();
-        let mut moved = MovedTab { tab, pane: None, item: None, gerber: None, plots: None };
+        let mut moved = MovedTab { tab, pane: None, item: None, gerber: None, plots: None, dropped_at: None };
         match tab {
             Tab::View(view) => {
                 // The pane goes along: its camera, grid and selection.
@@ -7585,7 +7672,7 @@ impl WindowCtx<'_> {
     /// Put a tab taken from another window (`take_tab`) into this one, in front and
     /// worked on: next to the tab worked on, or as the first.
     fn put_tab(&mut self, moved: MovedTab) {
-        let MovedTab { tab, pane, item, gerber, plots } = moved;
+        let MovedTab { tab, pane, item, gerber, plots, dropped_at } = moved;
         if let Some(pane) = pane {
             self.win.panes.put(pane);
         }
@@ -7622,7 +7709,8 @@ impl WindowCtx<'_> {
             Some(tile) => tile,
             None => {
                 let near = self.tab_worked_on();
-                insert_tab(&mut self.win.tree, tab, None, &[near])
+                let group = dropped_at.and_then(|at| self.tab_group_at(self.on_screen_to_window(at)?));
+                insert_tab(&mut self.win.tree, tab, group, &[near])
             }
         };
         self.win.tree.make_active(|id, _| id == tile);
@@ -7738,6 +7826,15 @@ impl WindowCtx<'_> {
         }
         let lead = self.lead();
         let focused = ctx.input(|i| i.focused);
+        let became_focused = focused && self.app.focused != self.win.id;
+        if became_focused {
+            self.app.focus_seq += 1;
+        }
+        let placed = self.proj.placed.entry(self.win.id).or_insert((None, 0));
+        placed.0 = ctx.input(|i| i.viewport().inner_rect);
+        if became_focused {
+            placed.1 = self.app.focus_seq;
+        }
         if focused {
             self.app.focused = self.win.id;
         }
@@ -7864,6 +7961,22 @@ impl WindowCtx<'_> {
             .filter(|(_, pointer)| {
                 Action::MoveTabToWindow.available() && tab_drag::outside(ctx.content_rect(), *pointer)
             });
+        // The project's window it is over (and where, on the screen).
+        let over = torn.and_then(|(_, pointer)| {
+            let at = ctx.input(|i| i.viewport().inner_rect)?.min + pointer.to_vec2();
+            let others = self.proj.placed.iter().filter(|(id, _)| **id != self.win.id);
+            let to = tab_drag::window_at(at, others.map(|(id, &(rect, used))| (*id, rect, used)))?;
+            Some((to, at))
+        });
+        let tearing_off = torn.map(|_| match over {
+            Some((to, _)) => {
+                let n = self.proj.windows.iter().find(|w| w.0 == to).map_or(0, |w| w.1);
+                format!("→ {}", window_label(n))
+            }
+            None => "→ new window".to_owned(),
+        });
+        let released = ctx.input(|i| i.pointer.any_released());
+        let mut dragged_title = None;
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
             let mut behavior = TreeBehavior {
                 tab_groups,
@@ -7886,7 +7999,7 @@ impl WindowCtx<'_> {
                 sim: SimUi::of(&mut self.proj.session.sim, &mut self.win.sim),
                 sim_shown,
                 windows,
-                tearing_off: torn.is_some(),
+                tearing_off,
             };
             if self.win.tree.root.is_none() {
                 let shortcut = self.app.keymap.menu_text(ui.ctx(), Action::PanelProject);
@@ -7900,14 +8013,29 @@ impl WindowCtx<'_> {
                 self.win.tree.ui(&mut behavior, ui);
                 // Dropped outside: egui_tiles put it back in the nearest place, and
                 // from there it goes to a new window.
-                if let Some((tab, pointer)) = torn
-                    && ui.input(|i| i.pointer.any_released())
-                {
-                    let window = ui.input(|i| i.viewport().inner_rect).map(|r| r.min);
-                    behavior.deferred.push(Deferred::TearOff(tab, tab_drag::new_window_at(window, pointer)));
+                if let Some((tab, pointer)) = torn {
+                    dragged_title = Some(behavior.tab_title_for_pane(&tab).text().to_owned());
+                    if released {
+                        let drop = match over {
+                            Some((to, at)) => tab_drag::Drop::Window(to, at),
+                            None => {
+                                let window = ui.input(|i| i.viewport().inner_rect).map(|r| r.min);
+                                tab_drag::Drop::NewWindow(tab_drag::new_window_at(window, pointer))
+                            }
+                        };
+                        behavior.deferred.push(Deferred::TearOff(tab, drop));
+                    }
                 }
             }
         });
+        let drag = over.zip(dragged_title).filter(|_| !released).map(|((to, at), title)| tab_drag::TabDrag {
+            from: self.win.id,
+            to,
+            at,
+            title,
+        });
+        self.publish_tab_drag(drag);
+        self.tab_drop_ui(&ctx);
         self.follow_visible_tabs();
         self.update_part_drag(&ctx);
         // The status bar and the settings change the display unit.
@@ -7936,7 +8064,7 @@ impl WindowCtx<'_> {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
                 Deferred::Close(Tab::Item(id)) => self.close_item_tab(id),
                 Deferred::MoveTab(tab, to) => self.move_tab(Some(tab), to),
-                Deferred::TearOff(tab, at) => self.tear_off(tab, at),
+                Deferred::TearOff(tab, drop) => self.tear_off(tab, drop),
                 Deferred::Navigate(from, open) => {
                     if let Some(key) = self.lib_of_tab(from).map(|l| l.key) {
                         self.open_item(key, open, false, true);

@@ -37,9 +37,11 @@ saving, exporting, the settings and quitting are carried out by the project's fi
 window, whichever window the command comes from; the first window closes the others
 when it closes or opens another project. Not in the browser.
 
-You can also drag a tab out of its window: dropped outside the window, it opens in a new
-window there (the tab says "→ new window" while you're outside). A drag that only goes
-a little past the window's edge stays in the window.
+You can also drag a tab out of its window. Dropped onto another window of the project,
+it joins the tab group under the pointer (that window outlines the group while you
+hover it). Dropped anywhere else, it opens in a new window there. While you're outside,
+the tab says where it goes ("→ Window 2", "→ new window"). A drag that only goes a
+little past the window's edge stays in the window.
 
 The other windows are numbered in their title ("Demo — Window 2"). A tab's right-click
 menu has **Move to window** with the project's other windows ("Main window" for the
