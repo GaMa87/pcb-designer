@@ -3105,6 +3105,14 @@ defers.
     `WindowState` takes the root's place, the root OS window is moved to that window's
     frame, the child viewport closes). Costs a visible swap, and the root has our own
     title bar where the others have the system's.
+- Round-rect pads are sharp rectangles for connectivity, clearances and zone fills
+  (`copper::pad_geo`), while the painter and Gerber round them (`fab::pad_outline`): a
+  corner counts as up to 0.41 of its radius more copper than there is. A polygon around
+  the rounded corners was tried and is too slow (`edit_bench`, 10k footprints, 16
+  vertices: connectivity 19 → 34 ms, DRC 20 → 43 ms, zone fill 0.76 → 3.75 s; 8
+  vertices: 25 ms, 28 ms, 1.5 s). Exact and free: a `Geo` that is a polygon with a
+  radius (the inner rectangle grown by the corner radius; distances subtract it, the
+  zone clearance offsets by radius + clearance). About 100 match sites on `Geo`.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (the `font` crate) has Latin only, so
