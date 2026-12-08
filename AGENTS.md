@@ -21,8 +21,7 @@ Work on the branch that is checked out (often `main`); don't create branches.
    (`editor-core`, `view`), where it's unit-testable headless. Integration tests are one
    binary per crate: a new file in `crates/<crate>/tests/all/` needs a `mod` line in its
    `main.rs`. Run one file with `cargo test -p view --test all sheets::`. (Every test
-   binary costs link time and, on macOS, a first-launch check of a second or more;
-   `view/tests/theme.rs` stays separate because it switches the global palette.)
+   binary costs link time and, on macOS, a first-launch check of a second or more.)
 2. Make it green: `cargo test --workspace`, `cargo clippy --workspace --all-targets` with
    zero warnings, and `cargo fmt`. GitHub Actions runs the same on macOS, Linux and
    Windows once main is pushed (`.github/workflows/ci.yml`); keep code portable.
@@ -122,6 +121,8 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
 - **Colours:** canvas palettes live in `view/src/style.rs` (`DARK`, `LIGHT`) and chrome
   in `app/src/theme.rs`. Scenes bake colours when drawn, so a theme switch calls
   `ViewSet::restyle`. Read colours from these files, never as literals in UI code.
+  Nothing has a palette "in effect": drawing code in `view` gets a `style::Style` (a
+  view's, a `Painter`'s `p.style`), the app asks `theme::style(editor)`.
 
 ## egui gotchas
 

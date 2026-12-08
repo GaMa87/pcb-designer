@@ -1208,7 +1208,8 @@ pub fn chevron_paint(painter: &egui::Painter, rect: egui::Rect, open: bool, colo
 
 /// Node icons take the colour of what they stand for (like the tab icons).
 pub fn icon_color(icon: Icon) -> Color32 {
-    let pal = view::style::pal();
+    let style = theme::chrome_style();
+    let pal = style.pal();
     let c = |c: render::Color| {
         let [r, g, b, _] = c.0;
         Color32::from_rgb(r, g, b)
@@ -1217,7 +1218,7 @@ pub fn icon_color(icon: Icon) -> Color32 {
         Icon::Schematic | Icon::Symbol => c(pal.sch_wire),
         Icon::Board | Icon::Footprint | Icon::BoardPart => c(pal.top_copper),
         Icon::Library | Icon::Part => c(pal.sch_label),
-        Icon::Simulation | Icon::OperatingPoint | Icon::DcSweep | Icon::AcSweep => c(view::style::trace_color(0)),
+        Icon::Simulation | Icon::OperatingPoint | Icon::DcSweep | Icon::AcSweep => c(style.trace_color(0)),
         Icon::Missing => theme::warn(),
         _ => theme::text_dim(),
     }

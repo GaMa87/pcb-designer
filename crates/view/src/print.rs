@@ -6,7 +6,7 @@ use model::*;
 use render::Instance;
 use render::primitive::kind;
 
-use crate::style::{self, LIGHT};
+use crate::style;
 use crate::view::{View, ViewId};
 
 /// Space around the drawing of a sheet without a page (mm).
@@ -33,14 +33,15 @@ pub fn sheets_in_order(project: &Project) -> Vec<Id> {
 /// The PDF of the schematic: a page per sheet ([`sheets_in_order`]) the size of its
 /// page (a sheet without one: its drawing and a margin), bookmarked by its path.
 pub fn schematic_pdf(project: &Project, conn: &Connectivity) -> Vec<u8> {
-    let pages: Vec<gerber::pdf::Page> = style::with_palette(&LIGHT, || {
-        sheets_in_order(project).into_iter().map(|id| page(project, conn, id)).collect()
-    });
+    // On paper: the light palette, whatever the app shows.
+    let light = style::Style::new(style::Theme::Light, &style::LayerColors::new());
+    let pages: Vec<gerber::pdf::Page> =
+        sheets_in_order(project).into_iter().map(|id| page(project, conn, id, &light)).collect();
     gerber::pdf::write(&project.name, &pages)
 }
 
-fn page(project: &Project, conn: &Connectivity, sheet: Id) -> gerber::pdf::Page {
-    let mut view = View::new(ViewId::Sheet(sheet), project);
+fn page(project: &Project, conn: &Connectivity, sheet: Id, style: &style::Style) -> gerber::pdf::Page {
+    let mut view = View::styled(ViewId::Sheet(sheet), project, style);
     view.set_junctions(conn);
     let mut instances = view.drawing();
     let s = project.schematic.sheets.get(sheet);

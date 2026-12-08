@@ -13,7 +13,6 @@ use render::{Color, Instance};
 use crate::draw::{Painter, mmf};
 use crate::index::SpatialIndex;
 use crate::style::WIRE_WIDTH;
-use crate::style::pal;
 use crate::view::View;
 
 /// What a click with the Probe tool measures.
@@ -227,7 +226,7 @@ pub(crate) fn draw(
     let on_sheet = |symbol: Id| sch.symbols.get(symbol).is_some_and(|s| s.sheet == sheet);
     // Probed nets (and the hovered one): their wires, thick.
     let probed = o.nets.iter().map(|(n, c)| (n, *c, layers.sim));
-    let hover = o.hover_nets.iter().map(|n| (n, pal().hover, layers.hover));
+    let hover = o.hover_nets.iter().map(|n| (n, p.style.pal().hover, layers.hover));
     let nets: Vec<(&String, Color, render::LayerId)> = probed.chain(hover).collect();
     if !nets.is_empty() {
         let style_of = |id: ObjectId| {
@@ -255,13 +254,14 @@ pub(crate) fn draw(
     }
     for &(symbol, pin) in o.hover_pins.iter().filter(|(s, _)| on_sheet(*s)) {
         if let Some((a, b)) = pin_ends(project, symbol, pin) {
-            p.line(layers.hover, a, b, WIRE_WIDTH * 3, pal().hover);
-            arrow(p, layers.hover, a, b, mm(1.0), pal().hover);
+            p.line(layers.hover, a, b, WIRE_WIDTH * 3, p.style.pal().hover);
+            arrow(p, layers.hover, a, b, mm(1.0), p.style.pal().hover);
         }
     }
     // Parts whose power is probed (or hovered): a rounded frame around each unit.
     let probed = o.parts.iter().map(|&(c, color)| (c, color, layers.sim));
-    let hover = o.hover_parts.iter().map(|&c| (c, pal().hover, layers.hover));
+    let hover_color = p.style.pal().hover;
+    let hover = o.hover_parts.iter().map(|&c| (c, hover_color, layers.hover));
     for (component, color, layer) in probed.chain(hover) {
         for s in sch.symbols.iter().filter(|s| s.component == component && s.sheet == sheet) {
             if let Some(r) = bounds(ObjectId::Symbol(s.id)) {
@@ -274,7 +274,8 @@ pub(crate) fn draw(
         }
     }
     let alpha = |c: Color| if o.dim { c.with_alpha(0x70) } else { c };
-    let (volts, amps, bg) = (alpha(pal().sim_voltage), alpha(pal().sim_current), alpha(pal().sim_value_bg));
+    let (volts, amps, bg) =
+        (alpha(p.style.pal().sim_voltage), alpha(p.style.pal().sim_current), alpha(p.style.pal().sim_value_bg));
     let mut placer = Placer { index, placed: Vec::new() };
     // Controls first, next to their part: they are what's clicked.
     let mut controls = Vec::new();
@@ -369,8 +370,8 @@ fn draw_control(
     c: &Control,
     three_pins: bool,
 ) -> Option<(Coord, Coord)> {
-    let accent = pal().sim_voltage;
-    let bg = pal().sim_value_bg.with_alpha(0xff);
+    let accent = p.style.pal().sim_voltage;
+    let bg = p.style.pal().sim_value_bg.with_alpha(0xff);
     let (x0, y0) = (r.min.x as f64 * 1e-6, r.min.y as f64 * 1e-6);
     let (w, h) = ((r.max.x - r.min.x) as f64 * 1e-6, (r.max.y - r.min.y) as f64 * 1e-6);
     let cy = y0 + h / 2.0;
@@ -408,7 +409,10 @@ fn draw_control(
             None
         }
         SimControl::Position => {
-            p.push(layer, Instance::rect([f(x0 + w / 2.0), f(cy)], [f(w), f(h)], f(h / 2.0), 0.0, pal().sim_value_bg));
+            p.push(
+                layer,
+                Instance::rect([f(x0 + w / 2.0), f(cy)], [f(w), f(h)], f(h / 2.0), 0.0, p.style.pal().sim_value_bg),
+            );
             let (a, b) = (x0 + 0.9, x0 + 0.9 + TRACK);
             let k = a + c.value.clamp(0.0, 1.0) * TRACK;
             p.line(layer, at(a, cy), at(b, cy), mm(0.4), accent.with_alpha(0x50));

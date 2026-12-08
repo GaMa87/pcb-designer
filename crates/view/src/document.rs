@@ -147,14 +147,9 @@ impl Document {
         views.cancel_text_edit(core)
     }
 
-    pub fn restyle(&mut self) {
+    pub fn restyle(&mut self, styles: &crate::style::Styles) {
         let (core, views) = self.parts();
-        views.restyle(core)
-    }
-
-    pub fn restyle_editor(&mut self, editor: crate::style::Editor) {
-        let (core, views) = self.parts();
-        views.restyle_editor(core, editor)
+        views.restyle(core, styles)
     }
 
     pub fn set_sim_overlay(&mut self, o: SimOverlay) {

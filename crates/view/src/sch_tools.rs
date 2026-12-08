@@ -779,12 +779,8 @@ impl SchPlacer {
                 let t = SchText { id: Id::new(), sheet, text: self.new_text(p) };
                 let shape = t.text.clone();
                 let target = crate::text_edit::TextTarget::NewSchText(t);
-                placed.text = Some(crate::text_edit::NewText {
-                    view: crate::view::ViewId::Sheet(sheet),
-                    target,
-                    shape,
-                    color: crate::style::with_editor(crate::style::Editor::Schematic, || crate::style::pal().sch_text),
-                });
+                placed.text =
+                    Some(crate::text_edit::NewText { view: crate::view::ViewId::Sheet(sheet), target, shape });
                 return Ok(placed);
             }
             SchTool::NoConnect => {

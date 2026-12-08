@@ -36,7 +36,11 @@ impl Preview {
 
     /// Redraw on the next frame (after the shown document was replaced).
     pub fn invalidate(&mut self) {
-        self.view.restyle();
+        self.view = {
+            let mut view = ItemView::new();
+            view.set_origin_visible(false);
+            view
+        };
     }
 
     /// Draw `item` of `doc` in a box of `size`, or `empty` when there is nothing to
@@ -52,7 +56,8 @@ impl Preview {
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
         self.view.show(item);
         self.canvas.editor = self.view.editor();
-        self.canvas.background = view::style::with_editor(self.view.editor(), background);
+        self.canvas.background = background(&theme::style(self.view.editor()));
+        self.view.set_styles(&theme::styles());
         self.view.sync(doc);
         let bounds = self.view.item().and_then(|_| self.view.content_bounds());
         let painter = ui.painter_at(rect);
@@ -67,10 +72,11 @@ impl Preview {
             None => {
                 painter.rect_filled(rect, 0.0, to_egui(self.canvas.background.color));
                 // On the preview's background: in its theme.
-                let (text, color) = view::style::with_editor(self.view.editor(), || match empty {
+                let _theme = theme::in_editor(self.view.editor());
+                let (text, color) = match empty {
                     Empty::Hint(t) => (t, theme::text_dim()),
                     Empty::Error(t) => (t, theme::warn()),
-                });
+                };
                 let font = egui::FontId::proportional(12.0);
                 let galley = painter.layout(text.to_string(), font, color, rect.width() - 16.0);
                 let pos = rect.center() - galley.size() / 2.0;
@@ -82,8 +88,8 @@ impl Preview {
     }
 }
 
-fn background() -> render::gpu::Background {
-    let bg = view::style::background(1.0);
+fn background(style: &view::style::Style) -> render::gpu::Background {
+    let bg = style.background(1.0);
     render::gpu::Background { show_grid: false, axis_color: render::Color::rgba(0, 0, 0, 0), ..bg }
 }
 

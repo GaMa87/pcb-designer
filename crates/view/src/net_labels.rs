@@ -26,8 +26,8 @@ const TRACK_TEXT: f64 = 0.6;
 /// A net name's height on a pad as part of the pad number's.
 const PAD_NAME: f64 = 0.6;
 
-pub fn label_color() -> Color {
-    crate::style::pal().pad_text
+pub fn label_color(style: &crate::style::Style) -> Color {
+    style.pal().pad_text
 }
 
 fn mm(c: Coord) -> f64 {
@@ -55,6 +55,7 @@ fn width(s: &str) -> f64 {
 /// The labels of the pads of footprint `fp` placed as `inst`: the number, and below it
 /// the net (`net(pad id)`) where the pad has one and it's readable at `zoom`. Pad numbers
 /// are no larger than `max_number` (as the static ones).
+#[allow(clippy::too_many_arguments)]
 pub fn pad_labels<'a, L: Copy>(
     fp: &Footprint,
     inst: &FootprintInstance,
@@ -62,10 +63,10 @@ pub fn pad_labels<'a, L: Copy>(
     layer: impl Fn(&Pad) -> L,
     max_number: Coord,
     zoom: f64,
+    color: Color,
     out: &mut Vec<(L, Instance)>,
 ) {
     let t = inst.transform();
-    let color = label_color();
     let mut buf = Vec::new();
     for pad in fp.pads.iter() {
         pad_label(pad, &t, &net, max_number, zoom, color, &mut buf);
@@ -143,6 +144,7 @@ pub fn track_labels(
     area: Rect,
     zoom: f64,
     blocked: &dyn Fn(&Geo) -> bool,
+    color: Color,
     out: &mut Vec<Instance>,
 ) {
     if tr.mid.is_some() || name.is_empty() {
@@ -170,7 +172,6 @@ pub fn track_labels(
     let period = text_len + 30.0 * h;
     let reach = ((room - text_len) / 2.0 / period).floor() as i64;
     let area = area.grow((text_len / 2.0 * 1e6) as Coord);
-    let color = label_color();
     for k in -reach..=reach {
         let s = len / 2.0 + k as f64 * period;
         let at = [a[0] + d[0] * s / len, a[1] + d[1] * s / len];
@@ -218,7 +219,7 @@ mod tests {
         let all = Rect::around(Point::ZERO, mm(1000.0));
         let count = |area: Rect, zoom: f64, blocked: &dyn Fn(&Geo) -> bool| {
             let mut out = Vec::new();
-            track_labels(&tr, "GND", area, zoom, blocked, &mut out);
+            track_labels(&tr, "GND", area, zoom, blocked, Color::rgb(255, 255, 255), &mut out);
             out
         };
         let free = |_: &Geo| false;

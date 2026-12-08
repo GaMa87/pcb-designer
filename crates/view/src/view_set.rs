@@ -8,6 +8,7 @@ use model::{Component, Coord, Id, LayerId, ObjectId, ObjectKind, Point, Rect};
 
 use crate::interaction::{Edit, Target, reference_point};
 use crate::sim_overlay::SimOverlay;
+use crate::style::{Editor, Styles};
 use crate::text_edit::{EditKey, Mods, NewText, Outcome, TextEdit, TextTarget};
 use crate::view::{View, ViewId, ViewKind};
 
@@ -31,6 +32,9 @@ pub struct ViewSet {
     text_edit: Option<(ViewId, TextEdit, render::Color)>,
     /// What the sheets show of a simulation.
     sim: SimOverlay,
+    /// The settings the views' colours come from ([`ViewSet::restyle`]): the sheets
+    /// draw in the schematic editor's style, the board in the PCB editor's.
+    styles: Styles,
 }
 
 /// The drawn views of a [`ViewSet`], and how far they have followed the core.
@@ -57,12 +61,13 @@ struct Seen {
 
 impl Scenes {
     /// The views of `core` as it is, with its connectivity, copper and DRC markers.
-    fn draw(core: &DocCore, sim: &SimOverlay) -> Scenes {
+    fn draw(core: &DocCore, sim: &SimOverlay, styles: &Styles) -> Scenes {
+        let (sheet, board) = (styles.of(Editor::Schematic), styles.of(Editor::Pcb));
         let project = core.project();
         let mut scenes = Scenes {
-            sheets: project.schematic.sheets.ids().map(|s| View::new(ViewId::Sheet(s), project)).collect(),
-            board: View::new(ViewId::Board, project),
-            no_sheet: View::new(ViewId::Sheet(Id::from_u128(0)), project),
+            sheets: project.schematic.sheets.ids().map(|s| View::styled(ViewId::Sheet(s), project, &sheet)).collect(),
+            board: View::styled(ViewId::Board, project, &board),
+            no_sheet: View::styled(ViewId::Sheet(Id::from_u128(0)), project, &sheet),
             seen: Seen { core: core.instance(), log: core.log_end(), ..Default::default() },
         };
         scenes.show_derived(core, sim);
@@ -125,6 +130,7 @@ impl ViewSet {
             busy: false,
             text_edit: None,
             sim: SimOverlay::default(),
+            styles: Styles::default(),
         }
     }
 
@@ -135,7 +141,7 @@ impl ViewSet {
 
     /// The drawn views (drawn now, from `core` as it is, if they weren't).
     fn scenes(&self, core: &DocCore) -> &Scenes {
-        self.scenes.get_or_init(|| Scenes::draw(core, &self.sim))
+        self.scenes.get_or_init(|| Scenes::draw(core, &self.sim, &self.styles))
     }
 
     fn scenes_mut(&mut self, core: &DocCore) -> &mut Scenes {
@@ -167,7 +173,7 @@ impl ViewSet {
                         let exists = project.schematic.sheets.contains(c.id.raw());
                         let has_view = scenes.sheets.iter().any(|v| v.id == id);
                         if exists && !has_view {
-                            let mut view = View::new(id, project);
+                            let mut view = View::styled(id, project, &self.styles.of(Editor::Schematic));
                             view.set_connectivity(core.connectivity());
                             view.set_sim(project, core.connectivity(), &self.sim);
                             scenes.sheets.push(view);
@@ -187,7 +193,7 @@ impl ViewSet {
                 scenes.seen.log = core.log_end();
             }
             None => {
-                *scenes = Scenes::draw(core, &self.sim);
+                *scenes = Scenes::draw(core, &self.sim, &self.styles);
                 self.stale_library.clear();
                 redrawn = true;
             }
@@ -293,8 +299,13 @@ impl ViewSet {
     /// Start editing a text being placed (by a text tool).
     pub fn begin_new_text(&mut self, core: &mut DocCore, new: NewText) {
         self.commit_text_edit(core).ok();
-        self.view(core, new.view);
-        self.text_edit = Some((new.view, TextEdit::new(new.target, String::new(), new.shape), new.color));
+        // In the colour its kind has in that view.
+        let style = self.view(core, new.view).style();
+        let color = match &new.target {
+            TextTarget::NewBoardText(t) => style.board_layer_color(t.layer),
+            _ => style.pal().sch_text,
+        };
+        self.text_edit = Some((new.view, TextEdit::new(new.target, String::new(), new.shape), color));
         self.show_text_edit();
     }
 
@@ -349,34 +360,35 @@ impl ViewSet {
         }
     }
 
-    /// Redraw the views and their overlays in their editors' palettes (after
-    /// [`crate::style::set_theme`]).
-    pub fn restyle(&mut self, core: &DocCore) {
-        self.restyle_editor(core, crate::style::Editor::Schematic);
-        self.restyle_editor(core, crate::style::Editor::Pcb);
-        // Every view is redrawn: library changes waiting for theirs are in.
-        self.stale_library.clear();
+    /// The settings the views draw by.
+    pub fn styles(&self) -> &Styles {
+        &self.styles
     }
 
-    /// Redraw the views of one editor (the sheets, or the board) with their overlays
-    /// (after [`crate::style::set_editor_theme`]).
-    pub fn restyle_editor(&mut self, core: &DocCore, editor: crate::style::Editor) {
+    /// Draw by `styles` from now on: the views whose style that changes are drawn
+    /// again, with their overlays (views not drawn yet are drawn in it when they are).
+    pub fn restyle(&mut self, core: &DocCore, styles: &Styles) {
+        if self.styles == *styles {
+            return;
+        }
+        self.styles = styles.clone();
         self.sync(core);
-        // Views not drawn yet are drawn in the palette of their time.
         let Some(scenes) = self.scenes.get_mut() else { return };
         let project = core.project();
-        for view in scenes.sheets.iter_mut().chain([&mut scenes.board]).filter(|v| v.editor() == editor) {
-            view.rebuild(project);
+        let sheet = styles.of(Editor::Schematic);
+        for view in scenes.sheets.iter_mut().chain([&mut scenes.no_sheet]).filter(|v| *v.style() != sheet) {
+            view.restyle(project, &sheet);
+            view.set_connectivity(core.connectivity());
+            view.set_sim(project, core.connectivity(), &self.sim);
         }
-        match editor {
-            crate::style::Editor::Schematic => {
-                for view in &mut scenes.sheets {
-                    view.set_connectivity(core.connectivity());
-                    view.set_sim(project, core.connectivity(), &self.sim);
-                }
-            }
-            crate::style::Editor::Pcb => scenes.board.set_copper(project, core.copper()),
-            crate::style::Editor::Simulation => {}
+        let board = styles.of(Editor::Pcb);
+        if *scenes.board.style() != board {
+            scenes.board.restyle(project, &board);
+            scenes.board.set_copper(project, core.copper());
+        }
+        // The text being typed is drawn again too (in the colour it started with).
+        if let Some((view, edit, color)) = &self.text_edit {
+            scenes.view_mut(*view).set_text_edit(Some((&edit.geometry(), *color)));
         }
     }
 

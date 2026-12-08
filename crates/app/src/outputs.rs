@@ -240,7 +240,7 @@ impl GerberPane {
     /// Read the files from `dir` again (keeping the camera), showing only `only` if given.
     pub fn load(&mut self, dir: &Path, only: Option<&str>) {
         let first = self.view.is_none();
-        match GerberView::load(dir) {
+        match GerberView::load_styled(dir, &crate::theme::style(view::style::Editor::Pcb)) {
             Ok(mut v) => {
                 if let Some(old) = &self.view {
                     // Keep what was hidden, by file name.
@@ -299,7 +299,7 @@ impl GerberPane {
     pub fn restyle(&mut self) {
         self.canvas.restyle(view::style::Editor::Pcb);
         if let Some(v) = &mut self.view {
-            v.rebuild();
+            v.restyle(&crate::theme::style(view::style::Editor::Pcb));
         }
     }
 }

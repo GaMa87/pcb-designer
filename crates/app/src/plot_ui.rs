@@ -173,7 +173,7 @@ const TOP: f32 = 10.0;
 pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
     // The tab has the canvas background, like the schematic; the chart sets itself off
     // from it (see `chart_bg`).
-    ui.painter().rect_filled(ui.max_rect(), 0.0, theme::color(view::style::pal().background));
+    ui.painter().rect_filled(ui.max_rect(), 0.0, theme::color(theme::chrome_style().pal().background));
     if let Some((csv, Some(path))) = panel.state.csv_dialog.poll()
         && let Err(e) = model::fs::write(&path, csv)
     {
@@ -670,8 +670,8 @@ fn draw(
     // The whole plot, the voltage traces' part of it and the logic lanes.
     let (rect, analog, lanes) = areas;
     painter.rect_filled(rect, 4.0, chart_bg());
-    let grid = theme::color(view::style::pal().plot_grid);
-    let text = theme::color(view::style::pal().plot_text);
+    let grid = theme::color(theme::chrome_style().pal().plot_grid);
+    let text = theme::color(theme::chrome_style().pal().plot_text);
     let font = FontId::proportional(11.0);
     let px = |v: f64| rect.left() + x.frac(v) as f32 * rect.width();
     let py = |s: &Scale, v: f64| analog.bottom() - s.frac(v) as f32 * analog.height();
@@ -832,7 +832,7 @@ fn value_text(t: &plot::Trace, y: f64) -> String {
 /// edges, high filled lightly; where it switches more than once per pixel, a solid bar.
 /// The trace's label sits left of its lane.
 fn draw_lanes(painter: &egui::Painter, data: &PlotData, x: Scale, rect: Rect, lanes: &[(usize, Rect)], dim: bool) {
-    let grid = theme::color(view::style::pal().plot_grid);
+    let grid = theme::color(theme::chrome_style().pal().plot_grid);
     let font = FontId::proportional(11.0);
     let px = |v: f64| rect.left() + x.frac(v) as f32 * rect.width();
     for (i, lane) in lanes {
@@ -877,14 +877,14 @@ fn draw_lanes(painter: &egui::Painter, data: &PlotData, x: Scale, rect: Rect, la
 /// lighter trace colours at 1.5:1 contrast (white: 2.2:1 at worst, the readout table
 /// names every trace).
 fn chart_bg() -> Color32 {
-    theme::color(view::style::pal().plot_bg)
+    theme::color(theme::chrome_style().pal().plot_bg)
 }
 
 /// A trace's colour and whether it's dashed (phases, and signals past the palette's 8
 /// colours). A sweep's steps fade towards the chart's background ([`PlotData::color`]).
 fn trace_style(data: &PlotData, t: &plot::Trace) -> (Color32, bool) {
     let (index, fade) = data.color(t);
-    let color = theme::color(view::style::trace_color(index));
+    let color = theme::color(theme::chrome_style().trace_color(index));
     (color.lerp_to_gamma(chart_bg(), fade), t.dashed || index >= 8)
 }
 

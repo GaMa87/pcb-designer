@@ -200,7 +200,7 @@ fn main() {
     }
     doc.update_connectivity(false);
     let t = Instant::now();
-    doc.restyle();
+    doc.restyle(&view::style::Styles { theme: view::style::Theme::Light, ..Default::default() });
     println!("  for comparison, rebuilding both views: {:?}", t.elapsed());
 
     // Where does a bulk edit spend its time?

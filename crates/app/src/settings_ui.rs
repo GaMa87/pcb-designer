@@ -392,7 +392,7 @@ impl SettingsWindow {
 
     fn appearance(&mut self, ui: &mut Ui, rows: &mut Rows, settings: &mut Settings, changes: &mut Changes) {
         rows.row(ui, "Theme", Some("The app's: panels, menus and the editors that follow it."), |ui| {
-            let current = view::style::app_theme();
+            let current = crate::theme::app_theme();
             for &t in Theme::ALL {
                 if ui.selectable_label(current == t, t.label()).clicked() && current != t {
                     changes.theme = Some(t);
@@ -461,7 +461,7 @@ impl SettingsWindow {
     }
 
     fn layer_colors(&mut self, ui: &mut Ui, rows: &mut Rows, settings: &mut Settings, changes: &mut Changes) {
-        let current = self.colors_of.unwrap_or_else(|| view::style::editor_theme(view::style::Editor::Pcb));
+        let current = self.colors_of.unwrap_or_else(|| crate::theme::style(view::style::Editor::Pcb).theme());
         rows.row(ui, "Colours of", Some("Each theme has its own layer colours."), |ui| {
             for &t in Theme::ALL {
                 if ui.selectable_label(current == t, t.label()).clicked() {
@@ -471,7 +471,8 @@ impl SettingsWindow {
         });
         let palette = view::style::palette(current);
         // The colour in the theme edited (not the one the chrome is drawn in).
-        let layer_color = |c| view::style::with_palette(palette, || view::style::layer_color(c));
+        let edited = view::style::Style::new(current, &settings.layer_colors());
+        let layer_color = |c| edited.layer_color(c);
         for c in LayerColor::ALL {
             let default = c.default_in(palette);
             let mut color = layer_color(c);

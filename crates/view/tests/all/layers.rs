@@ -4,7 +4,6 @@ use editor_core::Command;
 use editor_core::query::footprint_of_instance;
 use model::{LayerId, ObjectId, mm};
 use view::demo::demo_project;
-use view::style::board_layer_color;
 use view::view::LayerFocus;
 use view::{Document, ViewId};
 
@@ -19,8 +18,8 @@ fn layer_menus_cover_all_user_layers() {
     }
     let board = doc.view(ViewId::Board).layer_menu();
     // Copper first, top to bottom, in the colours the board is drawn in.
-    assert_eq!(board[0].color, Some(board_layer_color(LayerId::TOP_COPPER)));
-    assert_eq!(board[1].color, Some(board_layer_color(LayerId::BOTTOM_COPPER)));
+    assert_eq!(board[0].color, Some(view::style::Style::default().board_layer_color(LayerId::TOP_COPPER)));
+    assert_eq!(board[1].color, Some(view::style::Style::default().board_layer_color(LayerId::BOTTOM_COPPER)));
     // Groups only ever increase (separators between them).
     assert!(board.windows(2).all(|w| w[0].group <= w[1].group));
 }
@@ -63,9 +62,10 @@ fn selected_tracks_keep_their_layer_colour() {
     let selection = (0..scene.layer_count() as u16).find(|&i| scene.layer(i).name == "Selection").unwrap();
     let colors: Vec<_> =
         scene.instances(selection).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).map(|i| i.color).collect();
-    let (core, rim) = view::style::selected_copper(board_layer_color(LayerId::TOP_COPPER));
+    let style = view::style::Style::default();
+    let (core, rim) = style.selected_copper(style.board_layer_color(LayerId::TOP_COPPER));
     assert_eq!(colors, [rim, core]);
-    assert!(!colors.contains(&view::style::pal().selection));
+    assert!(!colors.contains(&style.pal().selection));
 }
 
 #[test]

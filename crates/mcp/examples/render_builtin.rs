@@ -12,9 +12,10 @@ use view::{Document, ViewId};
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut light = false;
     if let Some(i) = args.iter().position(|a| a == "--light") {
         args.remove(i);
-        view::style::set_theme(view::style::Theme::Light);
+        light = true;
     }
     let out = args.remove(0);
     let lib = builtin::builtin_library();
@@ -79,6 +80,9 @@ fn main() {
         }
     }
     let mut host = HeadlessHost::new(doc);
+    if light {
+        host.styles.theme = view::style::Theme::Light;
+    }
     let root = ViewId::root(host.session.project.doc.project());
     for (view, name, size) in [(ViewId::Board, "board", (1600, 1600)), (root, "schematic", (1600, 1000))] {
         let png = host.render_view(view, true, size.0, size.1).expect("render");

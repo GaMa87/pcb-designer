@@ -696,11 +696,7 @@ impl PcbApp {
         // The project's panels come with its workspace (`restore_workspace`).
         let mut dock = Dock::default();
         dock.normalize();
-        view::style::set_theme(settings.theme);
-        for e in view::style::Editor::ALL {
-            view::style::set_editor_theme(e, settings.editor_themes.get(&e).copied());
-        }
-        view::style::set_layer_colors(settings.layer_colors());
+        theme::set_styles(&styles_of(&settings));
         units::set_unit(settings.unit);
         // ⌘+ / ⌘− zoom the canvases, not the UI (Settings → Appearance → UI scale).
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
@@ -2065,9 +2061,9 @@ impl WindowCtx<'_> {
 
     /// Switch the theme of the chrome and every canvas.
     fn set_theme(&mut self, ctx: &egui::Context, t: view::style::Theme) {
-        view::style::set_theme(t);
-        self.restyle(ctx);
         self.app.settings.theme = t;
+        theme::set_styles(&styles_of(&self.app.settings));
+        self.restyle(ctx);
         self.save_settings();
     }
 
@@ -2109,8 +2105,8 @@ impl WindowCtx<'_> {
         if editor == Editor::Simulation {
             return;
         }
-        self.win.views.restyle_editor(&self.proj.session.project.doc, editor);
-        // Item tabs and previews redraw by themselves when their theme changes.
+        self.win.views.restyle(&self.proj.session.project.doc, &theme::styles());
+        // Item tabs and previews follow the settings by themselves.
         if editor == Editor::Pcb {
             self.win.gerber.restyle();
         }
@@ -4187,7 +4183,7 @@ impl WindowCtx<'_> {
             undo: h.undo_label().map(|l| format!("Undo {l}")),
             redo: h.redo_label().map(|l| format!("Redo {l}")),
             side_by_side: self.is_side_by_side(),
-            theme: view::style::app_theme(),
+            theme: theme::app_theme(),
             agent_running: self.app.agent.is_running(),
             agent_error: self.app.agent.error.clone(),
             agent_url: self.app.agent.url(),
@@ -4249,7 +4245,7 @@ impl WindowCtx<'_> {
                 }
             }
             Cmd::Theme(t) => {
-                if t != view::style::app_theme() {
+                if t != theme::app_theme() {
                     self.set_theme(ctx, t);
                 }
             }
@@ -4311,11 +4307,12 @@ impl WindowCtx<'_> {
             self.set_theme(ctx, t);
         }
         if c.editor_theme.is_some() {
-            // Each editor whose setting changed (one, or all on a reset).
+            // Each editor whose theme that changes (one, or all on a reset).
+            let before = theme::styles();
+            let after = styles_of(&self.app.settings);
+            theme::set_styles(&after);
             for e in view::style::Editor::ALL {
-                let t = self.app.settings.editor_themes.get(&e).copied();
-                if view::style::editor_theme_setting(e) != t {
-                    view::style::set_editor_theme(e, t);
+                if before.theme_of(e) != after.theme_of(e) {
                     self.restyle_editor(e);
                 }
             }
@@ -4324,7 +4321,7 @@ impl WindowCtx<'_> {
             ctx.set_zoom_factor(self.app.settings.ui_scale());
         }
         if c.layer_colors {
-            view::style::set_layer_colors(self.app.settings.layer_colors());
+            theme::set_styles(&styles_of(&self.app.settings));
             self.restyle(ctx);
         }
         if c.keymap {
@@ -6896,7 +6893,7 @@ impl Behavior<Tab> for TreeBehavior<'_> {
                 }
                 // All of it in the Simulation theme: the canvas colours, the chrome colours
                 // (`theme`) and egui's widgets.
-                let _theme = view::style::scope(view::style::Editor::Simulation);
+                let _theme = theme::in_editor(view::style::Editor::Simulation);
                 ui.style_mut().visuals = theme::visuals();
                 let act =
                     ui.push_id(a, |ui| crate::plot_ui::ui(ui, &mut self.sim, &self.project.lib.doc, a, self.keymap));
@@ -7389,6 +7386,8 @@ impl WindowCtx<'_> {
             ctx.input_mut(|i| i.events.extend(keys));
         }
         self.follow_style(&ctx);
+        // The views draw by the settings as they are (also views made since they changed).
+        self.win.views.restyle(&self.proj.session.project.doc, &theme::styles());
         self.sync_tool_memory();
         self.sync_libraries();
         self.file_dialog_answer();
@@ -7749,6 +7748,15 @@ impl WindowCtx<'_> {
             }
             None => {}
         }
+    }
+}
+
+/// The colour settings the app's settings stand for.
+fn styles_of(settings: &Settings) -> view::style::Styles {
+    view::style::Styles {
+        theme: settings.theme,
+        editors: settings.editor_themes.clone(),
+        layer_colors: settings.layer_colors(),
     }
 }
 

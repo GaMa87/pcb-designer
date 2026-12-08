@@ -77,6 +77,8 @@ impl LibraryRequest {
 pub struct Workspace<'a> {
     pub session: &'a mut session::Session,
     pub offscreen: &'a mut Option<Offscreen>,
+    /// The colours pictures are drawn in.
+    pub styles: view::style::Styles,
 }
 
 impl Workspace<'_> {
@@ -247,9 +249,11 @@ pub fn respond(request: LibraryRequest, libs: &mut Workspace) -> Result<Reply, S
         }
         LibraryRequest::Render { library, item, width, height } => {
             let i = find(libs, &library)?;
+            let styles = libs.styles.clone();
             let doc = libs.get_mut(i);
             let item = render_target(doc.library(), &item)?;
             let mut view = ItemView::new();
+            view.set_styles(&styles);
             view.show(Some(item));
             view.sync(&doc.doc);
             let grid = match item {
@@ -257,7 +261,7 @@ pub fn respond(request: LibraryRequest, libs: &mut Workspace) -> Result<Reply, S
                 Item::Footprint(_) => 0.25,
             };
             let (w, h) = (width.clamp(64, 4096), height.clamp(64, 4096));
-            let background = view::style::background(grid);
+            let background = view.style().background(grid);
             return render_png(libs.offscreen(), &view.scene, None, &background, w, h).map(Reply::Png);
         }
     };

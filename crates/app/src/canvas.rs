@@ -98,7 +98,7 @@ const TIP_TIME: std::time::Duration = std::time::Duration::from_millis(1200);
 impl Canvas {
     /// A canvas of `editor` with a grid of `grid` world units.
     pub fn new(editor: view::style::Editor, grid: f32) -> Self {
-        let background = view::style::with_editor(editor, || view::style::background(grid));
+        let background = crate::theme::style(editor).background(grid);
         Self {
             id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
             camera: Camera::default(),
@@ -120,7 +120,7 @@ impl Canvas {
     /// Show `editor`'s theme: its background (keeping the grid).
     pub fn restyle(&mut self, editor: view::style::Editor) {
         self.editor = editor;
-        self.background = view::style::with_editor(editor, || view::style::background(self.background.grid));
+        self.background = crate::theme::style(editor).background(self.background.grid);
     }
 
     /// Whole Cmd+wheel steps since the last call (up: positive), with
@@ -201,7 +201,7 @@ impl Canvas {
         if CROSSHAIR.load(Ordering::Relaxed)
             && let Some(at) = response.hover_pos()
         {
-            let color = view::style::palette(view::style::editor_theme(self.editor)).crosshair;
+            let color = crate::theme::style(self.editor).pal().crosshair;
             draw_crosshair(ui, rect, at, crate::theme::color(color));
         }
         response

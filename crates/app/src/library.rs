@@ -730,6 +730,7 @@ impl ItemEditor<'_> {
         let rect = ui.available_rect_before_wrap();
         // In its editor's theme (a symbol the schematic's, a footprint the PCB's).
         self.tab.canvas.restyle(self.tab.view.editor());
+        self.tab.view.set_styles(&theme::styles());
         let scene = &mut self.tab.view.scene;
         let canvas = &mut self.tab.canvas;
         let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| canvas.ui(ui, scene)).inner;
@@ -821,7 +822,7 @@ impl ItemEditor<'_> {
                 && !on_edit
                 && !self.is_builtin()
                 && let Some(Elem::Text(i)) = self.tab.it.clicked_on(2)
-                && self.tab.text_edit.begin(&mut self.lib.doc, item, i)
+                && self.tab.text_edit.begin(&mut self.lib.doc, item, i, self.tab.view.style())
             {
                 let mut t = ItemTarget { doc: &mut self.lib.doc, view: &mut self.tab.view };
                 self.tab.it.set_selection(&mut t, Vec::new());

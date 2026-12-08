@@ -14,7 +14,7 @@ use render::{Color, Instance, Scene};
 use rstar::{AABB, RTree, RTreeObject};
 
 use crate::draw::mmf;
-use crate::style::{board_layer_color, pal};
+use crate::style::Style;
 use crate::view::LayerEntry;
 
 type RLayer = render::LayerId;
@@ -55,6 +55,8 @@ pub struct GerberView {
     /// The manifest, if the folder has one.
     pub manifest: Option<Manifest>,
     index: RTree<Hit>,
+    /// What it is drawn in (the PCB editor's style).
+    style: Style,
 }
 
 /// The board layer of an X2 `.FileFunction` value.
@@ -99,8 +101,13 @@ fn rank(file: &GerberFile) -> u32 {
 impl GerberView {
     /// Read the files of an export folder: those listed in its manifest, else every
     /// `.gbr`, `.gtl`, … and `.drl` file in it.
+    /// The files of `dir`, drawn in the dark theme (see [`GerberView::load_styled`]).
     pub fn load(dir: &Path) -> std::io::Result<GerberView> {
-        let _theme = crate::style::scope(crate::style::Editor::Pcb);
+        GerberView::load_styled(dir, &Style::default())
+    }
+
+    /// The files of `dir`, drawn in `style`.
+    pub fn load_styled(dir: &Path, style: &Style) -> std::io::Result<GerberView> {
         let manifest = dir.parent().and_then(Path::parent).and_then(read_manifest);
         let mut listed: Vec<(String, Option<String>, Option<FileKind>)> = match &manifest {
             Some(m) => m
@@ -150,22 +157,34 @@ impl GerberView {
             files.push(GerberFile { name, label, layer, drill, image, render_layer: 0 });
         }
         files.sort_by_key(rank);
-        let mut view =
-            GerberView { dir: dir.to_path_buf(), scene: Scene::new(), files, errors, manifest, index: RTree::new() };
+        let mut view = GerberView {
+            dir: dir.to_path_buf(),
+            scene: Scene::new(),
+            files,
+            errors,
+            manifest,
+            index: RTree::new(),
+            style: style.clone(),
+        };
         view.rebuild();
         Ok(view)
     }
 
-    /// Draw everything again (after a theme change); layer visibility is kept.
+    /// Draw in `style` from now on.
+    pub fn restyle(&mut self, style: &Style) {
+        self.style = style.clone();
+        self.rebuild();
+    }
+
+    /// Draw everything again; layer visibility is kept.
     pub fn rebuild(&mut self) {
-        let _theme = crate::style::scope(crate::style::Editor::Pcb);
         let visible: Vec<bool> = (0..self.scene.layer_count() as u16).map(|i| self.scene.layer(i).visible).collect();
         let mut scene = Scene::new();
         let area = self.board_area();
         let mut hits = Vec::new();
         for (i, file) in self.files.iter_mut().enumerate() {
             file.render_layer = scene.add_layer(file.label.clone());
-            let color = file_color(file);
+            let color = file_color(file, &self.style);
             let mut instances = Vec::new();
             if file.image.negative() {
                 if let Some(area) = area {
@@ -173,7 +192,7 @@ impl GerberView {
                 }
             } else {
                 for o in &file.image.objects {
-                    let c = if o.dark { color } else { pal().background };
+                    let c = if o.dark { color } else { self.style.pal().background };
                     for p in &o.prims {
                         push_prim(p, c, &mut instances);
                     }
@@ -201,14 +220,13 @@ impl GerberView {
 
     /// The layers popup: one entry per file, in stacking order from the top.
     pub fn layer_menu(&self) -> Vec<LayerEntry> {
-        let _theme = crate::style::scope(crate::style::Editor::Pcb);
         let mut v: Vec<LayerEntry> = self
             .files
             .iter()
             .rev()
             .map(|f| LayerEntry {
                 layer: f.render_layer,
-                color: Some(file_color(f)),
+                color: Some(file_color(f, &self.style)),
                 group: if f.drill { 1 } else { u8::from(f.layer.is_none()) * 2 },
             })
             .collect();
@@ -218,7 +236,6 @@ impl GerberView {
 
     /// Show only the file `name` (or all files for `None`).
     pub fn show_only(&mut self, name: Option<&str>) {
-        let _theme = crate::style::scope(crate::style::Editor::Pcb);
         for f in &self.files {
             self.scene.layer_mut(f.render_layer).visible = name.is_none_or(|n| n == f.name);
         }
@@ -312,11 +329,11 @@ fn len(c: Coord) -> f32 {
     (c as f64 * 1e-6) as f32
 }
 
-fn file_color(f: &GerberFile) -> Color {
+fn file_color(f: &GerberFile, style: &Style) -> Color {
     match f.layer {
-        _ if f.drill => pal().hole,
-        Some(l) => board_layer_color(l),
-        None => pal().other_layer,
+        _ if f.drill => style.pal().hole,
+        Some(l) => style.board_layer_color(l),
+        None => style.pal().other_layer,
     }
 }
 

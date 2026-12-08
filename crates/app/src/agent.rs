@@ -305,8 +305,12 @@ impl Host for AppHost<'_> {
         self.session
     }
 
+    fn styles(&self) -> view::style::Styles {
+        crate::theme::styles()
+    }
+
     fn workspace(&mut self) -> mcp::library::Workspace<'_> {
-        mcp::library::Workspace { session: self.session, offscreen: self.offscreen }
+        mcp::library::Workspace { session: self.session, offscreen: self.offscreen, styles: crate::theme::styles() }
     }
 
     fn interaction(&mut self, view: ViewId) -> (view::ProjectTarget<'_>, &mut view::Interaction<ObjectId>) {
@@ -340,7 +344,7 @@ impl Host for AppHost<'_> {
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>, String> {
-        let background = mcp::headless::editor_background(editor);
+        let background = mcp::headless::editor_background(editor, &crate::theme::styles());
         render_png(self.offscreen, scene, camera, &background, width, height)
     }
 

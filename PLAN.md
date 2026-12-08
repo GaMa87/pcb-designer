@@ -817,8 +817,7 @@ things to do **later**.
   colour (text, polygon fills) become one path with every triangle turned
   counterclockwise: shared edges cancel, so no anti-aliasing seams. Alpha goes through
   an ExtGState per value. `view::print` builds a fresh `View` per sheet (depth first)
-  under `style::with_palette(&LIGHT)`, a thread-local override so the app's theme and
-  parallel tests aren't touched, with only junction dots of the connectivity
+  in the light style (`View::styled`), whatever the app shows, with only junction dots of the connectivity
   (`View::set_junctions`: no unconnected rings, findings or overlays) and the user layers
   (`View::drawing`). A sheet without page gets its drawing's bounds and a margin.
   `view::export::schematic_pdf`, File menu, MCP `export_schematic_pdf`, CLI
@@ -1638,23 +1637,30 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (an unrouted net still lights its pads); the routed net wins. Gotcha: double-clicking
   a sheet symbol selects it first, which is a new schematic selection and clears the
   other sheets'.
-- Themes: `style::Palette` (`DARK`, `LIGHT`), baked into scene instances. The app's
-  theme is a global (`set_theme`, `app_theme`); each `style::Editor` (Schematic, Pcb,
-  Simulation) may have its own (`set_editor_theme`, `None` follows the app). Drawing
-  code reads `pal()` / `theme()`, the palette in effect on the thread: a forced
-  `with_palette` (prints), else an editor's `scope` (an RAII guard), else the app's.
-  Every `View`, `ItemView` (a symbol the schematic's, a footprint the PCB's) and
-  `GerberView` method that draws opens its editor's scope, so callers needn't; code
-  outside them that bakes colours (text edits started by tools, `SimPanel::overlay`)
-  uses `with_editor`. `layer_color` reads the theme in effect, so a light board in a dark
-  app gets the light theme's layer colours. `ViewSet::restyle_editor` rebuilds one
-  editor's views with their overlays (`restyle` both, and only then drops the pending
-  library redraws); `ItemView::sync` redraws by itself when its theme changed (its
-  drawn key is revision and theme). Gotcha: the chrome colours (`app/src/theme.rs`)
-  follow `theme()` too, so a scope must wrap only canvas drawing, never egui widgets
-  meant to stay in the app's theme (the simulation tab is the one place that wants
-  both: it sets `theme::visuals()` on its `Ui` inside the Simulation scope; popups use
-  the context's, the app's).
+- Themes: `style::Palette` (`DARK`, `LIGHT`), baked into scene instances. There is no
+  palette "in effect": what draws is given a `style::Style` (a theme's palette with the
+  layer colours changed for that theme) and nothing in `view` can read colours without
+  one. A `View` keeps its style (`View::styled`, `restyle`; `View::new` is the dark
+  default), a `Painter` carries it (`p.style.pal()`, `board_layer_color`), an `ItemView`
+  and a `GerberView` keep theirs. The settings are a value too: `style::Styles` (the
+  app's theme, the editors with their own, the layer colours), with `Styles::of(editor)`
+  for a style and `forced(theme)` for a print. `ViewSet::restyle(core, &styles)` redraws
+  the views whose style that changes, with their overlays (the sheets draw in the
+  schematic editor's, the board in the PCB editor's; a light board in a dark app gets
+  the light theme's layer colours); `ItemView::set_styles` is followed at the next
+  `sync` (a symbol the schematic's, a footprint the PCB's; its drawn key is revision
+  and style). Colours of things that aren't drawn by a view are chosen where a style is
+  at hand: a text placed by a tool gets its colour in `ViewSet::begin_new_text`, an
+  item's in `ItemTextEdit::begin(…, style)`, net labels from the view.
+  The app keeps the settings in one place, `app/src/theme.rs` (`set_styles` from
+  `styles_of(&settings)`; `style(editor)`, `styles()`), and names the editor wherever it
+  needs a canvas colour; each window hands them to its `ViewSet` every frame (a
+  comparison when nothing changed), item tabs to their `ItemView`. Only the chrome is
+  ambient there, as egui's own style is: `theme::in_editor` draws widgets in an
+  editor's theme (the simulation tab sets `theme::visuals()` on its `Ui` inside it;
+  popups use the context's, the app's), and `chrome_style()` is that theme's style for
+  canvas colours used in widgets (a plot's grid, a tree icon). `mcp::Host::styles`
+  gives renders the shell's settings (the headless host's `styles` field).
 - `project_libs::sync` loads listed library files (failures become `MissingLibrary`),
   keeps unsaved or file-less ones, refuses duplicate library ids (`check_new`);
   `after_save` relinks or adds a saved library; `copy_for` copies with a new id.
@@ -2053,7 +2059,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   selection is passed on: `sync_selection` publishes a selection made in a window as
   `ProjectState::selected` (`Selected {seq, window, from, selection}`), and every other
   window shows it (`show_selection`, the same cross-probe as inside a window; its own
-  `from` view takes the selection itself). Colours: `restyle_editor` bumps
+  `from` view takes the selection itself). Colours: a settings change bumps
   `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: the others
   report `ProjectState::busy_elsewhere`, which the lead counts in the next frame.
 - Keys: each viewport gets its own input. The native menu (macOS) is the process's:
@@ -2527,12 +2533,12 @@ selections, tabs, panel state) or reach for egui.
   skipped.
 - **UI scale** is egui's zoom factor (`Settings::ui_scale`, 80–200 %); egui's own ⌘+/⌘−
   zoom keys are off (`zoom_with_keyboard`), those keys zoom the canvas.
-- **Layer colours** (`view::style::LayerColor`, `set_layer_colors`): changed board layer
-  colours per theme, global, read through `board_layer_color` (so board, footprint
-  editor, Gerber viewer and MCP renders in the app follow); a change calls
-  `PcbApp::restyle`. Stored as hex strings in the settings. Schematic colours are fixed.
+- **Layer colours** (`view::style::LayerColor`, `Styles::layer_colors`): changed board
+  layer colours per theme, part of every `Style` (`Style::board_layer_color`, so board,
+  footprint editor, Gerber viewer and MCP renders follow); a change sets the styles
+  anew and restyles. Stored as hex strings in the settings. Schematic colours are fixed.
   The page edits one theme's (`SettingsWindow::colors_of`, at first the PCB editor's),
-  reading them under `with_palette` (the chrome keeps the app's).
+  reading them from a `Style` of that theme (the chrome keeps the app's).
   Edited with `color_edit` (app): a swatch with our own picker popup (egui's has a copy
   button whose glyph our fonts lack) and the hex code, editable (pasted codes apply while
   typing, `#` optional).

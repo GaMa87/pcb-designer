@@ -444,6 +444,7 @@ pub fn netlist_reply(project: &Project, conn: &Connectivity, analysis: &Analysis
 /// The plot of a finished run as a scene in pixels (y up, origin at the lower left)
 /// and the camera that shows exactly `width` × `height`: the whole run, the given
 /// signals (AC with phase).
+#[allow(clippy::too_many_arguments)]
 pub fn plot_scene(
     project: &Project,
     done: &Finished,
@@ -452,6 +453,7 @@ pub fn plot_scene(
     spectrum: bool,
     width: u32,
     height: u32,
+    style: &view::style::Style,
 ) -> Option<(Scene, Camera)> {
     let mut data = plot::data_steps(&sim::tune::steps(project, done), signals, true, conn)?;
     data.sort_by_name();
@@ -459,7 +461,7 @@ pub fn plot_scene(
         let (lo, hi) = (*data.x.first()?, *data.x.last()?);
         data = sim::spectrum::data(&data, lo, hi)?;
     }
-    let pal = view::style::pal();
+    let pal = style.pal();
     let (w, h) = (width as f32, height as f32);
     let mut prims: Vec<Instance> = Vec::new();
     let text = |prims: &mut Vec<Instance>, s: &str, at: [f32; 2], ha: HAlign, va: VAlign, color: Color| {
@@ -518,7 +520,7 @@ pub fn plot_scene(
     // A trace's colour: a sweep's steps fade towards the chart.
     let style = |tr: &plot::Trace| {
         let (index, fade) = data.color(tr);
-        let (c, bg) = (view::style::trace_color(index).0, pal.plot_bg.0);
+        let (c, bg) = (style.trace_color(index).0, pal.plot_bg.0);
         let mix = |k: usize| (c[k] as f32 + (bg[k] as f32 - c[k] as f32) * fade).round() as u8;
         (Color([mix(0), mix(1), mix(2), c[3]]), tr.dashed || index >= 8)
     };

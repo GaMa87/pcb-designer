@@ -213,6 +213,8 @@ enum Layers {
 pub struct View {
     pub id: ViewId,
     pub kind: ViewKind,
+    /// What it draws in ([`View::restyle`] changes it).
+    style: crate::style::Style,
     pub scene: Scene,
     pub index: SpatialIndex,
     /// Where the simulation overlay's value tags went (tests check they stay clear).
@@ -291,13 +293,19 @@ impl View {
         editor_of(self.kind)
     }
 
+    /// A view in the dark theme with its own layer colours (see [`View::styled`]).
     pub fn new(id: ViewId, project: &Project) -> Self {
-        let _theme = crate::style::scope(editor_of(id.kind()));
+        View::styled(id, project, &crate::style::Style::default())
+    }
+
+    /// A view drawn in `style`.
+    pub fn styled(id: ViewId, project: &Project, style: &crate::style::Style) -> Self {
         let kind = id.kind();
         let (scene, layers, hover_layer, selection_layer) = Self::create_scene(kind, project);
         let mut v = View {
             id,
             kind,
+            style: style.clone(),
             scene,
             index: SpatialIndex::default(),
             sim_tags: Vec::new(),
@@ -305,7 +313,7 @@ impl View {
             layers,
             hover_layer,
             selection_layer,
-            painter: Painter::default(),
+            painter: Painter::new(style),
             selection: FxHashSet::default(),
             hover: None,
             nets: Vec::new(),
@@ -400,8 +408,7 @@ impl View {
     /// The user-facing layers in menu order with their colours: copper top to bottom,
     /// then top and bottom technical layers, the outline and the overlays.
     pub fn layer_menu(&self) -> Vec<LayerEntry> {
-        let _theme = crate::style::scope(self.editor());
-        let p = pal();
+        let p = self.style.pal();
         let e = |layer, color, group| LayerEntry { layer, color, group };
         match &self.layers {
             Layers::Sch(l) => vec![
@@ -417,7 +424,7 @@ impl View {
                 e(l.sim, Some(p.sim_voltage), 3),
             ],
             Layers::Board(b) => {
-                let board = |id: LayerId, group| e(b.map[&id], Some(board_layer_color(id)), group);
+                let board = |id: LayerId, group| e(b.map[&id], Some(self.style.board_layer_color(id)), group);
                 let mut v: Vec<LayerEntry> = b.copper.iter().map(|&id| board(id, 0)).collect();
                 v.extend([e(b.vias, Some(p.via), 1), e(b.holes, None, 1)]);
                 use LayerId as L;
@@ -596,8 +603,19 @@ impl View {
     }
 
     /// Recreate everything (after library or layer stack changes).
+    /// What the view draws in.
+    pub fn style(&self) -> &crate::style::Style {
+        &self.style
+    }
+
+    /// Draw in `style` from now on: everything is drawn again.
+    pub fn restyle(&mut self, project: &Project, style: &crate::style::Style) {
+        self.style = style.clone();
+        self.painter.style = style.clone();
+        self.rebuild(project);
+    }
+
     pub fn rebuild(&mut self, project: &Project) {
-        let _theme = crate::style::scope(self.editor());
         let visible: FxHashMap<String, bool> = (0..self.scene.layer_count() as u16)
             .map(|i| (self.scene.layer(i).name.clone(), self.scene.layer(i).visible))
             .collect();
@@ -680,14 +698,12 @@ impl View {
     /// Update after a command, undo or redo: [`apply_objects`](Self::apply_objects), then
     /// [`redraw_users`](Self::redraw_users) of the library edits.
     pub fn apply(&mut self, project: &Project, changes: &ChangeSet) {
-        let _theme = crate::style::scope(self.editor());
         self.apply_objects(project, changes);
         self.redraw_users(project, &drawn_library_changes(changes));
     }
 
     /// Redraw the changed schematic or board objects (library edits aside).
     pub fn apply_objects(&mut self, project: &Project, changes: &ChangeSet) {
-        let _theme = crate::style::scope(self.editor());
         self.labels = None;
         if changes.board_setup_changed() && self.kind == ViewKind::Board {
             // Layers come and go.
@@ -763,7 +779,6 @@ impl View {
 
     /// Redraw the placed symbols or footprints drawn from these library objects.
     pub fn redraw_users(&mut self, project: &Project, library: &[ObjectId]) {
-        let _theme = crate::style::scope(self.editor());
         if library.is_empty() {
             return;
         }
@@ -838,21 +853,20 @@ impl View {
 
     /// Draw automatic junction dots and unconnected pin markers (schematic only).
     pub fn set_connectivity(&mut self, c: &editor_core::connectivity::Connectivity) {
-        let _theme = crate::style::scope(self.editor());
         let Layers::Sch(l) = &self.layers else { return };
         let mut out = Vec::with_capacity(c.dots.len() + c.unconnected.len());
         for &(_, p) in c.dots.iter().filter(|d| Some(d.0) == self.id.sheet()) {
-            out.push((l.wires, Instance::circle(mmf(p), to_mm(JUNCTION_RADIUS) as f32, pal().sch_junction)));
+            out.push((l.wires, Instance::circle(mmf(p), to_mm(JUNCTION_RADIUS) as f32, self.style.pal().sch_junction)));
         }
         // Pins of the symbols drawn here.
         for &(_, _, p) in c.unconnected.iter().filter(|u| self.index.bounds(ObjectId::Symbol(u.0)).is_some()) {
-            out.push((l.pins, Instance::circle_outline(mmf(p), 0.4, 0.12, pal().sch_pin)));
+            out.push((l.pins, Instance::circle_outline(mmf(p), 0.4, 0.12, self.style.pal().sch_pin)));
         }
         // Findings about objects drawn here (unconnected pins have their rings).
         for f in c.problems.iter().filter(|f| !f.excluded && f.rule != ErcRule::UnconnectedPin) {
             let here = f.objects.iter().any(|&o| self.index.bounds(o).is_some());
             if let (true, Some(p)) = (here, f.pos) {
-                push_marker(&mut out, l.erc, p, f.severity);
+                push_marker(&mut out, l.erc, p, f.severity, self.style.pal());
             }
         }
         self.scene.set_item(CONNECTIVITY_ITEM, out);
@@ -860,11 +874,12 @@ impl View {
 
     /// Only the junction dots of `c` (a print: no unconnected pin rings, no findings).
     pub fn set_junctions(&mut self, c: &editor_core::connectivity::Connectivity) {
-        let _theme = crate::style::scope(self.editor());
         let Layers::Sch(l) = &self.layers else { return };
         let dots = c.dots.iter().filter(|d| Some(d.0) == self.id.sheet());
         let out: Vec<_> = dots
-            .map(|&(_, p)| (l.wires, Instance::circle(mmf(p), to_mm(JUNCTION_RADIUS) as f32, pal().sch_junction)))
+            .map(|&(_, p)| {
+                (l.wires, Instance::circle(mmf(p), to_mm(JUNCTION_RADIUS) as f32, self.style.pal().sch_junction))
+            })
             .collect();
         self.scene.set_item(CONNECTIVITY_ITEM, out);
     }
@@ -882,7 +897,6 @@ impl View {
     /// Show a simulation's probes and values (schematic sheets; see
     /// [`crate::sim_overlay`]).
     pub fn set_sim(&mut self, project: &Project, c: &editor_core::connectivity::Connectivity, o: &SimOverlay) {
-        let _theme = crate::style::scope(self.editor());
         let (Some(sheet), Layers::Sch(l)) = (self.id.sheet(), &self.layers) else { return };
         let layers = crate::sim_overlay::Layers { sim: l.sim, hover: self.hover_layer };
         if o.is_empty() {
@@ -891,7 +905,7 @@ impl View {
             self.sim_controls.clear();
             return;
         }
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         let drawn = crate::sim_overlay::draw(project, c, sheet, o, layers, &mut p, &self.index);
         self.sim_tags = drawn.tags;
         self.sim_controls = drawn.controls;
@@ -920,28 +934,32 @@ impl View {
 
     /// Show what a schematic creation tool would add (empty slice clears).
     pub fn set_preview(&mut self, project: &Project, ghosts: &[SchGhost]) {
-        let _theme = crate::style::scope(self.editor());
         let Layers::Sch(l) = &self.layers else { return };
         if ghosts.is_empty() {
             self.scene.remove_item(PREVIEW_ITEM);
             return;
         }
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         for g in ghosts {
             match g {
-                SchGhost::Wire(a, b) => p.line(l.wires, *a, *b, WIRE_WIDTH, pal().sch_wire),
-                SchGhost::Bus(a, b) => p.line(l.wires, *a, *b, BUS_WIDTH, pal().sch_bus),
-                SchGhost::Entry(pos, dir) => p.line(l.wires, *pos, *pos + dir.offset(), BUS_WIDTH, pal().sch_bus),
-                SchGhost::Junction(pos) => p.circle(l.wires, *pos, JUNCTION_RADIUS, pal().sch_junction),
+                SchGhost::Wire(a, b) => p.line(l.wires, *a, *b, WIRE_WIDTH, self.style.pal().sch_wire),
+                SchGhost::Bus(a, b) => p.line(l.wires, *a, *b, BUS_WIDTH, self.style.pal().sch_bus),
+                SchGhost::Entry(pos, dir) => {
+                    p.line(l.wires, *pos, *pos + dir.offset(), BUS_WIDTH, self.style.pal().sch_bus)
+                }
+                SchGhost::Junction(pos) => p.circle(l.wires, *pos, JUNCTION_RADIUS, self.style.pal().sch_junction),
                 SchGhost::NoConnect(pos) => draw_no_connect(*pos, l, &mut p),
                 SchGhost::PowerFlag(pos, rotation) => draw_power_flag(*pos, *rotation, l, &mut p),
-                SchGhost::Target(pos) => {
-                    p.push(l.wires, Instance::circle_outline(mmf(*pos), 0.6, 0.12, pal().hover.with_alpha(0xc0)))
-                }
+                SchGhost::Target(pos) => p.push(
+                    l.wires,
+                    Instance::circle_outline(mmf(*pos), 0.6, 0.12, self.style.pal().hover.with_alpha(0xc0)),
+                ),
                 SchGhost::Label(lab) => draw_label(lab, l, &mut p),
-                SchGhost::Text(t) => p.text(l.text, t, pal().sch_text.with_alpha(0x90), &|s| s.to_string(), false),
-                SchGhost::Shape(shape) => p.shape(l.frame, shape, pal().sch_frame, None),
-                SchGhost::Image { svg, at } => p.image(l.frame, svg, at, pal().sch_frame),
+                SchGhost::Text(t) => {
+                    p.text(l.text, t, self.style.pal().sch_text.with_alpha(0x90), &|s| s.to_string(), false)
+                }
+                SchGhost::Shape(shape) => p.shape(l.frame, shape, self.style.pal().sch_frame, None),
+                SchGhost::Image { svg, at } => p.image(l.frame, svg, at, self.style.pal().sch_frame),
                 SchGhost::Sheet { rect, name } => {
                     let sheet = Sheet {
                         id: Id::from_u128(0),
@@ -994,7 +1012,6 @@ impl View {
 
     /// Show what a board tool would create (empty slice clears).
     pub fn set_board_preview(&mut self, project: &Project, ghosts: &[PcbGhost]) {
-        let _theme = crate::style::scope(self.editor());
         if ghosts.is_empty() {
             self.scene.remove_item(PREVIEW_ITEM);
             return;
@@ -1008,7 +1025,7 @@ impl View {
                     let Some(part) = project.library.parts.get(part) else { continue };
                     let fp = part.variants.first().and_then(|v| project.library.footprints.get(v.footprint?));
                     let Some(fp) = fp else { continue };
-                    let mut p = Painter::default();
+                    let mut p = Painter::new(&self.style);
                     let t = Transform::new(pos, rotation, side == Side::Bottom);
                     let refdes = format!("{}?", part.prefix);
                     draw_footprint_at(project, fp, &t, side, &refdes, &part.default_value, true, l, &mut p);
@@ -1019,12 +1036,12 @@ impl View {
                     }));
                 }
                 PcbGhost::Image { layer: l, ref svg, ref at } => {
-                    let mut p = Painter::default();
-                    p.image(layer, svg, at, board_layer_color(l).with_alpha(0xc0));
+                    let mut p = Painter::new(&self.style);
+                    p.image(layer, svg, at, self.style.board_layer_color(l).with_alpha(0xc0));
                     out.extend(p.out);
                 }
                 PcbGhost::Zone { layer: l, ref points } => {
-                    let color = board_layer_color(l).with_alpha(0xc0);
+                    let color = self.style.board_layer_color(l).with_alpha(0xc0);
                     let n = points.len();
                     for i in 0..n {
                         let w = if i + 1 == n { 0.05 } else { 0.1 };
@@ -1032,7 +1049,8 @@ impl View {
                     }
                 }
                 PcbGhost::Track { layer: l, a, b, mid, width, bad } => {
-                    let color = if bad { pal().flagged } else { board_layer_color(l) }.with_alpha(0xc0);
+                    let color =
+                        if bad { self.style.pal().flagged } else { self.style.board_layer_color(l) }.with_alpha(0xc0);
                     let arc = mid.and_then(|m| path_instance(&[a, m, b], width / 2, 0.0, color));
                     out.push((
                         layer,
@@ -1040,7 +1058,7 @@ impl View {
                     ));
                 }
                 PcbGhost::Via { pos, diameter, bad } => {
-                    let color = if bad { pal().flagged } else { pal().via };
+                    let color = if bad { self.style.pal().flagged } else { self.style.pal().via };
                     out.push((
                         layer,
                         Instance::circle(mmf(pos), (diameter as f64 * 0.5e-6) as f32, color.with_alpha(0xc0)),
@@ -1048,7 +1066,7 @@ impl View {
                 }
                 PcbGhost::Clash(p) => {
                     // A ring with a cross: where the rule is broken.
-                    let c = pal().flagged;
+                    let c = self.style.pal().flagged;
                     out.push((layer, Instance::circle_outline(mmf(p), 0.6, 0.12, c)));
                     for (dx, dy) in [(0.35, 0.35), (0.35, -0.35)] {
                         let (x, y) = (p.x as f32 * 1e-6, p.y as f32 * 1e-6);
@@ -1057,24 +1075,25 @@ impl View {
                 }
                 PcbGhost::Outline(r) => {
                     let c = [r.min, Point::new(r.max.x, r.min.y), r.max, Point::new(r.min.x, r.max.y)];
-                    let color = board_layer_color(LayerId::OUTLINE);
+                    let color = self.style.board_layer_color(LayerId::OUTLINE);
                     for i in 0..4 {
                         out.push((layer, Instance::line(mmf(c[i]), mmf(c[(i + 1) % 4]), 0.1, color)));
                     }
                 }
                 PcbGhost::Graphic { layer: l, ref shape } => {
-                    let mut p = Painter::default();
-                    p.shape(layer, shape, board_layer_color(l).with_alpha(0xc0), None);
+                    let mut p = Painter::new(&self.style);
+                    p.shape(layer, shape, self.style.board_layer_color(l).with_alpha(0xc0), None);
                     out.extend(p.out);
                 }
                 PcbGhost::Text { layer: l, ref text } => {
-                    let mut p = Painter::default();
-                    p.text(layer, text, board_layer_color(l).with_alpha(0x90), &|s| s.to_string(), false);
+                    let mut p = Painter::new(&self.style);
+                    p.text(layer, text, self.style.board_layer_color(l).with_alpha(0x90), &|s| s.to_string(), false);
                     out.extend(p.out);
                 }
-                PcbGhost::Target(p) => {
-                    out.push((layer, Instance::circle_outline(mmf(p), 0.5, 0.08, pal().hover.with_alpha(0xc0))))
-                }
+                PcbGhost::Target(p) => out.push((
+                    layer,
+                    Instance::circle_outline(mmf(p), 0.5, 0.08, self.style.pal().hover.with_alpha(0xc0)),
+                )),
             }
         }
         self.scene.set_item(PREVIEW_ITEM, out);
@@ -1082,28 +1101,31 @@ impl View {
 
     /// Draw the ratsnest and refresh net highlights (board only).
     pub fn set_copper(&mut self, _project: &Project, c: &BoardConnectivity) {
-        let _theme = crate::style::scope(self.editor());
         self.labels = None;
         let Layers::Board(l) = &self.layers else { return };
         let mut out: Vec<(RLayer, Instance)> = Vec::new();
         // Zone fills, on their copper layer.
         for fill in &c.fills {
             let Some(&layer) = l.map.get(&fill.layer) else { continue };
-            let color = board_layer_color(fill.layer).with_alpha(0x90);
+            let color = self.style.board_layer_color(fill.layer).with_alpha(0x90);
             for shape in &fill.shapes {
                 out.extend(region_instances(shape, color).into_iter().map(|i| (layer, i)));
             }
         }
-        out.extend(c.ratsnest.iter().map(|r| (l.ratsnest, Instance::line(mmf(r.a), mmf(r.b), 0.05, pal().ratsnest))));
+        out.extend(
+            c.ratsnest
+                .iter()
+                .map(|r| (l.ratsnest, Instance::line(mmf(r.a), mmf(r.b), 0.05, self.style.pal().ratsnest))),
+        );
         // Flagged copper: a halo around it.
         for item in c.flagged() {
             match &item.geo {
                 Geo::Capsule { a, b, r } => {
                     let w = (*r as f64 * 2e-6) as f32 + 0.3;
-                    out.push((l.ratsnest, Instance::line(mmf(*a), mmf(*b), w, pal().flagged)));
+                    out.push((l.ratsnest, Instance::line(mmf(*a), mmf(*b), w, self.style.pal().flagged)));
                 }
                 Geo::Path { points, r } => {
-                    out.extend(path_instance(points, *r, 0.3, pal().flagged).map(|i| (l.ratsnest, i)))
+                    out.extend(path_instance(points, *r, 0.3, self.style.pal().flagged).map(|i| (l.ratsnest, i)))
                 }
                 _ => {}
             }
@@ -1118,7 +1140,6 @@ impl View {
     /// step, before the board, its copper or a layer's visibility changed. Board only;
     /// call it every frame. Returns true if they were redrawn.
     pub fn update_net_labels(&mut self, project: &Project, c: &BoardConnectivity, visible: Rect, zoom: f64) -> bool {
-        let _theme = crate::style::scope(self.editor());
         use crate::net_labels::{LABEL_ZOOM, PAD_LABEL_ZOOM, pad_labels, track_labels};
         let Layers::Board(l) = &self.layers else { return false };
         if zoom < LABEL_ZOOM || !zoom.is_finite() {
@@ -1146,6 +1167,7 @@ impl View {
         let area = visible.grow(visible.width().max(visible.height()) / 2);
         let mut out: Vec<(RLayer, Instance)> = Vec::new();
         let mut buf = Vec::new();
+        let label_color = crate::net_labels::label_color(&self.style);
         for id in self.index.in_rect(area, true) {
             match id {
                 ObjectId::Track(t) => {
@@ -1163,7 +1185,7 @@ impl View {
                                 && p.geo.touches(g)
                         })
                     };
-                    track_labels(tr, name, area, zoom, &on_pad, &mut buf);
+                    track_labels(tr, name, area, zoom, &on_pad, label_color, &mut buf);
                     out.extend(buf.drain(..).map(|i| (layer, i)));
                 }
                 ObjectId::Footprint(f) if zoom >= PAD_LABEL_ZOOM && shown(l.pad_numbers.through) => {
@@ -1171,7 +1193,7 @@ impl View {
                     let Some(fp) = footprint_of_instance(project, inst) else { continue };
                     let net = |pad| c.net_of(editor_core::copper::CopperItem::Pad { footprint: f, pad });
                     let layer = |pad: &Pad| l.pad_labels.of(pad, inst.side);
-                    pad_labels(fp, inst, net, layer, pad_number_limit(fp), zoom, &mut out);
+                    pad_labels(fp, inst, net, layer, pad_number_limit(fp), zoom, label_color, &mut out);
                 }
                 _ => {}
             }
@@ -1183,7 +1205,6 @@ impl View {
 
     /// Mark design rule violations (board only; empty clears).
     pub fn set_drc(&mut self, violations: &[editor_core::drc::Violation]) {
-        let _theme = crate::style::scope(self.editor());
         self.drc = violations.iter().filter(|v| !v.excluded).map(|v| (v.pos, v.severity)).collect();
         self.draw_drc();
     }
@@ -1197,14 +1218,13 @@ impl View {
         let layer = l.drc;
         let mut out = Vec::new();
         for &(p, severity) in &self.drc {
-            push_marker(&mut out, layer, p, severity);
+            push_marker(&mut out, layer, p, severity, self.style.pal());
         }
         self.scene.set_item(DRC_ITEM, out);
     }
 
     /// Highlight all copper of these nets (board only; empty clears).
     pub fn set_nets(&mut self, c: &BoardConnectivity, nets: &[String]) {
-        let _theme = crate::style::scope(self.editor());
         self.nets = nets.to_vec();
         let indices: Vec<u32> = nets.iter().filter_map(|n| c.net_index(n)).collect();
         if indices.is_empty() {
@@ -1223,10 +1243,10 @@ impl View {
                     if self.hide_inactive_copper {
                         continue;
                     }
-                    let base = pal().net_highlight;
+                    let base = self.style.pal().net_highlight;
                     base.with_alpha((base.0[3] as f32 * INACTIVE_COPPER_OPACITY).round().max(1.0) as u8)
                 }
-                _ => pal().net_highlight,
+                _ => self.style.pal().net_highlight,
             };
             match &item.geo {
                 Geo::Capsule { a, b, r } => {
@@ -1269,7 +1289,6 @@ impl View {
     }
 
     pub fn set_highlight(&mut self, project: &Project, selection: &[ObjectId], hover: Option<ObjectId>) {
-        let _theme = crate::style::scope(self.editor());
         let new: FxHashSet<ObjectId> = selection.iter().copied().collect();
         let removed: Vec<ObjectId> = self.selection.difference(&new).copied().collect();
         let added: Vec<ObjectId> = new.difference(&self.selection).copied().collect();
@@ -1292,14 +1311,17 @@ impl View {
     }
 
     fn draw_overlay(&mut self, project: &Project, id: ObjectId, hover: bool) {
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         let key = overlay_item(id, hover);
         if !self.draw_object(project, id, &mut p) {
             self.scene.remove_item(key);
             return;
         }
-        let (layer, color) =
-            if hover { (self.hover_layer, pal().hover) } else { (self.selection_layer, pal().selection) };
+        let (layer, color) = if hover {
+            (self.hover_layer, self.style.pal().hover)
+        } else {
+            (self.selection_layer, self.style.pal().selection)
+        };
         let fill = self.fill_layer();
         // Pad numbers stay as they are (a copy would sit beside the net labels' ones).
         let numbers = match &self.layers {
@@ -1312,7 +1334,7 @@ impl View {
         let mut out: Vec<(RLayer, Instance)> = Vec::new();
         for (_, mut inst) in p.out.into_iter().filter(|(l, _)| Some(*l) != fill && !numbers.contains(l)) {
             if copper {
-                let (core, rim) = crate::style::selected_copper(inst.color);
+                let (core, rim) = self.style.selected_copper(inst.color);
                 if matches!(
                     inst.kind & render::primitive::kind::MASK,
                     render::primitive::kind::CAPSULE | render::primitive::kind::CIRCLE | render::primitive::kind::ARC
@@ -1334,15 +1356,15 @@ impl View {
                 | ObjectId::SchImage(_)
         ) && let Some(b) = p.bounds
         {
-            let fill = if hover { pal().hover.with_alpha(0x18) } else { pal().selection_fill };
+            let fill = if hover { self.style.pal().hover.with_alpha(0x18) } else { self.style.pal().selection_fill };
             let size = [(b.width() as f64 * 1e-6) as f32, (b.height() as f64 * 1e-6) as f32];
             out.push((layer, Instance::rect(mmf(b.center()), size, 0.0, 0.0, fill)));
         }
         // A selected reference or value text shows its owner, tied to it by a thin line.
         if !hover && let Some((owner, origin, at)) = field_owner(project, id) {
-            let mut q = Painter::default();
+            let mut q = Painter::new(&self.style);
             if self.draw_object(project, owner, &mut q) {
-                let color = pal().hover.with_alpha(0x90);
+                let color = self.style.pal().hover.with_alpha(0x90);
                 out.extend(q.out.into_iter().filter(|(l, _)| Some(*l) != fill).map(|(_, mut inst)| {
                     inst.color = color;
                     (self.hover_layer, inst)
@@ -1483,8 +1505,7 @@ impl View {
 
     /// The object's own text as drawn (a label's name, a field's reference) and its colour.
     pub fn object_text(&self, project: &Project, id: ObjectId) -> Option<(Text, Color)> {
-        let _theme = crate::style::scope(self.editor());
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         self.draw_object(project, id, &mut p);
         p.texts.into_iter().next()
     }
@@ -1492,12 +1513,11 @@ impl View {
     /// Show a text being edited in place (`None` clears): a box over the original, the
     /// selection, the text and the caret.
     pub fn set_text_edit(&mut self, edit: Option<(&crate::text_edit::EditGeometry, Color)>) {
-        let _theme = crate::style::scope(self.editor());
         let Some((g, color)) = edit else {
             self.scene.remove_item(TEXT_EDIT_ITEM);
             return;
         };
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         crate::text_edit::draw(&mut p, self.hover_layer, g, color);
         self.scene.set_item(TEXT_EDIT_ITEM, p.out);
     }
@@ -1506,7 +1526,6 @@ impl View {
     pub fn hide_text_of(&mut self, project: &Project, id: Option<ObjectId>) {
         let old = std::mem::replace(&mut self.editing, id);
         if old != id {
-            let _theme = crate::style::scope(self.editor());
             for o in [old, id].into_iter().flatten() {
                 self.redraw(project, o);
             }
@@ -1525,26 +1544,29 @@ impl View {
             (Layers::Sch(l), ObjectId::Symbol(i)) => {
                 project.schematic.symbols.get(i).map(|s| draw_symbol(project, s, l, p)).is_some()
             }
-            (Layers::Sch(l), ObjectId::Wire(i)) => {
-                project.schematic.wires.get(i).map(|w| p.line(l.wires, w.a, w.b, WIRE_WIDTH, pal().sch_wire)).is_some()
-            }
+            (Layers::Sch(l), ObjectId::Wire(i)) => project
+                .schematic
+                .wires
+                .get(i)
+                .map(|w| p.line(l.wires, w.a, w.b, WIRE_WIDTH, p.style.pal().sch_wire))
+                .is_some(),
             (Layers::Sch(l), ObjectId::BusWire(i)) => project
                 .schematic
                 .bus_wires
                 .get(i)
-                .map(|w| p.line(l.wires, w.a, w.b, BUS_WIDTH, pal().sch_bus))
+                .map(|w| p.line(l.wires, w.a, w.b, BUS_WIDTH, p.style.pal().sch_bus))
                 .is_some(),
             (Layers::Sch(l), ObjectId::BusEntry(i)) => project
                 .schematic
                 .bus_entries
                 .get(i)
-                .map(|e| p.line(l.wires, e.pos, e.wire_end(), BUS_WIDTH, pal().sch_bus))
+                .map(|e| p.line(l.wires, e.pos, e.wire_end(), BUS_WIDTH, p.style.pal().sch_bus))
                 .is_some(),
             (Layers::Sch(l), ObjectId::Junction(i)) => project
                 .schematic
                 .junctions
                 .get(i)
-                .map(|j| p.circle(l.wires, j.pos, JUNCTION_RADIUS, pal().sch_junction))
+                .map(|j| p.circle(l.wires, j.pos, JUNCTION_RADIUS, p.style.pal().sch_junction))
                 .is_some(),
             (Layers::Sch(l), ObjectId::NoConnect(i)) => {
                 project.schematic.no_connects.get(i).map(|n| draw_no_connect(n.pos, l, p)).is_some()
@@ -1555,14 +1577,17 @@ impl View {
             (Layers::Sch(l), ObjectId::Label(i)) => {
                 project.schematic.labels.get(i).map(|lab| draw_label(lab, l, p)).is_some()
             }
-            (Layers::Sch(l), ObjectId::SchGraphic(i)) => {
-                project.schematic.graphics.get(i).map(|g| p.shape(l.frame, &g.shape, pal().sch_frame, None)).is_some()
-            }
+            (Layers::Sch(l), ObjectId::SchGraphic(i)) => project
+                .schematic
+                .graphics
+                .get(i)
+                .map(|g| p.shape(l.frame, &g.shape, p.style.pal().sch_frame, None))
+                .is_some(),
             (Layers::Sch(l), ObjectId::SchText(i)) => project
                 .schematic
                 .texts
                 .get(i)
-                .map(|t| p.text(l.text, &t.text, pal().sch_text, &|s| s.to_string(), true))
+                .map(|t| p.text(l.text, &t.text, p.style.pal().sch_text, &|s| s.to_string(), true))
                 .is_some(),
             (Layers::Board(l), ObjectId::Footprint(i)) => {
                 project.board.footprints.get(i).map(|f| draw_footprint(project, f, l, p)).is_some()
@@ -1580,8 +1605,8 @@ impl View {
                 .map(|t| {
                     if let Some(&layer) = l.map.get(&t.layer) {
                         match t.arc() {
-                            Some(arc) => p.shape(layer, &arc, board_layer_color(t.layer), None),
-                            None => p.line(layer, t.a, t.b, t.width, board_layer_color(t.layer)),
+                            Some(arc) => p.shape(layer, &arc, p.style.board_layer_color(t.layer), None),
+                            None => p.line(layer, t.a, t.b, t.width, p.style.board_layer_color(t.layer)),
                         }
                     }
                 })
@@ -1591,8 +1616,8 @@ impl View {
                 .vias
                 .get(i)
                 .map(|v| {
-                    p.circle(l.vias, v.pos, v.diameter / 2, pal().via);
-                    p.push(l.holes, Instance::circle(mmf(v.pos), (v.drill as f64 * 0.5e-6) as f32, pal().hole));
+                    p.circle(l.vias, v.pos, v.diameter / 2, p.style.pal().via);
+                    p.push(l.holes, Instance::circle(mmf(v.pos), (v.drill as f64 * 0.5e-6) as f32, p.style.pal().hole));
                 })
                 .is_some(),
             (Layers::Board(l), ObjectId::Zone(i)) => project
@@ -1605,7 +1630,7 @@ impl View {
                         for ring in std::iter::once(&z.outline).chain(&z.holes) {
                             let shape =
                                 Shape::Polygon { points: ring.clone(), width: 100_000, fill: false, dash: None };
-                            p.shape(layer, &shape, board_layer_color(z.layer).with_alpha(0xa0), None);
+                            p.shape(layer, &shape, p.style.board_layer_color(z.layer).with_alpha(0xa0), None);
                         }
                     }
                 })
@@ -1619,7 +1644,7 @@ impl View {
                     let hatch = keepout_hatch(&k.outline, &k.holes, KEEPOUT_HATCH);
                     for bl in project.board.copper_layers().filter(|bl| k.on_layer(bl.id)) {
                         let Some(&layer) = l.map.get(&bl.id) else { continue };
-                        let color = board_layer_color(bl.id).with_alpha(0xc0);
+                        let color = p.style.board_layer_color(bl.id).with_alpha(0xc0);
                         for ring in std::iter::once(&k.outline).chain(&k.holes) {
                             let shape =
                                 Shape::Polygon { points: ring.clone(), width: 100_000, fill: false, dash: None };
@@ -1637,7 +1662,7 @@ impl View {
                 .get(i)
                 .map(|g| {
                     if let Some(&layer) = l.map.get(&g.layer) {
-                        p.shape(layer, &g.shape, board_layer_color(g.layer), None);
+                        p.shape(layer, &g.shape, p.style.board_layer_color(g.layer), None);
                     }
                 })
                 .is_some(),
@@ -1648,7 +1673,7 @@ impl View {
                 .map(|im| {
                     if let Some(&layer) = l.map.get(&im.layer) {
                         let svg = project.images.get(im.image).map_or("", |f| f.svg.as_str());
-                        p.image(layer, svg, &im.at, board_layer_color(im.layer));
+                        p.image(layer, svg, &im.at, p.style.board_layer_color(im.layer));
                     }
                 })
                 .is_some(),
@@ -1658,7 +1683,7 @@ impl View {
                 .get(i)
                 .map(|im| {
                     let svg = project.images.get(im.image).map_or("", |f| f.svg.as_str());
-                    p.image(l.frame, svg, &im.at, pal().sch_frame);
+                    p.image(l.frame, svg, &im.at, p.style.pal().sch_frame);
                 })
                 .is_some(),
             (Layers::Board(l), ObjectId::BoardText(i)) => project
@@ -1667,7 +1692,7 @@ impl View {
                 .get(i)
                 .map(|t| {
                     if let Some(&layer) = l.map.get(&t.layer) {
-                        p.text(layer, &t.text, board_layer_color(t.layer), &|s| s.to_string(), true);
+                        p.text(layer, &t.text, p.style.board_layer_color(t.layer), &|s| s.to_string(), true);
                     }
                 })
                 .is_some(),
@@ -1859,8 +1884,8 @@ fn draw_symbol(project: &Project, inst: &SymbolInstance, l: &SchLayers, p: &mut 
         if let Some(b) = Rect::union_all(sym.shapes().map(|g| g.transformed(&t).bounds())) {
             let w = WIRE_WIDTH * 2;
             let saved = p.bounds;
-            p.line(l.body, b.min, b.max, w, pal().sch_dnp);
-            p.line(l.body, Point::new(b.min.x, b.max.y), Point::new(b.max.x, b.min.y), w, pal().sch_dnp);
+            p.line(l.body, b.min, b.max, w, p.style.pal().sch_dnp);
+            p.line(l.body, Point::new(b.min.x, b.max.y), Point::new(b.max.x, b.min.y), w, p.style.pal().sch_dnp);
             p.bounds = saved;
         }
     }
@@ -1901,7 +1926,7 @@ fn draw_symbol_field(project: &Project, field: &SymbolField, l: &SchLayers, p: &
     let (refdes, value) = symbol_refdes(project, inst);
     let text = field.text.transformed(&inst.transform()).upright();
     let start = p.out.len();
-    p.text(l.text, &text, pal().sch_text, &|s| substitute(s, &refdes, &value), true);
+    p.text(l.text, &text, p.style.pal().sch_text, &|s| substitute(s, &refdes, &value), true);
     if is_dnp(project, inst.component) {
         p.fade(start);
     }
@@ -1922,12 +1947,17 @@ fn draw_symbol_graphics(
 ) {
     let t = *t;
     for shape in sym.shapes() {
-        p.shape(l.body, &shape.transformed(&t), pal().sch_body, Some((l.body_fill, pal().sch_body_fill)));
+        p.shape(
+            l.body,
+            &shape.transformed(&t),
+            p.style.pal().sch_body,
+            Some((l.body_fill, p.style.pal().sch_body_fill)),
+        );
     }
 
     for pin in sym.pins.iter() {
         let (a, b) = (t.point(pin.pos), t.point(pin.inner_end()));
-        p.line(l.pins, a, b, WIRE_WIDTH, pal().sch_pin);
+        p.line(l.pins, a, b, WIRE_WIDTH, p.style.pal().sch_pin);
         let d = b - a;
         let horizontal = d.x.abs() >= d.y.abs();
         if pin.show_pad
@@ -1950,7 +1980,7 @@ fn draw_symbol_graphics(
                 };
                 let mut text = Text::new(pads.join(","), pos, 1_000_000).aligned(HAlign::Center, VAlign::Bottom);
                 text.rotation = rotation;
-                p.text(l.pin_text, &text, pal().sch_pin_text, &|s| s.to_string(), false);
+                p.text(l.pin_text, &text, p.style.pal().sch_pin_text, &|s| s.to_string(), false);
             }
         }
         if pin.show_name {
@@ -1960,7 +1990,7 @@ fn draw_symbol_graphics(
             let mut text = Text::new(pin.name.clone(), b + step, 1_270_000)
                 .aligned(if inward { HAlign::Left } else { HAlign::Right }, VAlign::Center);
             text.rotation = if horizontal { Angle::ZERO } else { Angle::DEG90 };
-            p.text(l.body, &text, pal().sch_body, &|s| s.to_string(), false);
+            p.text(l.body, &text, p.style.pal().sch_body, &|s| s.to_string(), false);
         }
     }
 
@@ -1974,7 +2004,7 @@ fn draw_symbol_graphics(
         if model::geom::is_field_text(&text.text) {
             // As the placed symbol's fields will be.
             let text = text.transformed(&t).upright();
-            p.text(l.text, &text, pal().sch_text, &|s| substitute(s, refdes, value), false);
+            p.text(l.text, &text, p.style.pal().sch_text, &|s| substitute(s, refdes, value), false);
             continue;
         }
         let mut text = text.transformed(&t);
@@ -1989,7 +2019,7 @@ fn draw_symbol_graphics(
                 text.pos.x = if left { text.pos.x.min(b.min.x - gap) } else { text.pos.x.max(b.max.x + gap) };
             }
         }
-        p.text(l.text, &text, pal().sch_text, &|s| substitute(s, refdes, value), false);
+        p.text(l.text, &text, p.style.pal().sch_text, &|s| substitute(s, refdes, value), false);
     }
 }
 
@@ -2000,10 +2030,10 @@ fn draw_symbol_graphics(
 fn draw_sheet_symbol(s: &Schematic, sheet: &Sheet, l: &SchLayers, p: &mut Painter) {
     let (r, pins) = sheet.layout(&s.hier_ports(sheet.id));
     let shape = Shape::Rect { a: r.min, b: r.max, width: 254_000, fill: true, dash: None, radius: 0 };
-    p.shape(l.body, &shape, pal().sch_sheet, Some((l.body_fill, pal().sch_sheet_fill)));
+    p.shape(l.body, &shape, p.style.pal().sch_sheet, Some((l.body_fill, p.style.pal().sch_sheet_fill)));
     p.grow(r);
     let name = Text::new(sheet.name.clone(), Point::new(r.min.x, r.max.y + 500_000), 1_270_000);
-    p.text(l.body, &name, pal().sch_sheet, &|s| s.to_string(), true);
+    p.text(l.body, &name, p.style.pal().sch_sheet, &|s| s.to_string(), true);
     for pin in pins {
         let lab = NetLabel {
             id: sheet.id,
@@ -2026,13 +2056,13 @@ const NO_CONNECT_HALF: Coord = 635_000;
 fn draw_no_connect(pos: Point, l: &SchLayers, p: &mut Painter) {
     let h = NO_CONNECT_HALF;
     for (a, b) in [(Point::new(-h, -h), Point::new(h, h)), (Point::new(-h, h), Point::new(h, -h))] {
-        p.line(l.labels, pos + a, pos + b, WIRE_WIDTH, pal().sch_no_connect);
+        p.line(l.labels, pos + a, pos + b, WIRE_WIDTH, p.style.pal().sch_no_connect);
     }
 }
 
 /// A finding's marker: a circled X in the error or warning colour.
-fn push_marker(out: &mut Vec<(RLayer, Instance)>, layer: RLayer, p: Point, severity: Severity) {
-    let color = if severity == Severity::Error { pal().drc_marker } else { pal().warning_marker };
+fn push_marker(out: &mut Vec<(RLayer, Instance)>, layer: RLayer, p: Point, severity: Severity, pal: &Palette) {
+    let color = if severity == Severity::Error { pal.drc_marker } else { pal.warning_marker };
     let c = mmf(p);
     out.push((layer, Instance::circle_outline(c, 0.6, 0.12, color)));
     let d = 0.35;
@@ -2046,7 +2076,7 @@ const POWER_FLAG_HEIGHT: f64 = 2.54;
 /// A power flag: a stem from the attach point with a pennant at its end.
 fn draw_power_flag(pos: Point, rotation: Angle, l: &SchLayers, p: &mut Painter) {
     let t = Transform::new(pos, rotation, false);
-    let c = pal().sch_power;
+    let c = p.style.pal().sch_power;
     let h = POWER_FLAG_HEIGHT;
     let pts = [(0.0, 0.0), (0.0, h), (1.8, h - 0.6), (0.0, h - 1.2)];
     for w in pts.windows(2) {
@@ -2065,15 +2095,15 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
     };
     match lab.kind {
         LabelKind::Local => {
-            p.circle(l.labels, lab.pos, 200_000, pal().sch_label);
+            p.circle(l.labels, lab.pos, 200_000, p.style.pal().sch_label);
             let text = Text::new(lab.name.clone(), Point::mm(0.4, 0.3), 1_270_000).transformed(&t).upright();
-            p.text(l.labels, &text, pal().sch_label, &|s| s.to_string(), true);
+            p.text(l.labels, &text, p.style.pal().sch_label, &|s| s.to_string(), true);
         }
         LabelKind::Global | LabelKind::Hierarchical => {
             // KiCad style: a global label is an outline around its name, a hierarchical one a
             // small arrow in front of it; the shape says which ends are pointed.
             let global = lab.kind == LabelKind::Global;
-            let color = if global { pal().sch_global_label } else { pal().sch_hier_label };
+            let color = if global { p.style.pal().sch_global_label } else { p.style.pal().sch_hier_label };
             let (near, far) = lab.shape.points();
             let h = LABEL_HALF_HEIGHT;
             let tip = |pointed: bool| if pointed { h } else { 0.0 };
@@ -2102,7 +2132,7 @@ fn draw_label(lab: &NetLabel, l: &SchLayers, p: &mut Painter) {
             p.text(l.labels, &text, color, &|s| s.to_string(), true);
         }
         LabelKind::Power => {
-            let c = pal().sch_power;
+            let c = p.style.pal().sch_power;
             let ring = |p: &mut Painter, y: f64, r: f64| {
                 let shape = Shape::Circle {
                     center: t.point(Point::mm(0.0, y)),
@@ -2194,7 +2224,7 @@ fn draw_field(project: &Project, field: &FootprintField, l: &BoardLayers, p: &mu
     let Some(placed) = project.placed_field(field) else { return false };
     let Some(&rl) = l.map.get(&placed.layer) else { return false };
     let start = p.out.len();
-    p.text(rl, &placed.text, board_layer_color(placed.layer), &|s| s.to_string(), true);
+    p.text(rl, &placed.text, p.style.board_layer_color(placed.layer), &|s| s.to_string(), true);
     if is_dnp(project, placed.footprint.component) {
         p.fade(start);
     }
@@ -2235,7 +2265,7 @@ fn draw_footprint_at(
             if let Some(&rl) = l.map.get(&layer)
                 && let Some(outline) = pad_outline(pad, &t, margin)
             {
-                push_pad(p, rl, &outline, board_layer_color(layer));
+                push_pad(p, rl, &outline, p.style.board_layer_color(layer));
             }
         };
         for layer in pad_copper_layers(pad, side, &l.copper) {
@@ -2249,9 +2279,12 @@ fn draw_footprint_at(
         }
         if let Some(h) = editor_core::fab::pad_hole(pad, &t) {
             if h.is_slot() {
-                p.push(l.holes, Instance::line(mmf(h.a), mmf(h.b), (h.diameter as f64 * 1e-6) as f32, pal().hole));
+                p.push(
+                    l.holes,
+                    Instance::line(mmf(h.a), mmf(h.b), (h.diameter as f64 * 1e-6) as f32, p.style.pal().hole),
+                );
             } else {
-                p.push(l.holes, Instance::circle(mmf(center), (h.diameter as f64 * 0.5e-6) as f32, pal().hole));
+                p.push(l.holes, Instance::circle(mmf(center), (h.diameter as f64 * 0.5e-6) as f32, p.style.pal().hole));
             }
         }
         let r = Rect::around(center, pad.size.w.max(pad.size.h) / 2);
@@ -2259,7 +2292,7 @@ fn draw_footprint_at(
         // Pad number, readable on top of the pad (large pads: no larger than the limit).
         let size = ((pad.size.w.min(pad.size.h) as f64 * 0.45) as Coord).min(max_number);
         let text = Text::new(pad.name.clone(), center, size).aligned(HAlign::Center, VAlign::Center);
-        p.text(l.pad_numbers.of(pad, side), &text, pal().pad_text, &|s| s.to_string(), false);
+        p.text(l.pad_numbers.of(pad, side), &text, p.style.pal().pad_text, &|s| s.to_string(), false);
     }
 
     for g in &fp.graphics {
@@ -2272,7 +2305,7 @@ fn draw_footprint_at(
             body = Some(body.map_or(b, |r| r.union(b)));
         }
         if let Some(&rl) = l.map.get(&layer) {
-            p.push_shape(rl, &shape, board_layer_color(layer));
+            p.push_shape(rl, &shape, p.style.board_layer_color(layer));
         }
     }
     for ft in fp.texts.iter().filter(|ft| with_fields || !ft.is_field()) {
@@ -2281,7 +2314,7 @@ fn draw_footprint_at(
             p.text(
                 rl,
                 &ft.text.transformed(&t).upright(),
-                board_layer_color(layer),
+                p.style.board_layer_color(layer),
                 &|s| substitute(s, refdes, value),
                 false,
             );

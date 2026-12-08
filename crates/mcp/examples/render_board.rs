@@ -32,14 +32,14 @@ fn main() {
         args.remove(i);
         shown.push(args.remove(i));
     }
-    if light {
-        view::style::set_theme(view::style::Theme::Light);
-    }
     let out = args.first().cloned().unwrap_or_else(|| "board.png".into());
     let w = args.get(1).and_then(|v| v.parse().ok()).unwrap_or(1200);
     let h = args.get(2).and_then(|v| v.parse().ok()).unwrap_or(900);
     let project = example.unwrap_or(view::demo::Example::Led).project();
     let mut host = HeadlessHost::new(Document::new(project));
+    if light {
+        host.styles.theme = view::style::Theme::Light;
+    }
     let report = host.session.project.doc.run_drc();
     for v in &report.violations {
         println!("{:?}: {}", v.kind, v.message);

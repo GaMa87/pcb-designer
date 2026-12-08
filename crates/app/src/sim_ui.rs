@@ -667,7 +667,7 @@ impl<'r> SimUi<'r> {
 
     fn values_overlay(&mut self, doc: &DocCore, shown: bool) -> SimOverlay {
         // Its colours are the schematic's.
-        let _theme = view::style::scope(view::style::Editor::Schematic);
+        let style = crate::theme::style(view::style::Editor::Schematic);
         let setup = &doc.project().schematic.simulation;
         let probes = shown.then(|| self.state.probe_analysis(setup)).flatten().map(|a| a.id);
         let values = if shown { self.values_analysis(setup) } else { None };
@@ -679,7 +679,7 @@ impl<'r> SimUi<'r> {
                 Some((a.id, self.runner.session.result(a.id)?.run, step))
             }),
             hover: self.state.hover.clone().filter(|_| shown),
-            dark: view::style::theme() == view::style::Theme::Dark,
+            dark: style.theme() == view::style::Theme::Dark,
             tuned: self.runner.tuned(doc.project()),
             drag: self.runner.control_drag.map(|(c, v)| (c, v.to_bits())),
         };
@@ -692,7 +692,7 @@ impl<'r> SimUi<'r> {
         let mut o = SimOverlay::default();
         if let Some(a) = probes.and_then(|id| setup.analyses.iter().find(|a| a.id == id)) {
             for (i, p) in a.probes.iter().enumerate() {
-                let color = view::style::trace_color(i);
+                let color = style.trace_color(i);
                 match sim::plot::Signal::of_probe(p, conn) {
                     sim::plot::Signal::Voltage(net) => o.nets.push((net, color)),
                     sim::plot::Signal::Diff(net, reference) => {

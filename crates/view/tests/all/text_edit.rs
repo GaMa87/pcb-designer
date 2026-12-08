@@ -156,7 +156,7 @@ fn library_texts_are_edited_in_their_item() {
     // What the item's editor tab keeps.
     let mut edit = ItemTextEdit::default();
     let first = doc.project().library.symbols.get(sym).unwrap().texts[0].id;
-    assert!(edit.begin(doc, item, first));
+    assert!(edit.begin(doc, item, first, &Default::default()));
     assert_eq!(edit.get().map(|e| e.text.clone()).as_deref(), Some("${REF}"));
     // The editor draws it, and hides the text itself.
     assert!(edit.geometry().is_some());
@@ -166,13 +166,13 @@ fn library_texts_are_edited_in_their_item() {
     assert!(edit.get().is_none());
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
     // Emptied, it is removed (one undo step brings it back).
-    assert!(edit.begin(doc, item, first));
+    assert!(edit.begin(doc, item, first, &Default::default()));
     edit.key(doc, EditKey::Backspace, NONE).unwrap();
     edit.key(doc, EditKey::Enter, NONE).unwrap();
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts.len(), 1);
     doc.undo();
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
-    assert!(!edit.begin(doc, item, Id::new()));
+    assert!(!edit.begin(doc, item, Id::new(), &Default::default()));
 }
 
 #[test]

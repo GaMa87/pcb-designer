@@ -14,6 +14,8 @@ fn len(c: Coord) -> f32 {
 
 #[derive(Default)]
 pub(crate) struct Painter {
+    /// What it draws in (the dark theme by default: set it, `Painter::new`).
+    pub style: crate::style::Style,
     pub out: Vec<(LayerId, Instance)>,
     /// Bounds used for hit testing (text is excluded unless added explicitly).
     pub bounds: Option<Rect>,
@@ -26,6 +28,11 @@ pub(crate) struct Painter {
 }
 
 impl Painter {
+    /// A painter drawing in `style`.
+    pub fn new(style: &crate::style::Style) -> Painter {
+        Painter { style: style.clone(), ..Painter::default() }
+    }
+
     pub fn clear(&mut self) {
         self.out.clear();
         self.bounds = None;

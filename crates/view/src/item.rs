@@ -374,8 +374,8 @@ const ORIGIN_KEY: u64 = 3 << 62;
 const PREVIEW_KEY: u64 = (3 << 62) | 1;
 const TEXT_EDIT_KEY: u64 = (3 << 62) | 2;
 
-pub fn footprint_layer_color(layer: FootprintLayer) -> Color {
-    board_layer_color(LayerId::for_footprint(layer, Side::Top))
+pub fn footprint_layer_color(style: &crate::style::Style, layer: FootprintLayer) -> Color {
+    style.board_layer_color(LayerId::for_footprint(layer, Side::Top))
 }
 
 /// Draws one symbol or footprint and answers hit tests on its elements.
@@ -385,8 +385,13 @@ pub struct ItemView {
     item: Option<Item>,
     content: Option<Content>,
     index: SpatialIndex<Elem>,
-    /// Document revision and theme drawn (`None`: needs drawing).
-    drawn: Option<(u64, crate::style::Theme)>,
+    /// The settings its colours come from ([`ItemView::set_styles`]), and what the item
+    /// shown is drawn in by them: a symbol in the schematic editor's style, a footprint
+    /// in the PCB editor's.
+    styles: crate::style::Styles,
+    style: crate::style::Style,
+    /// Document revision and style drawn (`None`: needs drawing).
+    drawn: Option<(u64, crate::style::Style)>,
     selection: Vec<Elem>,
     hover: Option<Elem>,
     /// The text being edited in place, as drawn.
@@ -429,6 +434,8 @@ impl ItemView {
             item: None,
             content: None,
             index: SpatialIndex::default(),
+            styles: Default::default(),
+            style: Default::default(),
             drawn: None,
             selection: Vec::new(),
             hover: None,
@@ -466,8 +473,7 @@ impl ItemView {
 
     /// The layers of the shown item for the layer menu, with their colours.
     pub fn layer_menu(&self) -> Vec<LayerEntry> {
-        let _theme = crate::style::scope(self.editor());
-        let (l, p) = (&self.layers, pal());
+        let (l, p) = (&self.layers, self.style.pal());
         let e = |layer, color, group| LayerEntry { layer, color, group };
         match self.item {
             None => Vec::new(),
@@ -480,30 +486,38 @@ impl ItemView {
                 e(l.origin, Some(p.origin), 1),
             ],
             Some(Item::Footprint(_)) => vec![
-                e(l.copper, Some(footprint_layer_color(FootprintLayer::Copper)), 0),
-                e(l.mask, Some(footprint_layer_color(FootprintLayer::SolderMask)), 0),
-                e(l.paste, Some(footprint_layer_color(FootprintLayer::SolderPaste)), 0),
+                e(l.copper, Some(footprint_layer_color(&self.style, FootprintLayer::Copper)), 0),
+                e(l.mask, Some(footprint_layer_color(&self.style, FootprintLayer::SolderMask)), 0),
+                e(l.paste, Some(footprint_layer_color(&self.style, FootprintLayer::SolderPaste)), 0),
                 e(l.holes, None, 0),
                 e(l.names, None, 0),
-                e(l.silk, Some(footprint_layer_color(FootprintLayer::Silkscreen)), 1),
-                e(l.fab, Some(footprint_layer_color(FootprintLayer::Fabrication)), 1),
-                e(l.courtyard, Some(footprint_layer_color(FootprintLayer::Courtyard)), 1),
+                e(l.silk, Some(footprint_layer_color(&self.style, FootprintLayer::Silkscreen)), 1),
+                e(l.fab, Some(footprint_layer_color(&self.style, FootprintLayer::Fabrication)), 1),
+                e(l.courtyard, Some(footprint_layer_color(&self.style, FootprintLayer::Courtyard)), 1),
                 e(l.text, None, 1),
                 e(l.origin, Some(p.origin), 2),
             ],
         }
     }
 
-    /// Redraw on the next [`ItemView::sync`] (after a theme change).
-    pub fn restyle(&mut self) {
-        self.drawn = None;
+    /// Draw by these settings from now on (redrawn at the next [`ItemView::sync`] if
+    /// they changed what the item is drawn in).
+    pub fn set_styles(&mut self, styles: &crate::style::Styles) {
+        if self.styles != *styles {
+            self.styles = styles.clone();
+        }
+    }
+
+    /// What the item shown is drawn in (as of the last [`ItemView::sync`]).
+    pub fn style(&self) -> &crate::style::Style {
+        &self.style
     }
 
     /// Redraw if the document changed since the last call.
     pub fn sync(&mut self, doc: &DocCore) {
-        let _theme = crate::style::scope(self.editor());
-        let key = (doc.revision, crate::style::theme());
-        if self.drawn == Some(key) {
+        self.style = self.styles.of(self.editor());
+        let key = (doc.revision, self.style.clone());
+        if self.drawn.as_ref() == Some(&key) {
             return;
         }
         self.drawn = Some(key);
@@ -539,14 +553,14 @@ impl ItemView {
         // Origin cross.
         let s = 1.0;
         let origin = vec![
-            (l.origin, Instance::line([-s, 0.0], [s, 0.0], 0.03, pal().origin)),
-            (l.origin, Instance::line([0.0, -s], [0.0, s], 0.03, pal().origin)),
-            (l.origin, Instance::circle_outline([0.0, 0.0], 0.3 * s, 0.03, pal().origin)),
+            (l.origin, Instance::line([-s, 0.0], [s, 0.0], 0.03, self.style.pal().origin)),
+            (l.origin, Instance::line([0.0, -s], [0.0, s], 0.03, self.style.pal().origin)),
+            (l.origin, Instance::circle_outline([0.0, 0.0], 0.3 * s, 0.03, self.style.pal().origin)),
         ];
         self.scene.set_item(ORIGIN_KEY, origin);
         let Some(content) = &self.content else { return };
         for e in content.elements() {
-            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::default() };
+            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::new(&self.style) };
             draw_elem(&self.layers, content, e, &mut p, None);
             if let Some(b) = p.bounds {
                 self.index.set(e, b);
@@ -562,13 +576,12 @@ impl ItemView {
 
     /// Show the text being edited in place (`None`: no edit). Redrawn only if it changed.
     pub fn set_text_edit(&mut self, edit: Option<(crate::text_edit::EditGeometry, Color)>) {
-        let _theme = crate::style::scope(self.editor());
         if edit == self.edit {
             return;
         }
         match &edit {
             Some((g, color)) => {
-                let mut p = Painter::default();
+                let mut p = Painter::new(&self.style);
                 crate::text_edit::draw(&mut p, self.layers.selection, g, *color);
                 self.scene.set_item(TEXT_EDIT_KEY, p.out);
             }
@@ -584,17 +597,15 @@ impl ItemView {
         if old == e {
             return;
         }
-        let _theme = crate::style::scope(self.editor());
         let Some(content) = &self.content else { return };
         for e in [old, e].into_iter().flatten() {
-            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::default() };
+            let mut p = Painter { hide_text: self.editing == Some(e), ..Painter::new(&self.style) };
             draw_elem(&self.layers, content, e, &mut p, None);
             self.scene.set_item(elem_key(e), p.out);
         }
     }
 
     pub fn set_highlight(&mut self, selection: &[Elem], hover: Option<Elem>) {
-        let _theme = crate::style::scope(self.editor());
         for &e in &self.selection {
             if !selection.contains(&e) {
                 self.scene.remove_item(overlay_key(e, false));
@@ -622,9 +633,12 @@ impl ItemView {
         if !content.exists(e) {
             return;
         }
-        let (layer, color) =
-            if hover { (self.layers.hover, pal().hover) } else { (self.layers.selection, pal().selection) };
-        let mut p = Painter::default();
+        let (layer, color) = if hover {
+            (self.layers.hover, self.style.pal().hover)
+        } else {
+            (self.layers.selection, self.style.pal().selection)
+        };
+        let mut p = Painter::new(&self.style);
         draw_elem(&self.layers, content, e, &mut p, Some(color));
         let out: Vec<_> = p.out.into_iter().map(|(_, i)| (layer, i)).collect();
         self.scene.set_item(overlay_key(e, hover), out);
@@ -632,19 +646,18 @@ impl ItemView {
 
     /// Show creation-tool ghosts (empty slice clears).
     pub fn set_preview(&mut self, ghosts: &[Ghost]) {
-        let _theme = crate::style::scope(self.editor());
         if ghosts.is_empty() {
             self.scene.remove_item(PREVIEW_KEY);
             return;
         }
         let l = &self.layers;
-        let mut p = Painter::default();
+        let mut p = Painter::new(&self.style);
         for g in ghosts {
             match g {
-                Ghost::Pin(pin) => draw_pin(l, pin, &mut p, Some(pal().preview)),
-                Ghost::Pad(pad) => draw_pad(l, pad, &mut p, Some(pal().preview)),
-                Ghost::Shape(s) => p.shape(l.preview, s, pal().preview, None),
-                Ghost::Text(t) => p.text(l.preview, t, pal().preview, &|s| s.to_string(), false),
+                Ghost::Pin(pin) => draw_pin(l, pin, &mut p, Some(self.style.pal().preview)),
+                Ghost::Pad(pad) => draw_pad(l, pad, &mut p, Some(self.style.pal().preview)),
+                Ghost::Shape(s) => p.shape(l.preview, s, self.style.pal().preview, None),
+                Ghost::Text(t) => p.text(l.preview, t, self.style.pal().preview, &|s| s.to_string(), false),
             }
         }
         let out: Vec<_> = p.out.into_iter().map(|(_, i)| (l.preview, i)).collect();
@@ -733,13 +746,13 @@ fn draw_elem(l: &Layers, content: &Content, e: Elem, p: &mut Painter, color: Opt
         }
         (Content::Symbol(s), Elem::Graphic(i)) => {
             if let Some(g) = s.graphics.get(i) {
-                let fill = if color.is_some() { None } else { Some((l.body_fill, pal().sch_body_fill)) };
-                p.shape(l.body, &g.shape, c(pal().sch_body), fill);
+                let fill = if color.is_some() { None } else { Some((l.body_fill, p.style.pal().sch_body_fill)) };
+                p.shape(l.body, &g.shape, c(p.style.pal().sch_body), fill);
             }
         }
         (Content::Symbol(s), Elem::Text(i)) => {
             if let Some(t) = s.texts.get(i) {
-                p.text(l.text, &t.text, c(pal().sch_text), &placeholder, true);
+                p.text(l.text, &t.text, c(p.style.pal().sch_text), &placeholder, true);
             }
         }
         (Content::Footprint(f), Elem::Pad(id)) => {
@@ -755,12 +768,12 @@ fn draw_elem(l: &Layers, content: &Content, e: Elem, p: &mut Painter, color: Opt
                     FootprintLayer::Copper => l.copper,
                     _ => l.silk,
                 };
-                p.shape(layer, &g.shape, c(board_layer_color(g.board_layer(Side::Top))), None);
+                p.shape(layer, &g.shape, c(p.style.board_layer_color(g.board_layer(Side::Top))), None);
             }
         }
         (Content::Footprint(f), Elem::Text(i)) => {
             if let Some(t) = f.texts.get(i) {
-                p.text(l.text, &t.text, c(board_layer_color(t.board_layer(Side::Top))), &placeholder, true);
+                p.text(l.text, &t.text, c(p.style.board_layer_color(t.board_layer(Side::Top))), &placeholder, true);
             }
         }
         _ => {}
@@ -769,9 +782,9 @@ fn draw_elem(l: &Layers, content: &Content, e: Elem, p: &mut Painter, color: Opt
 
 fn draw_pin(l: &Layers, pin: &Pin, p: &mut Painter, color: Option<Color>) {
     let (a, b) = (pin.pos, pin.inner_end());
-    p.line(l.pins, a, b, WIRE_WIDTH, color.unwrap_or(pal().sch_pin));
+    p.line(l.pins, a, b, WIRE_WIDTH, color.unwrap_or(p.style.pal().sch_pin));
     // Connection point marker.
-    p.push(l.pins, Instance::circle_outline(mmf(a), 0.35, 0.05, color.unwrap_or(pal().sch_pin)));
+    p.push(l.pins, Instance::circle_outline(mmf(a), 0.35, 0.05, color.unwrap_or(p.style.pal().sch_pin)));
     let d = b - a;
     let horizontal = d.x.abs() >= d.y.abs();
     let rotation = if horizontal { Angle::ZERO } else { Angle::DEG90 };
@@ -782,14 +795,14 @@ fn draw_pin(l: &Layers, pin: &Pin, p: &mut Painter, color: Option<Color>) {
     let mut t = Text::new(pin.name.clone(), b + step, 1_270_000)
         .aligned(if inward { HAlign::Left } else { HAlign::Right }, VAlign::Center);
     t.rotation = rotation;
-    let name = color.unwrap_or(pal().sch_body);
+    let name = color.unwrap_or(p.style.pal().sch_body);
     let name = if pin.show_name { name } else { name.with_alpha(name.0[3] / 2) };
     p.text(l.names, &t, name, &|s| s.to_string(), false);
 }
 
 fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
     let side = if pad.back { LayerId::BOTTOM_COPPER } else { LayerId::TOP_COPPER };
-    let copper = color.unwrap_or(board_layer_color(side));
+    let copper = color.unwrap_or(p.style.board_layer_color(side));
     let c = mmf(pad.pos);
     let has_copper = !matches!(pad.kind, PadKind::NonPlatedHole { .. });
     // Mask and paste openings (not in overlays and ghosts).
@@ -799,12 +812,12 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
         if pad.mask
             && let Some(o) = editor_core::fab::pad_outline(pad, &t, editor_core::fab::mask_margin(pad, &l.rules))
         {
-            crate::view::push_pad(p, l.mask, &o, footprint_layer_color(FootprintLayer::SolderMask));
+            crate::view::push_pad(p, l.mask, &o, footprint_layer_color(&p.style, FootprintLayer::SolderMask));
         }
         if editor_core::fab::pad_paste_layer(pad, side).is_some()
             && let Some(o) = editor_core::fab::pad_outline(pad, &t, editor_core::fab::paste_margin(pad, &l.rules))
         {
-            crate::view::push_pad(p, l.paste, &o, footprint_layer_color(FootprintLayer::SolderPaste));
+            crate::view::push_pad(p, l.paste, &o, footprint_layer_color(&p.style, FootprintLayer::SolderPaste));
         }
     }
     // The same outline as on the board and in the Gerber files.
@@ -812,7 +825,7 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
         crate::view::push_pad(p, l.copper, &o, copper);
     }
     if let Some(h) = editor_core::fab::pad_hole(pad, &Transform::IDENTITY) {
-        let hole = if color.is_some() && !has_copper { copper } else { pal().hole };
+        let hole = if color.is_some() && !has_copper { copper } else { p.style.pal().hole };
         let r = (h.diameter as f64 * 0.5e-6) as f32;
         if h.is_slot() {
             // A non-plated slot gets a thin rim in the copper colour, like a round hole.
@@ -840,7 +853,7 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
     if color.is_none() {
         let size = (pad.size.w.min(pad.size.h) as f64 * 0.5) as Coord;
         let t = Text::new(pad.name.clone(), pad.pos, size).aligned(HAlign::Center, VAlign::Center);
-        p.text(l.names, &t, pal().pad_text, &|s| s.to_string(), false);
+        p.text(l.names, &t, p.style.pal().pad_text, &|s| s.to_string(), false);
     }
 }
 

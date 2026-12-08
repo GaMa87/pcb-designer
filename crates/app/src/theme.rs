@@ -1,13 +1,81 @@
-//! Application chrome themes (dark and light). The colours follow the theme in effect
-//! ([`view::style::theme`]): the app's, or an editor's inside its
-//! [`view::style::scope`] (the simulation tabs draw their widgets in the Simulation
-//! theme).
+//! Application chrome themes (dark and light), and the colour settings of the process
+//! ([`set_styles`]): the canvases' styles come from them ([`style`]), named by editor.
+//! The chrome's own colours follow the app's theme, or an editor's inside [`in_editor`]
+//! (the simulation tabs draw their widgets in the Simulation theme).
 
 use egui::{Color32, CornerRadius, Frame, Margin, Painter, Rect, Stroke, Visuals, pos2, style::Selection};
-use view::style::Theme;
+use view::style::{Editor, Style, Styles, Theme};
+
+/// The colour settings, and the two themes' styles made from them.
+struct Colours {
+    styles: Styles,
+    dark: Style,
+    light: Style,
+}
+
+static COLOURS: std::sync::RwLock<Option<Colours>> = std::sync::RwLock::new(None);
+
+thread_local! {
+    /// The theme the chrome is drawn in on this thread, when not the app's.
+    static CHROME: std::cell::Cell<Option<Theme>> = const { std::cell::Cell::new(None) };
+}
+
+/// Use these colour settings from now on (the theme, the editors' own, the layer
+/// colours). What is drawn already is redrawn by who drew it (`restyle`).
+pub fn set_styles(styles: &Styles) {
+    let of = |t| Style::new(t, &styles.layer_colors);
+    *COLOURS.write().unwrap() =
+        Some(Colours { styles: styles.clone(), dark: of(Theme::Dark), light: of(Theme::Light) });
+}
+
+/// The colour settings in use.
+pub fn styles() -> Styles {
+    COLOURS.read().unwrap().as_ref().map(|c| c.styles.clone()).unwrap_or_default()
+}
+
+fn style_of(theme: Theme) -> Style {
+    match (COLOURS.read().unwrap().as_ref(), theme) {
+        (Some(c), Theme::Dark) => c.dark.clone(),
+        (Some(c), Theme::Light) => c.light.clone(),
+        (None, t) => Style::new(t, &Default::default()),
+    }
+}
+
+/// What `editor`'s canvases are drawn in.
+pub fn style(editor: Editor) -> Style {
+    let theme = COLOURS.read().unwrap().as_ref().map_or(Theme::Dark, |c| c.styles.theme_of(editor));
+    style_of(theme)
+}
+
+/// The app's theme (the chrome's outside [`in_editor`]).
+pub fn app_theme() -> Theme {
+    COLOURS.read().unwrap().as_ref().map_or(Theme::Dark, |c| c.styles.theme)
+}
+
+/// The style of the theme the chrome is drawn in right now: for canvas colours used
+/// in widgets (a plot's grid, an icon in a wire's colour).
+pub fn chrome_style() -> Style {
+    style_of(CHROME.get().unwrap_or_else(app_theme))
+}
+
+/// Until dropped, the chrome on this thread is drawn in `editor`'s theme.
+#[must_use]
+pub fn in_editor(editor: Editor) -> ChromeScope {
+    let theme = COLOURS.read().unwrap().as_ref().map_or(Theme::Dark, |c| c.styles.theme_of(editor));
+    ChromeScope(CHROME.replace(Some(theme)))
+}
+
+/// See [`in_editor`]; dropping it restores the theme before.
+pub struct ChromeScope(Option<Theme>);
+
+impl Drop for ChromeScope {
+    fn drop(&mut self) {
+        CHROME.set(self.0);
+    }
+}
 
 fn dark() -> bool {
-    view::style::theme() == Theme::Dark
+    CHROME.get().unwrap_or_else(app_theme) == Theme::Dark
 }
 
 /// A canvas palette colour (`view::style`) for egui.

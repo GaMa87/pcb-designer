@@ -712,7 +712,7 @@ fn preview(ui: &mut egui::Ui, w: &Waveform, unit: &str) {
             egui::pos2(x, y)
         })
         .collect();
-    painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, theme::color(view::style::trace_color(0)))));
+    painter.add(egui::Shape::line(pts, egui::Stroke::new(1.5, theme::color(theme::chrome_style().trace_color(0)))));
     let font = egui::FontId::proportional(10.0);
     let dim = theme::text_dim();
     painter.text(

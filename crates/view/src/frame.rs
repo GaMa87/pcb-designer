@@ -6,7 +6,6 @@ use model::{Coord, HAlign, Id, Point, Project, Rect, Text, VAlign};
 use render::{Color, LayerId};
 
 use crate::draw::Painter;
-use crate::style::pal;
 
 const fn mm(v: f64) -> Coord {
     (v * 1e6) as Coord
@@ -31,7 +30,7 @@ pub const TITLE_HEIGHT: Coord = mm(32.0);
 pub(crate) fn draw(project: &Project, sheet: Id, layer: LayerId, p: &mut Painter) {
     let s = &project.schematic;
     let Some(page) = s.sheets.get(sheet).and_then(|sh| sh.page.rect()) else { return };
-    let (frame, ink) = (pal().sch_frame, pal().sch_page);
+    let (frame, ink) = (p.style.pal().sch_frame, p.style.pal().sch_page);
     rect(p, layer, page, LINE, ink);
     let outer = shrink(page, MARGIN);
     if outer.width() <= 2 * BAND || outer.height() <= 2 * BAND {

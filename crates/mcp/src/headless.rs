@@ -39,6 +39,8 @@ pub struct HeadlessHost {
     interactions: session::Interactions,
     /// The views (drawn when first rendered).
     pub views: view::ViewSet,
+    /// What pictures are drawn in (the dark theme, unless set).
+    pub styles: view::style::Styles,
     offscreen: Option<Offscreen>,
 }
 
@@ -53,6 +55,7 @@ impl HeadlessHost {
             sim_backend: None,
             interactions: Default::default(),
             views: view::ViewSet::undrawn(),
+            styles: Default::default(),
             offscreen: None,
         }
     }
@@ -131,18 +134,18 @@ impl HeadlessHost {
     }
 }
 
-/// The canvas background of a view, in its editor's theme.
-pub fn background(view: ViewKind) -> Background {
+/// The canvas background of a view, in its editor's style.
+pub fn background(view: ViewKind, styles: &view::style::Styles) -> Background {
     let grid = match view {
         ViewKind::Schematic => 2.54,
         ViewKind::Board => 1.0,
     };
-    view::style::with_editor(view::view::editor_of(view), || view::style::background(grid))
+    styles.of(view::view::editor_of(view)).background(grid)
 }
 
-/// The background of other scenes (plots, Gerber files) in `editor`'s theme.
-pub fn editor_background(editor: view::style::Editor) -> Background {
-    view::style::with_editor(editor, || view::style::background(1.0))
+/// The background of other scenes (plots, Gerber files) in `editor`'s style.
+pub fn editor_background(editor: view::style::Editor, styles: &view::style::Styles) -> Background {
+    styles.of(editor).background(1.0)
 }
 
 impl Host for HeadlessHost {
@@ -150,8 +153,16 @@ impl Host for HeadlessHost {
         &self.session
     }
 
+    fn styles(&self) -> view::style::Styles {
+        self.styles.clone()
+    }
+
     fn workspace(&mut self) -> crate::library::Workspace<'_> {
-        crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen }
+        crate::library::Workspace {
+            session: &mut self.session,
+            offscreen: &mut self.offscreen,
+            styles: self.styles.clone(),
+        }
     }
 
     fn interaction(&mut self, view: ViewId) -> (view::ProjectTarget<'_>, &mut view::Interaction<ObjectId>) {
@@ -159,7 +170,8 @@ impl Host for HeadlessHost {
     }
 
     fn render_view(&mut self, view: ViewId, _fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
-        let bg = background(view.kind());
+        let bg = background(view.kind(), &self.styles);
+        self.views.restyle(&self.session.project.doc, &self.styles);
         render_png(
             &mut self.offscreen,
             &self.views.view(&self.session.project.doc, view).scene,
@@ -178,7 +190,7 @@ impl Host for HeadlessHost {
         width: u32,
         height: u32,
     ) -> Result<Vec<u8>, String> {
-        render_png(&mut self.offscreen, scene, camera, &editor_background(editor), width, height)
+        render_png(&mut self.offscreen, scene, camera, &editor_background(editor, &self.styles), width, height)
     }
 
     fn sim_result(&self, analysis: Id) -> Option<&sim::Finished> {

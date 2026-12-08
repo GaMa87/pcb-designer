@@ -8,7 +8,6 @@ use render::font::{self, HAlign as FH, VAlign as FV};
 
 use crate::draw::Painter;
 use crate::item::{Content, Item};
-use crate::style::pal;
 use crate::view::ViewId;
 
 /// A text being placed by a text tool: what the shell starts editing in `view`
@@ -17,9 +16,8 @@ use crate::view::ViewId;
 pub struct NewText {
     pub view: ViewId,
     pub target: TextTarget,
-    /// What it is drawn like.
+    /// What it is drawn like (in the colour of its kind in that view).
     pub shape: Text,
-    pub color: render::Color,
 }
 
 /// What a text edit changes when committed.
@@ -544,16 +542,16 @@ impl TextEdit {
 pub(crate) fn draw(p: &mut Painter, layer: render::LayerId, g: &EditGeometry, color: render::Color) {
     use crate::draw::mmf;
     use render::Instance;
-    p.fill(layer, g.frame, pal().background);
+    p.fill(layer, g.frame, p.style.pal().background);
     for i in 0..4 {
-        p.push(layer, Instance::line(mmf(g.frame[i]), mmf(g.frame[(i + 1) % 4]), 0.05, pal().selection));
+        p.push(layer, Instance::line(mmf(g.frame[i]), mmf(g.frame[(i + 1) % 4]), 0.05, p.style.pal().selection));
     }
     for q in &g.selection {
-        p.fill(layer, *q, pal().selection_fill);
+        p.fill(layer, *q, p.style.pal().selection_fill);
     }
     p.text(layer, &g.text, color, &|s| s.to_string(), false);
     let w = (g.text.size as f64 * 1e-6 * 0.08).max(0.05) as f32;
-    p.push(layer, Instance::line(mmf(g.caret.0), mmf(g.caret.1), w, pal().selection));
+    p.push(layer, Instance::line(mmf(g.caret.0), mmf(g.caret.1), w, p.style.pal().selection));
 }
 
 /// Index of the value in `xs` nearest to `x`.
@@ -569,18 +567,18 @@ pub struct ItemTextEdit(Option<(TextEdit, render::Color)>);
 impl ItemTextEdit {
     /// Start editing text `text` of `item` (a text edited before is committed). Returns
     /// false if there is no such text.
-    pub fn begin(&mut self, core: &mut DocCore, item: Item, text: Id) -> bool {
-        use crate::style::{Editor, with_editor};
+    /// `style`: what the item's editor draws in ([`crate::ItemView::style`]).
+    pub fn begin(&mut self, core: &mut DocCore, item: Item, text: Id, style: &crate::style::Style) -> bool {
         self.commit(core).ok();
         let (shape, color) = match Content::get(core.project(), item) {
             Some(Content::Symbol(s)) => match s.texts.get(text) {
-                Some(t) => (t.text.clone(), with_editor(Editor::Schematic, || pal().sch_text)),
+                Some(t) => (t.text.clone(), style.pal().sch_text),
                 None => return false,
             },
             Some(Content::Footprint(f)) => match f.texts.get(text) {
                 Some(t) => {
                     let layer = t.board_layer(Side::Top);
-                    (t.text.clone(), with_editor(Editor::Pcb, || crate::style::board_layer_color(layer)))
+                    (t.text.clone(), style.board_layer_color(layer))
                 }
                 None => return false,
             },

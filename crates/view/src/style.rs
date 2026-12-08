@@ -3,8 +3,7 @@
 //! rebuilt after a change ([`crate::ViewSet::restyle`]).
 
 use std::collections::BTreeMap;
-use std::sync::RwLock;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 use model::{Coord, LayerId};
 use render::Color;
@@ -248,35 +247,6 @@ pub static LIGHT: Palette = Palette {
     other_layer: Color::rgb(0x60, 0x60, 0x60),
 };
 
-static THEME: AtomicU8 = AtomicU8::new(0);
-
-/// Select the app's theme from now on (the editors set to follow it, and the chrome).
-pub fn set_theme(theme: Theme) {
-    THEME.store(theme as u8, Ordering::Relaxed);
-}
-
-/// The app's theme (the chrome's), whatever is drawn right now.
-pub fn app_theme() -> Theme {
-    theme_of(THEME.load(Ordering::Relaxed))
-}
-
-fn theme_of(n: u8) -> Theme {
-    match n {
-        1 => Theme::Light,
-        _ => Theme::Dark,
-    }
-}
-
-/// The theme in effect: an editor's in its [`scope`], the forced one of
-/// [`with_palette`], else the app's.
-pub fn theme() -> Theme {
-    match OVERRIDE.get() {
-        Some((p, _)) if std::ptr::eq(p, &LIGHT) => Theme::Light,
-        Some(_) => Theme::Dark,
-        None => app_theme(),
-    }
-}
-
 /// The palette of a theme.
 pub fn palette(theme: Theme) -> &'static Palette {
     match theme {
@@ -308,78 +278,6 @@ impl Editor {
 }
 
 /// Per editor: 0 follows the app, else 1 + the theme.
-static EDITOR_THEMES: [AtomicU8; 3] = [AtomicU8::new(0), AtomicU8::new(0), AtomicU8::new(0)];
-
-/// An editor's own theme (`None`: the app's).
-pub fn set_editor_theme(editor: Editor, theme: Option<Theme>) {
-    EDITOR_THEMES[editor as usize].store(theme.map_or(0, |t| t as u8 + 1), Ordering::Relaxed);
-}
-
-/// An editor's own theme, if it has one.
-pub fn editor_theme_setting(editor: Editor) -> Option<Theme> {
-    match EDITOR_THEMES[editor as usize].load(Ordering::Relaxed) {
-        0 => None,
-        n => Some(theme_of(n - 1)),
-    }
-}
-
-/// The theme an editor draws in.
-pub fn editor_theme(editor: Editor) -> Theme {
-    editor_theme_setting(editor).unwrap_or_else(app_theme)
-}
-
-thread_local! {
-    /// A palette that wins over the app's theme on this thread, and whether it was forced
-    /// ([`with_palette`]: editor scopes inside keep it).
-    static OVERRIDE: std::cell::Cell<Option<(&'static Palette, bool)>> = const { std::cell::Cell::new(None) };
-}
-
-/// Draw with `palette` in `f` (on this thread only: the app's theme and other threads
-/// keep theirs), e.g. a print in the light palette from the dark theme. Editor
-/// [`scope`]s inside keep it.
-pub fn with_palette<R>(palette: &'static Palette, f: impl FnOnce() -> R) -> R {
-    let outer = OVERRIDE.replace(Some((palette, true)));
-    let r = f();
-    OVERRIDE.set(outer);
-    r
-}
-
-/// Until dropped, this thread draws in `editor`'s theme (unless [`with_palette`] forces
-/// one). Views open one in each method that draws.
-#[must_use]
-pub fn scope(editor: Editor) -> Scope {
-    let outer = OVERRIDE.get();
-    if !outer.is_some_and(|(_, forced)| forced) {
-        OVERRIDE.set(Some((palette(editor_theme(editor)), false)));
-    }
-    Scope { outer }
-}
-
-/// Run `f` in `editor`'s theme ([`scope`]).
-pub fn with_editor<R>(editor: Editor, f: impl FnOnce() -> R) -> R {
-    let _scope = scope(editor);
-    f()
-}
-
-/// An editor's theme in effect ([`scope`]); dropping it restores the one before.
-pub struct Scope {
-    outer: Option<(&'static Palette, bool)>,
-}
-
-impl Drop for Scope {
-    fn drop(&mut self) {
-        OVERRIDE.set(self.outer);
-    }
-}
-
-/// The active palette.
-pub fn pal() -> &'static Palette {
-    match OVERRIDE.get() {
-        Some((p, _)) => p,
-        None => palette(app_theme()),
-    }
-}
-
 /// Waveform trace colours, a categorical palette in a fixed order (blue, orange, aqua,
 /// yellow, magenta, green, violet, red), stepped per theme for the canvas background.
 /// Validated for colour-vision deficiencies between neighbours (worst ΔE 9.1 light, 8.4
@@ -405,22 +303,6 @@ pub const TRACES_LIGHT: [Color; 8] = [
     Color::rgb(0x62, 0x50, 0xd6),
     Color::rgb(0xe3, 0x49, 0x48),
 ];
-
-/// The colour of signal `i` of a plot (past eight they repeat; the plot dashes the
-/// second round).
-pub fn trace_color(i: usize) -> Color {
-    let traces = match theme() {
-        Theme::Dark => &TRACES_DARK,
-        Theme::Light => &TRACES_LIGHT,
-    };
-    traces[i % traces.len()]
-}
-
-/// Canvas background with the given grid spacing (world units), in the active palette.
-pub fn background(grid: f32) -> Background {
-    let p = pal();
-    Background { color: p.background, grid_color: p.grid, axis_color: p.axis, grid, ..Default::default() }
-}
 
 /// Junction dot radius.
 pub const JUNCTION_RADIUS: Coord = 450_000;
@@ -537,19 +419,6 @@ impl LayerColor {
 /// Changed layer colours per theme (the palettes are the defaults).
 pub type LayerColors = BTreeMap<Theme, BTreeMap<LayerColor, Color>>;
 
-static LAYER_COLORS: RwLock<LayerColors> = RwLock::new(BTreeMap::new());
-
-/// Use these layer colours from now on (redraw with [`crate::ViewSet::restyle`]).
-pub fn set_layer_colors(colors: LayerColors) {
-    *LAYER_COLORS.write().unwrap() = colors;
-}
-
-/// A layer colour in the active theme, changed or the palette's.
-pub fn layer_color(c: LayerColor) -> Color {
-    let t = theme();
-    LAYER_COLORS.read().unwrap().get(&t).and_then(|m| m.get(&c)).copied().unwrap_or_else(|| c.default_in(pal()))
-}
-
 /// `#rrggbbaa` (alpha left out when opaque).
 pub fn color_hex(c: Color) -> String {
     let [r, g, b, a] = c.0;
@@ -566,18 +435,106 @@ pub fn parse_color_hex(s: &str) -> Option<Color> {
     Some(Color::rgba(byte(0)?, byte(2)?, byte(4)?, if h.len() == 8 { byte(6)? } else { 0xff }))
 }
 
-/// A selected track's or via's colours, from its own: (core, rim). See
-/// `Palette::selected_copper`.
-pub fn selected_copper(c: Color) -> (Color, Color) {
-    let m = pal().selected_copper;
-    let mix = |t: f32| {
-        let ch = |i: usize| (c.0[i] as f32 * (1.0 - t) + m.0[i] as f32 * t).round() as u8;
-        Color::rgb(ch(0), ch(1), ch(2))
-    };
-    let t = m.0[3] as f32 / 255.0;
-    (mix(t * 0.15), mix(t))
+/// The settings colours come from: the app's theme, the editors that have their own,
+/// and the layer colours the user changed. The shell keeps one and hands it to what
+/// draws ([`crate::ViewSet::restyle`], [`Styles::of`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Styles {
+    /// The app's theme (the chrome's, and of every editor without its own).
+    pub theme: Theme,
+    /// Editors with a theme of their own.
+    pub editors: BTreeMap<Editor, Theme>,
+    pub layer_colors: LayerColors,
 }
 
-pub fn board_layer_color(layer: LayerId) -> Color {
-    LayerColor::of(layer).map_or(pal().other_layer, layer_color)
+impl Styles {
+    /// The theme an editor draws in.
+    pub fn theme_of(&self, editor: Editor) -> Theme {
+        self.editors.get(&editor).copied().unwrap_or(self.theme)
+    }
+
+    /// What an editor draws in.
+    pub fn of(&self, editor: Editor) -> Style {
+        Style::new(self.theme_of(editor), &self.layer_colors)
+    }
+
+    /// The same settings with every editor in `theme` (a print in the light palette
+    /// from the dark app).
+    pub fn forced(&self, theme: Theme) -> Styles {
+        Styles { theme, editors: BTreeMap::new(), layer_colors: self.layer_colors.clone() }
+    }
+}
+
+/// What something is drawn in: a theme's palette with the layer colours changed for
+/// that theme. Whatever draws is given one (a view keeps its own, a `Painter` carries
+/// it): there is no palette "in effect" to read, so nothing can draw in the wrong one
+/// by forgetting to say which.
+#[derive(Clone, Debug)]
+pub struct Style {
+    theme: Theme,
+    layers: Arc<BTreeMap<LayerColor, Color>>,
+}
+
+impl Default for Style {
+    /// The dark theme with its own layer colours.
+    fn default() -> Self {
+        Style::new(Theme::Dark, &LayerColors::new())
+    }
+}
+
+impl PartialEq for Style {
+    fn eq(&self, other: &Self) -> bool {
+        self.theme == other.theme && (Arc::ptr_eq(&self.layers, &other.layers) || self.layers == other.layers)
+    }
+}
+
+impl Style {
+    pub fn new(theme: Theme, colors: &LayerColors) -> Style {
+        Style { theme, layers: Arc::new(colors.get(&theme).cloned().unwrap_or_default()) }
+    }
+
+    pub fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    pub fn pal(&self) -> &'static Palette {
+        palette(self.theme)
+    }
+
+    /// A layer colour: changed, or the palette's.
+    pub fn layer_color(&self, c: LayerColor) -> Color {
+        self.layers.get(&c).copied().unwrap_or_else(|| c.default_in(self.pal()))
+    }
+
+    pub fn board_layer_color(&self, layer: LayerId) -> Color {
+        LayerColor::of(layer).map_or(self.pal().other_layer, |c| self.layer_color(c))
+    }
+
+    /// The colour of signal `i` of a plot (past eight they repeat; the plot dashes the
+    /// second round).
+    pub fn trace_color(&self, i: usize) -> Color {
+        let traces = match self.theme {
+            Theme::Dark => &TRACES_DARK,
+            Theme::Light => &TRACES_LIGHT,
+        };
+        traces[i % traces.len()]
+    }
+
+    /// Canvas background with the given grid spacing (world units).
+    pub fn background(&self, grid: f32) -> Background {
+        let p = self.pal();
+        Background { color: p.background, grid_color: p.grid, axis_color: p.axis, grid, ..Default::default() }
+    }
+
+    /// A selected track's or via's colours, from its own: (core, rim). See
+    /// `Palette::selected_copper`.
+    pub fn selected_copper(&self, c: Color) -> (Color, Color) {
+        let m = self.pal().selected_copper;
+        let mix = |t: f32| {
+            let ch = |i: usize| (c.0[i] as f32 * (1.0 - t) + m.0[i] as f32 * t).round() as u8;
+            Color::rgb(ch(0), ch(1), ch(2))
+        };
+        let t = m.0[3] as f32 / 255.0;
+        (mix(t * 0.15), mix(t))
+    }
 }
