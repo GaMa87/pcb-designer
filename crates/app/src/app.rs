@@ -573,6 +573,9 @@ struct WindowState {
     styled: u64,
     /// The selection of the project it shows ([`Selected::seq`]).
     selection_seen: u64,
+    /// A dialog was open in the last frame (the first window: one newly open brings it
+    /// to the front).
+    dialog_shown: bool,
     /// The project's revision this window has followed (selections and tabs are
     /// brought in line when it moves).
     revision: u64,
@@ -939,6 +942,7 @@ impl WindowState {
             id,
             styled: 0,
             selection_seen: 0,
+            dialog_shown: false,
             revision: u64::MAX,
             tree,
             views: view::ViewSet::undrawn(),
@@ -7745,6 +7749,17 @@ impl WindowCtx<'_> {
             self.settings_window(&ctx);
             self.import_report_ui(&ctx);
             self.recovery_ui(&ctx);
+            // A dialog that another window of the project asked for (open, save, the
+            // settings) shows here: this window comes to the front, or it is missed.
+            let dialog = self.win.ask.is_some()
+                || self.win.name_prompt.is_some()
+                || self.app.settings_win.open
+                || self.proj.import_report.is_some();
+            if dialog && !self.win.dialog_shown && self.app.focused != self.win.id {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            self.win.dialog_shown = dialog;
         }
         self.ask_ui(&ctx);
         if let Some(about) = &mut self.win.about

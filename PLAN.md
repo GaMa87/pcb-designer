@@ -3033,9 +3033,11 @@ defers.
   - The others keep the system's title bar (the first has our own on macOS and
     Windows: `title_bar.rs` and `win_title_bar.rs` use the root window's handle) and
     open at a fixed size.
-  - Dialogs of the project and the process (settings, unsaved changes, the import
-    report, recovery) show in the first window, wherever they were asked for; bring
-    that window to the front, or show them where the command came from.
+  - Dialogs of the project and the process (settings, unsaved changes, where to open,
+    the import report, recovery) show in the first window, wherever they were asked
+    for; it comes to the front when one opens while another window has the keyboard
+    (`WindowState::dialog_shown`). Showing them where the command came from would be
+    nicer. A native file dialog asked for by the first window doesn't raise it.
   - Agents see the first window's selection and cameras (`AppHost`), not the focused
     one's.
   - Closing a window closes its tabs instead of handing them back; no cross-window tab
