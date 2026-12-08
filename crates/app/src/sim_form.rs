@@ -426,7 +426,8 @@ impl ComponentForm {
             SimDevice::VoltageSource | SimDevice::CurrentSource => {
                 let source = new.sim.source.get_or_insert_with(Source::default);
                 self.source_ui(ui, c.id, source, unit(model));
-                if new.sim.source == Some(Source::default()) {
+                // Looking at a part that has no source yet doesn't give it one.
+                if c.sim.source.is_none() && new.sim.source == Some(Source::default()) {
                     new.sim.source = None;
                 }
             }
