@@ -66,7 +66,8 @@ pub enum Startup {
     /// Import a KiCad project (`.kicad_pro`) as a new, unsaved project.
     ImportKicad(PathBuf),
     Example(view::demo::Example),
-    /// The project of the last window closed (`Settings::last_project`), else empty.
+    /// The project of the last window closed (`Settings::last_project`), else empty;
+    /// the other projects open at the last quit in windows of their own.
     Last,
     Stress(usize),
 }
@@ -574,6 +575,12 @@ struct AppState {
     /// Quit was chosen: the projects close one by one, the first window's last. A
     /// cancelled save question stops it.
     quitting: bool,
+    /// The saved projects open when Quit was chosen: they open again at the next start
+    /// (`Settings::reopen`).
+    quit_projects: Vec<PathBuf>,
+    /// Projects to open in windows of their own once the first window is up (the
+    /// others open at the last quit).
+    reopen: Vec<PathBuf>,
     /// The first window's project closed while others are open: one of theirs takes
     /// the first window's place (`PcbApp::swap_root`).
     swap_root: bool,
@@ -815,6 +822,9 @@ impl PcbApp {
 
         let mut status = None;
         let mut import_report = None;
+        // The other projects open at the last quit come back with the last one.
+        let reopen = matches!(opts.startup, Startup::Last) && opts.screenshot.is_none() && opts.script.is_none();
+        let reopen = if reopen { settings.reopen.clone() } else { Vec::new() };
         let doc = match opts.startup {
             Startup::Open(path) => match DocCore::open(&path) {
                 Ok(doc) => {
@@ -885,6 +895,8 @@ impl PcbApp {
                 window_count: 0,
                 project_count: 1,
                 quitting: false,
+                quit_projects: Vec::new(),
+                reopen,
                 swap_root: false,
                 focused: egui::ViewportId::ROOT,
                 focus_seq: 0,
@@ -6154,6 +6166,7 @@ impl WindowCtx<'_> {
     /// first window's last (`PcbApp::ui` closes it once it's the only one).
     fn quit(&mut self) {
         self.app.quitting = true;
+        self.app.quit_projects = self.app.open_projects.iter().filter_map(|p| p.folder.clone()).collect();
         for lead in self.app.open_projects.iter().map(|p| p.lead) {
             if lead != egui::ViewportId::ROOT {
                 self.app.egui_ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Close);
@@ -6197,6 +6210,7 @@ impl WindowCtx<'_> {
                 Answer::Secondary => Vec::new(),
                 Answer::Cancel => {
                     a.app.quitting = false;
+                    a.app.quit_projects.clear();
                     return a.win.closing = None;
                 }
             };
@@ -7674,9 +7688,17 @@ impl WindowCtx<'_> {
             return;
         }
         self.save_workspace();
-        // This window closed last (so far): its project opens at the next start.
+        if self.app.open_projects.iter().any(|p| p.id != self.proj.id) {
+            return;
+        }
+        // The last project open closed: it opens at the next start, with the others
+        // open when Quit was chosen.
         self.app.settings.last_project = self.doc().path.clone();
-        if let Err(e) = self.app.settings.save_changes_always(&mut self.app.settings_base, &["last_project"]) {
+        let mut reopen = std::mem::take(&mut self.app.quit_projects);
+        reopen.retain(|p| Some(p) != self.doc().path.as_ref());
+        self.app.settings.reopen = reopen;
+        let always = ["last_project", "reopen"];
+        if let Err(e) = self.app.settings.save_changes_always(&mut self.app.settings_base, &always) {
             log::warn!("settings not saved: {e}");
         }
     }
@@ -8088,6 +8110,12 @@ impl WindowCtx<'_> {
         self.track_window(&ctx);
         if self.first() {
             canvas::set_crosshair(self.app.settings.crosshair);
+            // The other projects open at the last quit, each in its window.
+            for path in std::mem::take(&mut self.app.reopen) {
+                if model::fs::exists(path.join(model::io::PROJECT_FILE)) && self.window_of_project(&path).is_none() {
+                    self.open_in_new_window(|a| a.open_path(&path));
+                }
+            }
         }
         if lead {
             self.keep_recovery_copy(&ctx);

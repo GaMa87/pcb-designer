@@ -31,6 +31,10 @@ pub struct Settings {
     /// The project of the last window closed: the app opens it when started without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_project: Option<PathBuf>,
+    /// The other projects open when the app quit: they open again with
+    /// [`Self::last_project`], each in a window of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reopen: Vec<PathBuf>,
     /// Where downloaded libraries are kept, KiCad's in `kicad/` and LCSC's parts in
     /// `lcsc/`; `None`: [`default_library_cache`].
     pub library_cache: Option<PathBuf>,
