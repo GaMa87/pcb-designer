@@ -7,7 +7,7 @@ use editor_core::copper::{CopperItem, Flag};
 use editor_core::drc::short_key;
 use egui::RichText;
 use model::*;
-use view::{Document, ViewId};
+use view::{DocCore, ViewId};
 
 use crate::checks_ui;
 use crate::dock::problem_key;
@@ -73,7 +73,7 @@ impl Status {
 /// The status of each category, in [`Category::ALL`] order. Board: live shorts (in the
 /// short rule's severity), flagged copper (one warning) and the last DRC's findings;
 /// libraries: their issues, as warnings; simulation: the last attempt's errors and warnings.
-pub fn status(doc: &Document, libraries: &mut [LibraryEditor], sim: Option<&sim::Attempt>) -> [Status; 4] {
+pub fn status(doc: &DocCore, libraries: &mut [LibraryEditor], sim: Option<&sim::Attempt>) -> [Status; 4] {
     let mut sch = Status::default();
     for p in doc.connectivity().problems.iter().filter(|p| !p.excluded) {
         sch.add(p.severity);
@@ -182,7 +182,7 @@ fn tab(ui: &mut egui::Ui, label: &str, status: Status, active: bool) -> egui::Re
 
 /// Keys of all current messages (for the unseen-messages badge). Excluded findings don't
 /// count.
-pub fn keys(doc: &Document, libraries: &mut [LibraryEditor], sim: Option<&sim::Attempt>) -> Vec<u64> {
+pub fn keys(doc: &DocCore, libraries: &mut [LibraryEditor], sim: Option<&sim::Attempt>) -> Vec<u64> {
     let mut keys: Vec<u64> =
         doc.connectivity().problems.iter().filter(|p| !p.excluded).map(|p| problem_key("sch", &p.key)).collect();
     keys.extend(live_shorts(doc).map(|(nets, at)| problem_key("short", &format!("{nets:?}{at:?}"))));
@@ -200,7 +200,7 @@ pub fn keys(doc: &Document, libraries: &mut [LibraryEditor], sim: Option<&sim::A
 }
 
 /// The live board shorts the DRC settings don't ignore or exclude.
-fn live_shorts(doc: &Document) -> impl Iterator<Item = &(Vec<String>, Point)> {
+fn live_shorts(doc: &DocCore) -> impl Iterator<Item = &(Vec<String>, Point)> {
     let drc = &doc.project().board.drc;
     let shown = drc.severity(ViolationKind::Short) != Severity::Ignore;
     doc.copper().shorts.iter().filter(move |(nets, _)| shown && drc.excluded(&short_key(nets)).is_none())
@@ -210,7 +210,7 @@ fn live_shorts(doc: &Document) -> impl Iterator<Item = &(Vec<String>, Point)> {
 pub fn ui(
     ui: &mut egui::Ui,
     category: Category,
-    doc: &mut Document,
+    doc: &mut DocCore,
     libraries: &mut [LibraryEditor],
     sim: Option<&sim::Attempt>,
 ) -> Option<Show> {
@@ -474,7 +474,7 @@ fn edit_exclusions(exclusions: &mut Vec<Exclusion>, action: TableAction, occurs:
     true
 }
 
-fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
+fn schematic(ui: &mut egui::Ui, doc: &mut DocCore) -> Option<Show> {
     let problems = &doc.connectivity().problems;
     if problems.is_empty() {
         hint(
@@ -505,7 +505,7 @@ fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
         let p = &problems[i];
         let s = &doc.project().schematic;
         let sheet = p.objects.iter().find_map(|&o| s.sheet_of(o)).or(s.root_sheet());
-        let view = sheet.map_or(doc.root(), ViewId::Sheet);
+        let view = sheet.map_or(ViewId::root(doc.project()), ViewId::Sheet);
         let objects = p.objects.iter().copied().filter(|&o| s.sheet_of(o) == sheet).collect();
         return Some(Show::Objects(view, objects, p.pos));
     }
@@ -518,7 +518,7 @@ fn schematic(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
     None
 }
 
-fn board(ui: &mut egui::Ui, doc: &mut Document) -> Option<Show> {
+fn board(ui: &mut egui::Ui, doc: &mut DocCore) -> Option<Show> {
     let mut show = None;
     let copper = doc.copper();
     let flagged: Vec<ObjectId> = copper
@@ -636,7 +636,7 @@ fn library_issues(ui: &mut egui::Ui, libraries: &mut [LibraryEditor]) -> Option<
 
 /// The last simulation attempt's problems: the netlist's (clickable when they name
 /// objects), then ngspice's errors and warnings.
-fn simulation(ui: &mut egui::Ui, doc: &Document, attempt: Option<&sim::Attempt>) -> Option<Show> {
+fn simulation(ui: &mut egui::Ui, doc: &DocCore, attempt: Option<&sim::Attempt>) -> Option<Show> {
     let Some(a) = attempt else {
         hint(ui, "Problems of the last simulation run show here (Simulation panel, ⌘R).");
         return None;
@@ -668,7 +668,7 @@ fn simulation(ui: &mut egui::Ui, doc: &Document, attempt: Option<&sim::Attempt>)
         if clicked && !p.objects.is_empty() {
             let s = &doc.project().schematic;
             let sheet = p.objects.iter().find_map(|&o| s.sheet_of(o)).or(s.root_sheet());
-            let view = sheet.map_or(doc.root(), ViewId::Sheet);
+            let view = sheet.map_or(ViewId::root(doc.project()), ViewId::Sheet);
             let objects = p.objects.iter().copied().filter(|&o| s.sheet_of(o) == sheet).collect();
             show = Some(Show::Objects(view, objects, None));
         }
@@ -702,7 +702,7 @@ mod tests {
 
     #[test]
     fn status_counts_findings_by_category() {
-        let mut doc = Document::new(view::demo::demo_project());
+        let mut doc = DocCore::new(view::demo::demo_project());
         let mut libs = [];
         assert_eq!(status(&doc, &mut libs, None), [Status::default(); 4], "the demo is clean");
         doc.run_drc();

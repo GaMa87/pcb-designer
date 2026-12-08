@@ -60,11 +60,11 @@ pub fn lcsc_fetch(client: &easyeda::api::Client, cache: &easyeda::cache::Cache, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use view::Document;
+    use view::DocCore;
 
     #[test]
     fn imports_go_into_the_named_library_or_a_new_one() {
-        let mut s = Session::new(Document::new(model::Project::new("p")));
+        let mut s = Session::new(DocCore::new(model::Project::new("p")));
         let lib = model::builtin::builtin_library();
         let symbol = lib.symbols.iter().next().unwrap().clone();
         assert!(s.import_into(None, "KiCad import", &[], &[], &[]).is_err());

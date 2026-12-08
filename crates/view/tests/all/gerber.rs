@@ -16,7 +16,7 @@ fn saved_demo() -> (tempfile::TempDir, Document) {
 #[test]
 fn exports_all_layers_and_drills() {
     let (_tmp, mut doc) = saved_demo();
-    let export = doc.export_gerber().unwrap();
+    let export = view::export::gerber(&mut doc).unwrap();
     let names: Vec<&str> = export.manifest.files.iter().map(|f| f.name.as_str()).collect();
     let stem = doc.project().name.clone();
     for suffix in ["F_Cu.gbr", "B_Cu.gbr", "F_Mask.gbr", "B_Paste.gbr", "F_Silkscreen.gbr", "Edge_Cuts.gbr", "PTH.drl"]
@@ -63,19 +63,19 @@ fn exports_all_layers_and_drills() {
 #[test]
 fn refuses_without_outline_or_folder() {
     let mut doc = Document::new(demo_project());
-    assert!(matches!(doc.export_gerber(), Err(ExportError::NotSaved)));
+    assert!(matches!(view::export::gerber(&mut doc), Err(ExportError::NotSaved)));
     let dir = tempfile::tempdir().unwrap();
     let mut empty = Document::new(Project::new("empty"));
     empty.save_as(dir.path().join("empty")).unwrap();
-    assert!(matches!(empty.export_gerber(), Err(ExportError::NoOutline)));
+    assert!(matches!(view::export::gerber(&mut empty), Err(ExportError::NoOutline)));
 }
 
 #[test]
 fn export_replaces_the_folder() {
     let (_tmp, mut doc) = saved_demo();
-    let dir = doc.export_gerber().unwrap().dir;
+    let dir = view::export::gerber(&mut doc).unwrap().dir;
     std::fs::write(dir.join("stale.gbr"), "x").unwrap();
-    doc.export_gerber().unwrap();
+    view::export::gerber(&mut doc).unwrap();
     assert!(!dir.join("stale.gbr").exists());
 }
 
@@ -256,7 +256,7 @@ fn copper_round_trip() {
 #[test]
 fn viewer_loads_an_export() {
     let (_tmp, mut doc) = saved_demo();
-    let export = doc.export_gerber().unwrap();
+    let export = view::export::gerber(&mut doc).unwrap();
     let mut gv = view::GerberView::load(&export.dir).unwrap();
     assert!(gv.errors.is_empty(), "{:?}", gv.errors);
     assert_eq!(gv.files.len(), export.manifest.files.iter().filter(|f| f.kind.is_image()).count());
@@ -296,7 +296,7 @@ fn blind_and_buried_vias_get_their_own_drill_files() {
         let pos = model::Point::mm(100.0 + x, 100.0);
         doc.execute(Command::AddVia { pos, diameter: None, drill: None, span: Some(span) }).unwrap();
     }
-    let export = doc.export_gerber().unwrap();
+    let export = view::export::gerber(&mut doc).unwrap();
     let stem = doc.project().name.clone();
     let files = &export.manifest.files;
     let blind = files.iter().find(|f| f.kind == FileKind::SpanDrill { from: top, to: in1 }).unwrap();
@@ -431,7 +431,7 @@ fn texts_round_trip_as_regions() {
 #[test]
 fn copper_carries_nets_pads_and_components() {
     let (_tmp, mut doc) = saved_demo();
-    let export = doc.export_gerber().unwrap();
+    let export = view::export::gerber(&mut doc).unwrap();
     let f = export.manifest.files.iter().find(|f| f.kind == FileKind::Layer(LayerId::TOP_COPPER)).unwrap();
     let top = std::fs::read_to_string(export.dir.join(&f.name)).unwrap();
     assert!(top.contains("%TO.N,GND*%"), "net attributes");
@@ -448,7 +448,7 @@ fn copper_carries_nets_pads_and_components() {
 #[test]
 fn exports_a_job_file_and_assembly_files() {
     let (_tmp, mut doc) = saved_demo();
-    let export = doc.export_gerber().unwrap();
+    let export = view::export::gerber(&mut doc).unwrap();
     let job = export.manifest.files.iter().find(|f| f.kind == FileKind::Job).unwrap();
     assert!(job.name.ends_with("-job.gbrjob"));
     let json: serde_json::Value =

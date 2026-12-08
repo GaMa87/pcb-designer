@@ -148,28 +148,31 @@ fn references_are_edited_at_their_symbol_text() {
 #[test]
 fn library_texts_are_edited_in_their_item() {
     use view::item::Item;
-    use view::text_edit::EditSite;
+    use view::text_edit::ItemTextEdit;
     let mut lib = view::LibraryDoc::new(Library::new("L"));
     let sym = lib.new_symbol("S").unwrap();
     let item = Item::Symbol(sym);
     let doc = &mut lib.doc;
+    // What the item's editor tab keeps.
+    let mut edit = ItemTextEdit::default();
     let first = doc.project().library.symbols.get(sym).unwrap().texts[0].id;
-    assert!(doc.begin_item_text_edit(item, first));
-    assert_eq!(doc.text_edit().map(|(s, e)| (s, e.text.clone())), Some((EditSite::Item(item), "${REF}".into())));
-    // The editor of that item draws it; others don't.
-    assert!(doc.item_text_edit(item).is_some());
-    assert!(doc.item_text_edit(Item::Symbol(Id::new())).is_none());
-    doc.with_text_edit(|e| e.insert("Note"));
-    doc.commit_text_edit().unwrap();
+    assert!(edit.begin(doc, item, first));
+    assert_eq!(edit.get().map(|e| e.text.clone()).as_deref(), Some("${REF}"));
+    // The editor draws it, and hides the text itself.
+    assert!(edit.geometry().is_some());
+    assert_eq!(edit.text(), Some(first));
+    edit.with(|e| e.insert("Note"));
+    edit.commit(doc).unwrap();
+    assert!(edit.get().is_none());
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
     // Emptied, it is removed (one undo step brings it back).
-    assert!(doc.begin_item_text_edit(item, first));
-    doc.text_edit_key(EditKey::Backspace, NONE).unwrap();
-    doc.text_edit_key(EditKey::Enter, NONE).unwrap();
+    assert!(edit.begin(doc, item, first));
+    edit.key(doc, EditKey::Backspace, NONE).unwrap();
+    edit.key(doc, EditKey::Enter, NONE).unwrap();
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts.len(), 1);
     doc.undo();
     assert_eq!(doc.project().library.symbols.get(sym).unwrap().texts[0].text.text, "Note");
-    assert!(!doc.begin_item_text_edit(item, Id::new()));
+    assert!(!edit.begin(doc, item, Id::new()));
 }
 
 #[test]
@@ -182,7 +185,10 @@ fn text_tools_start_typing_where_clicked() {
     sch.set_tool(SchTool::Text);
     sch.rotate();
     sch.hover(&mut doc, Some(Point::mm(20.0, 20.0)));
-    sch.click(&mut doc, Point::mm(20.0, 20.0)).unwrap();
+    // The tool hands the text to the shell, which starts editing it in its views.
+    let placed = sch.click(&mut doc, Point::mm(20.0, 20.0)).unwrap();
+    assert!(placed.objects.is_empty());
+    doc.begin_new_text(placed.text.unwrap());
     assert!(doc.text_edit().is_some_and(|(_, e)| e.text.is_empty()));
     doc.with_text_edit(|e| e.insert("Note"));
     doc.text_edit_key(EditKey::Enter, NONE).unwrap();
@@ -191,7 +197,8 @@ fn text_tools_start_typing_where_clicked() {
     let t = &texts.iter().last().unwrap().text;
     assert_eq!((t.text.as_str(), t.pos, t.size, t.rotation), ("Note", Point::mm(20.0, 20.0), mm(1.27), Angle::DEG90));
     // Nothing typed: nothing added.
-    sch.click(&mut doc, Point::mm(30.0, 20.0)).unwrap();
+    let placed = sch.click(&mut doc, Point::mm(30.0, 20.0)).unwrap();
+    doc.begin_new_text(placed.text.unwrap());
     doc.commit_text_edit().unwrap();
     assert_eq!(doc.project().schematic.texts.len(), before + 1);
 
@@ -202,6 +209,8 @@ fn text_tools_start_typing_where_clicked() {
     let p = Point::mm(5.0, 5.0);
     pcb.hover(&mut doc, Some((p, p)), mm(0.3));
     pcb.click(&mut doc).unwrap();
+    doc.begin_new_text(pcb.take_new_text().unwrap());
+    assert!(pcb.take_new_text().is_none());
     doc.with_text_edit(|e| e.insert("v1"));
     doc.commit_text_edit().unwrap();
     let b = doc.project().board.texts.iter().last().unwrap();

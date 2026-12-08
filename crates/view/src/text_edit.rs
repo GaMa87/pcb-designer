@@ -2,7 +2,7 @@
 //! rotation, size and alignment; a caret and a selection. Independent of the GUI toolkit:
 //! the app feeds keys, typed text and pointer positions, and draws [`TextEdit::geometry`].
 
-use editor_core::Command;
+use editor_core::{Command, DocCore};
 use model::*;
 use render::font::{self, HAlign as FH, VAlign as FV};
 
@@ -11,12 +11,15 @@ use crate::item::{Content, Item};
 use crate::style::pal;
 use crate::view::ViewId;
 
-/// Where a text is edited: in a schematic or board view, or in a symbol or footprint
-/// editor (which draws the edit itself, see [`crate::Document::item_text_edit`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditSite {
-    View(ViewId),
-    Item(Item),
+/// A text being placed by a text tool: what the shell starts editing in `view`
+/// ([`crate::ViewSet::begin_new_text`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewText {
+    pub view: ViewId,
+    pub target: TextTarget,
+    /// What it is drawn like.
+    pub shape: Text,
+    pub color: render::Color,
 }
 
 /// What a text edit changes when committed.
@@ -556,4 +559,83 @@ pub(crate) fn draw(p: &mut Painter, layer: render::LayerId, g: &EditGeometry, co
 /// Index of the value in `xs` nearest to `x`.
 fn nearest(xs: &[f32], x: f32) -> usize {
     (0..xs.len()).min_by(|&i, &j| (xs[i] - x).abs().total_cmp(&(xs[j] - x).abs())).unwrap_or(0)
+}
+
+/// The text of a symbol or footprint being edited in its editor (which draws the edit
+/// itself: [`crate::ItemView::set_text_edit`]). One per editor tab.
+#[derive(Default)]
+pub struct ItemTextEdit(Option<(TextEdit, render::Color)>);
+
+impl ItemTextEdit {
+    /// Start editing text `text` of `item` (a text edited before is committed). Returns
+    /// false if there is no such text.
+    pub fn begin(&mut self, core: &mut DocCore, item: Item, text: Id) -> bool {
+        use crate::style::{Editor, with_editor};
+        self.commit(core).ok();
+        let (shape, color) = match Content::get(core.project(), item) {
+            Some(Content::Symbol(s)) => match s.texts.get(text) {
+                Some(t) => (t.text.clone(), with_editor(Editor::Schematic, || pal().sch_text)),
+                None => return false,
+            },
+            Some(Content::Footprint(f)) => match f.texts.get(text) {
+                Some(t) => {
+                    let layer = t.board_layer(Side::Top);
+                    (t.text.clone(), with_editor(Editor::Pcb, || crate::style::board_layer_color(layer)))
+                }
+                None => return false,
+            },
+            None => return false,
+        };
+        let edit = TextEdit::new(TextTarget::ItemText { item, index: text }, shape.text.clone(), shape);
+        self.0 = Some((edit, color));
+        true
+    }
+
+    pub fn get(&self) -> Option<&TextEdit> {
+        self.0.as_ref().map(|(e, _)| e)
+    }
+
+    /// The text (of the item) being edited.
+    pub fn text(&self) -> Option<Id> {
+        match self.get()?.target {
+            TextTarget::ItemText { index, .. } => Some(index),
+            _ => None,
+        }
+    }
+
+    /// The edit, to draw.
+    pub fn geometry(&self) -> Option<(EditGeometry, render::Color)> {
+        self.0.as_ref().map(|(e, color)| (e.geometry(), *color))
+    }
+
+    /// Change the text being edited (keys, typing, pointer).
+    pub fn with<R>(&mut self, f: impl FnOnce(&mut TextEdit) -> R) -> Option<R> {
+        Some(f(&mut self.0.as_mut()?.0))
+    }
+
+    /// A key for the text being edited: Enter commits, Esc cancels.
+    pub fn key(&mut self, core: &mut DocCore, key: EditKey, mods: Mods) -> Result<(), String> {
+        match self.with(|e| e.key(key, mods)) {
+            Some(Outcome::Commit) => self.commit(core),
+            Some(Outcome::Cancel) => {
+                self.cancel();
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Apply the text being edited to `core` (one undo step) and stop editing. On an
+    /// error the edit ends too, with the old text kept.
+    pub fn commit(&mut self, core: &mut DocCore) -> Result<(), String> {
+        let Some((edit, _)) = self.0.take() else { return Ok(()) };
+        if let Some(c) = edit.commit(core.project())? {
+            core.execute(c).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn cancel(&mut self) {
+        self.0 = None;
+    }
 }

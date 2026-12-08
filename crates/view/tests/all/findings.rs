@@ -25,22 +25,23 @@ fn schematic_findings_at_their_markers() {
         .cloned()
         .expect("a lone power flag");
     let pos = problem.pos.unwrap();
-    let found = at(&doc, root, pos, TOL, None);
+    let found = at(&doc, &doc.view(root), pos, TOL, None);
     assert!(found.iter().any(|f| f.message == problem.message), "{found:?}");
     // Hovering the object it is about shows it too, anywhere on it.
-    let found = at(&doc, root, Point::mm(-500.0, -500.0), TOL, Some(problem.objects[0]));
+    let found = at(&doc, &doc.view(root), Point::mm(-500.0, -500.0), TOL, Some(problem.objects[0]));
     assert!(found.iter().any(|f| f.message == problem.message), "{found:?}");
     // Nothing far from any marker.
-    assert!(at(&doc, root, Point::mm(-500.0, -500.0), TOL, None).is_empty());
+    assert!(at(&doc, &doc.view(root), Point::mm(-500.0, -500.0), TOL, None).is_empty());
     // The markers are on the ERC markers layer (in the layer menu).
     let v = doc.view(root);
     let erc = (0..v.scene.layer_count() as u16).find(|&i| v.scene.layer(i).name == "ERC markers").unwrap();
     assert!(v.layer_menu().iter().any(|e| e.layer == erc));
     assert!(v.scene.instances(erc).iter().any(|i| i.kind != render::Instance::EMPTY.kind));
+    drop(v);
     // The ERC markers layer hidden: nothing.
     doc.view_mut(root).set_hidden_layers(&["ERC markers".into()]);
     assert!(!doc.view(root).markers_visible());
-    assert!(at(&doc, root, pos, TOL, None).iter().all(|f| f.message != problem.message));
+    assert!(at(&doc, &doc.view(root), pos, TOL, None).iter().all(|f| f.message != problem.message));
 }
 
 #[test]
@@ -61,17 +62,17 @@ fn flagged_tracks_and_drc_violations() {
     doc.execute(Command::Insert { objects: vec![Object::Track(short), Object::Track(stray)] }).unwrap();
     doc.current_copper();
 
-    let found = at(&doc, ViewId::Board, Point::mm(-500.0, -500.0), TOL, Some(ObjectId::Track(short_id)));
+    let found = at(&doc, &doc.view(ViewId::Board), Point::mm(-500.0, -500.0), TOL, Some(ObjectId::Track(short_id)));
     let msg = &found[0].message;
     assert!(msg.starts_with("Short: ") && names.iter().all(|n| msg.contains(n.as_str())), "{found:?}");
     assert_eq!(found[0].severity, Severity::Error);
-    let found = at(&doc, ViewId::Board, Point::mm(-45.0, -50.0), TOL, Some(ObjectId::Track(stray_id)));
+    let found = at(&doc, &doc.view(ViewId::Board), Point::mm(-45.0, -50.0), TOL, Some(ObjectId::Track(stray_id)));
     assert!(found[0].message.starts_with("Unconnected copper"), "{found:?}");
-    assert!(at(&doc, ViewId::Board, Point::mm(-500.0, -500.0), TOL, None).is_empty());
+    assert!(at(&doc, &doc.view(ViewId::Board), Point::mm(-500.0, -500.0), TOL, None).is_empty());
 
     // DRC markers.
     let v = doc.run_drc().violations.iter().find(|v| !v.excluded).cloned().unwrap();
-    let found = at(&doc, ViewId::Board, v.pos, TOL, None);
+    let found = at(&doc, &doc.view(ViewId::Board), v.pos, TOL, None);
     assert!(found.iter().any(|f| f.message == v.message), "{found:?}");
     // Errors first.
     assert!(found.windows(2).all(|w| w[0].severity == Severity::Error || w[1].severity != Severity::Error));
@@ -83,8 +84,9 @@ fn flagged_tracks_and_drc_violations() {
     let live: Vec<_> = board.scene.instances(drc).iter().filter(|i| i.kind != render::Instance::EMPTY.kind).collect();
     assert!(!live.is_empty());
     assert!(!board.drawing().iter().any(|i| live.contains(&i)));
+    drop(board);
     doc.view_mut(ViewId::Board).set_hidden_layers(&["DRC markers".into()]);
-    assert!(at(&doc, ViewId::Board, v.pos, TOL, None).iter().all(|f| f.message != v.message));
+    assert!(at(&doc, &doc.view(ViewId::Board), v.pos, TOL, None).iter().all(|f| f.message != v.message));
 }
 
 /// After an edit the last DRC's fixed findings go (with their markers); new ones wait

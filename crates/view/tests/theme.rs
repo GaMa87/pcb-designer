@@ -36,16 +36,16 @@ fn restyle_matches_a_fresh_build() {
     let mut doc = Document::new(demo_project());
     doc.run_drc();
     let views = [doc.root(), ViewId::Board];
-    let dark: Vec<_> = views.map(|k| colors(doc.view(k))).into();
+    let dark: Vec<_> = views.map(|k| colors(&doc.view(k))).into();
 
     style::set_theme(Theme::Light);
     doc.restyle();
     let fresh = Document::new(doc.project().clone());
     for (i, k) in views.into_iter().enumerate() {
-        let restyled = colors(doc.view(k));
+        let restyled = colors(&doc.view(k));
         assert_ne!(restyled, dark[i], "{k:?} changed colors");
         // The fresh document has no DRC markers: compare everything else.
-        let mut expected = colors(fresh.view(k));
+        let mut expected = colors(&fresh.view(k));
         let mut got = restyled.clone();
         if k == ViewId::Board {
             let marker = style::pal().drc_marker.0;
@@ -60,7 +60,7 @@ fn restyle_matches_a_fresh_build() {
 
     style::set_theme(Theme::Dark);
     doc.restyle();
-    assert_eq!(colors(doc.view(doc.root())), dark[0]);
+    assert_eq!(colors(&doc.view(doc.root())), dark[0]);
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn layer_colors_override_per_theme() {
     // The board view draws with it after a restyle.
     let mut doc = Document::new(demo_project());
     doc.restyle();
-    assert!(colors(doc.view(ViewId::Board)).iter().any(|l| l.contains_key(&red.0)), "silkscreen redrawn");
+    assert!(colors(&doc.view(ViewId::Board)).iter().any(|l| l.contains_key(&red.0)), "silkscreen redrawn");
     set_layer_colors(LayerColors::new());
 }
 
@@ -94,20 +94,20 @@ fn editors_draw_in_their_own_theme() {
     use style::Editor;
     style::set_theme(Theme::Dark);
     let mut doc = Document::new(demo_project());
-    let sheet = colors(doc.view(doc.root()));
-    let board = colors(doc.view(ViewId::Board));
+    let sheet = colors(&doc.view(doc.root()));
+    let board = colors(&doc.view(ViewId::Board));
 
     // A light PCB in the dark app: only the board changes.
     style::set_editor_theme(Editor::Pcb, Some(Theme::Light));
     assert_eq!(style::editor_theme(Editor::Pcb), Theme::Light);
     assert_eq!(style::editor_theme(Editor::Schematic), Theme::Dark, "follows the app");
     doc.restyle_editor(Editor::Pcb);
-    assert_eq!(colors(doc.view(doc.root())), sheet);
-    assert_ne!(colors(doc.view(ViewId::Board)), board);
+    assert_eq!(colors(&doc.view(doc.root())), sheet);
+    assert_ne!(colors(&doc.view(ViewId::Board)), board);
     style::set_theme(Theme::Light);
-    let light_board = colors(Document::new(doc.project().clone()).view(ViewId::Board));
+    let light_board = colors(&Document::new(doc.project().clone()).view(ViewId::Board));
     style::set_theme(Theme::Dark);
-    assert_eq!(colors(doc.view(ViewId::Board)), light_board, "as in the light app");
+    assert_eq!(colors(&doc.view(ViewId::Board)), light_board, "as in the light app");
 
     // Scopes nest and end; a forced palette (prints) wins over them.
     assert_eq!(style::pal().background, style::DARK.background);
@@ -121,5 +121,5 @@ fn editors_draw_in_their_own_theme() {
 
     style::set_editor_theme(Editor::Pcb, None);
     doc.restyle_editor(Editor::Pcb);
-    assert_eq!(colors(doc.view(ViewId::Board)), board);
+    assert_eq!(colors(&doc.view(ViewId::Board)), board);
 }

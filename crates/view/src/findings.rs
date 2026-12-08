@@ -6,8 +6,8 @@ use editor_core::copper::{CopperItem, Flag};
 use editor_core::drc::short_key;
 use model::{Coord, ErcRule, ObjectId, Point, Severity, ViolationKind};
 
-use crate::Document;
-use crate::view::ViewId;
+use crate::view::{View, ViewId};
+use editor_core::DocCore;
 
 /// Radius of a finding's marker (a ring with a cross), in nm.
 const MARKER_RADIUS: Coord = 600_000;
@@ -21,14 +21,13 @@ pub struct Finding {
     pub message: String,
 }
 
-/// The findings shown at `p` in `view` (within `tol`), and those about `hovered` (the
-/// object under the pointer), most severe first, without duplicates.
-pub fn at(doc: &Document, view: ViewId, p: Point, tol: Coord, hovered: Option<ObjectId>) -> Vec<Finding> {
+/// The findings shown at `p` in view `v` of `doc` (within `tol`), and those about
+/// `hovered` (the object under the pointer), most severe first, without duplicates.
+pub fn at(doc: &DocCore, v: &View, p: Point, tol: Coord, hovered: Option<ObjectId>) -> Vec<Finding> {
     let near = |q: Point, r: Coord| (q - p).length() <= (r + tol) as f64;
     let mut out: Vec<Finding> = Vec::new();
-    match view {
+    match v.id {
         ViewId::Sheet(_) => {
-            let v = doc.view(view);
             let markers = v.markers_visible();
             for f in doc.connectivity().problems.iter().filter(|f| !f.excluded) {
                 if !f.objects.iter().any(|&o| v.index.bounds(o).is_some()) {
@@ -78,7 +77,7 @@ pub fn at(doc: &Document, view: ViewId, p: Point, tol: Coord, hovered: Option<Ob
                     None => {}
                 }
             }
-            let markers = doc.view(view).markers_visible();
+            let markers = v.markers_visible();
             for v in doc.drc().into_iter().flat_map(|r| &r.violations).filter(|v| markers && !v.excluded) {
                 if near(v.pos, MARKER_RADIUS) || hovered.is_some_and(|h| v.objects.contains(&h)) {
                     out.push(Finding { severity: v.severity, message: v.message.clone() });

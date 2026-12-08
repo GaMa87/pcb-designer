@@ -11,7 +11,6 @@ use model::*;
 use view::array::Slot;
 use view::hint::Hint;
 use view::item::{Content, Elem, Ghost, Item, ItemTarget, ItemView, update_item};
-use view::text_edit::EditSite;
 use view::tools::{Placer, Tool};
 use view::{Interaction, KeyAction, LibraryDoc};
 
@@ -150,6 +149,8 @@ pub struct ItemTab {
     revision: u64,
     /// The pointer went down on the text being edited and selects while it is held.
     text_drag: bool,
+    /// The text being edited in place.
+    pub text_edit: view::text_edit::ItemTextEdit,
     /// The handle under the pointer: of the selected graphic (by index).
     pub grip_hover: Option<(Id, view::handles::Grip)>,
     grip_drag: Option<ShapeDrag>,
@@ -364,6 +365,7 @@ impl ItemTab {
             fields: Fields::default(),
             revision: u64::MAX,
             text_drag: false,
+            text_edit: Default::default(),
             grip_hover: None,
             grip_drag: None,
             picked: None,
@@ -450,7 +452,7 @@ impl ItemEditor<'_> {
 
     /// Show `open` (a new tab, or the next item in a preview tab).
     fn set_open(&mut self, open: Open) {
-        if let Err(e) = self.lib.doc.commit_text_edit() {
+        if let Err(e) = self.tab.text_edit.commit(&mut self.lib.doc) {
             *self.message = Some(e);
         }
         self.tab.open = open;
@@ -479,7 +481,7 @@ impl ItemEditor<'_> {
 
     pub fn set_tool(&mut self, tool: Tool) {
         let Open::Item(item) = self.tab.open else { return };
-        if let Err(e) = self.lib.doc.commit_text_edit() {
+        if let Err(e) = self.tab.text_edit.commit(&mut self.lib.doc) {
             *self.message = Some(e);
         }
         if !Tool::for_item(item).contains(&tool) {
@@ -745,7 +747,7 @@ impl ItemEditor<'_> {
         let response = ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| canvas.ui(ui, scene)).inner;
         self.tab.it.keys = canvas::snap_keys(ui);
         self.item_toolbar(ui, rect, item, keymap);
-        let on_edit = self.text_edit_pointer(ui, &response, item);
+        let on_edit = self.text_edit_pointer(ui, &response);
         if self.tab.placer.tool == Tool::Measure {
             let fp = match item {
                 Item::Footprint(f) => self.lib.doc.project().library.footprints.get(f),
@@ -831,7 +833,7 @@ impl ItemEditor<'_> {
                 && !on_edit
                 && !self.is_builtin()
                 && let Some(Elem::Text(i)) = self.tab.it.clicked_on(2)
-                && self.lib.doc.begin_item_text_edit(item, i)
+                && self.tab.text_edit.begin(&mut self.lib.doc, item, i)
             {
                 let mut t = ItemTarget { doc: &mut self.lib.doc, view: &mut self.tab.view };
                 self.tab.it.set_selection(&mut t, Vec::new());
@@ -851,14 +853,8 @@ impl ItemEditor<'_> {
         if on_edit && response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
-        self.tab.view.set_text_edit(self.lib.doc.item_text_edit(item));
-        let editing = self.lib.doc.text_edit().and_then(|(site, e)| match e.target {
-            view::text_edit::TextTarget::ItemText { index, .. } if site == EditSite::Item(item) => {
-                Some(Elem::Text(index))
-            }
-            _ => None,
-        });
-        self.tab.view.hide_text_of(editing);
+        self.tab.view.set_text_edit(self.tab.text_edit.geometry());
+        self.tab.view.hide_text_of(self.tab.text_edit.text().map(Elem::Text));
         self.array_canvas(ui.ctx(), item);
         if !self.tab.it.is_idle() {
             ui.ctx().request_repaint();
@@ -873,7 +869,7 @@ impl ItemEditor<'_> {
             *self.message = Some("This library is read-only".into());
             return false;
         }
-        if let Err(e) = self.lib.doc.commit_text_edit() {
+        if let Err(e) = self.tab.text_edit.commit(&mut self.lib.doc) {
             *self.message = Some(e);
         }
         match (item, self.tab.it.selection.as_slice()) {
@@ -1124,28 +1120,29 @@ impl ItemEditor<'_> {
     /// Pointer on the text being edited in place: a press on it places the caret (a drag
     /// selects, a double-click selects a word); a press elsewhere commits it. Returns true
     /// if the pointer is on the edit, so the tools leave it alone.
-    fn text_edit_pointer(&mut self, ui: &egui::Ui, response: &egui::Response, item: Item) -> bool {
+    fn text_edit_pointer(&mut self, ui: &egui::Ui, response: &egui::Response) -> bool {
         let (pressed, down, shift) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers.shift));
         let mut on_edit = false;
-        let doc = &mut self.lib.doc;
-        let editing = doc.text_edit().is_some_and(|(site, _)| site == EditSite::Item(item));
-        if editing && let Some(pos) = response.hover_pos() {
+        let (doc, edit) = (&mut self.lib.doc, &mut self.tab.text_edit);
+        if edit.get().is_some()
+            && let Some(pos) = response.hover_pos()
+        {
             let [x, y] = self.tab.canvas.screen_to_world(pos);
             let p = Point::mm(x, y);
-            let inside = doc.text_edit().is_some_and(|(_, e)| e.contains(p));
+            let inside = edit.get().is_some_and(|e| e.contains(p));
             if pressed && response.hovered() {
                 if inside {
-                    doc.with_text_edit(|e| e.click(p, shift));
+                    edit.with(|e| e.click(p, shift));
                     self.tab.text_drag = true;
-                } else if let Err(e) = doc.commit_text_edit() {
+                } else if let Err(e) = edit.commit(doc) {
                     *self.message = Some(e);
                 }
             } else if self.tab.text_drag && down {
-                doc.with_text_edit(|e| e.drag(p));
+                edit.with(|e| e.drag(p));
             }
             if response.double_clicked() && inside {
-                doc.with_text_edit(|e| e.select_word(p));
+                edit.with(|e| e.select_word(p));
             }
             on_edit = inside || self.tab.text_drag;
         }

@@ -65,6 +65,7 @@ fn arc_copper_follows_the_arc() {
     let view = doc.view(ViewId::Board);
     assert_eq!(view.hit(doc.project(), Point::mm(25.0, 6.0), mm(0.05)), Some(ObjectId::Track(id)));
     assert_ne!(view.hit(doc.project(), chord_mid, mm(0.05)), Some(ObjectId::Track(id)));
+    drop(view);
 
     // Rotating keeps it an arc of the same radius.
     let radius = |doc: &Document| match doc.project().board.tracks.get(id).unwrap().arc() {

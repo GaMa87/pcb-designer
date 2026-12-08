@@ -15,7 +15,7 @@ use render::offscreen::Offscreen;
 use render::{Camera, Scene};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use view::{Document, ViewId, ViewKind};
+use view::{DocCore, ViewId, ViewKind};
 
 use crate::library::LibraryRequest;
 use crate::simulation::{SimJob, SimulateRequest};
@@ -319,26 +319,26 @@ pub trait Host {
     fn session(&self) -> &session::Session;
     /// The session with the host's offscreen renderer, to change.
     fn workspace(&mut self) -> crate::library::Workspace<'_>;
-    fn document(&self) -> &Document {
+    fn document(&self) -> &DocCore {
         self.session().doc()
     }
-    fn document_mut(&mut self) -> &mut Document {
+    fn document_mut(&mut self) -> &mut DocCore {
         self.workspace().session.doc_mut()
     }
     /// Open libraries that `import_parts` / `list_library_parts` / `update_parts` use.
     fn libraries(&self) -> Vec<&Library> {
         self.session().libraries.contents()
     }
-    /// The document with the interaction of one of its views (the selection, the grid):
-    /// the focused window's, in a shell with several.
-    fn interaction(&mut self, view: ViewId) -> (&mut Document, &mut view::Interaction<ObjectId>);
+    /// One view of the project with its interaction (the selection, the grid): the
+    /// focused window's, in a shell with several.
+    fn interaction(&mut self, view: ViewId) -> (view::ProjectTarget<'_>, &mut view::Interaction<ObjectId>);
     fn selection(&mut self, view: ViewId) -> Vec<ObjectId> {
         self.interaction(view).1.selection.clone()
     }
     /// Select `ids` in `view` (those that exist), as a click would: highlighted there.
     fn set_selection(&mut self, view: ViewId, ids: Vec<ObjectId>) {
-        let (doc, it) = self.interaction(view);
-        it.set_selection(&mut doc.target(view), ids);
+        let (mut target, it) = self.interaction(view);
+        it.set_selection(&mut target, ids);
     }
     /// PNG of a view: everything (`fit`) or what the user currently sees.
     fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String>;
@@ -402,7 +402,7 @@ pub trait Host {
     /// Replace the open project by an imported one. The app asks about unsaved changes
     /// first (and may answer later); this default replaces it right away.
     fn replace_project(&mut self, import: kicad::ProjectImport, reply: Responder) {
-        self.workspace().session.replace_project(Document::new(import.project));
+        self.workspace().session.replace_project(DocCore::new(import.project));
         let _ = reply.send(Ok(Reply::Json(project_import_reply(&import.report))));
     }
 }
@@ -772,7 +772,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             })
         }
         Request::ExportSchematicPdf => {
-            let file = host.document_mut().export_schematic_pdf()?;
+            let file = view::export::schematic_pdf(host.document_mut())?;
             let project = host.document().project();
             let pages: Vec<String> = view::print::sheets_in_order(project)
                 .into_iter()
@@ -789,7 +789,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             {
                 host.document_mut().execute(Command::SetAssemblyPreset { preset }).map_err(|e| e.to_string())?;
             }
-            let export = host.document_mut().export_gerber().map_err(|e| e.to_string())?;
+            let export = view::export::gerber(host.document_mut()).map_err(|e| e.to_string())?;
             let mut by_kind: std::collections::BTreeMap<&str, usize> = Default::default();
             for x in &export.warnings {
                 *by_kind.entry(x.kind.label()).or_default() += 1;
@@ -941,7 +941,7 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
 /// A track along `points` laid by the router in `mode`, with what it pushed, as one undo
 /// step.
 fn route(
-    doc: &mut Document,
+    doc: &mut DocCore,
     layer: LayerId,
     points: Vec<Point>,
     width: Option<Coord>,
@@ -976,18 +976,18 @@ fn route(
 }
 
 /// Run commands as one undo step. If any fails, the earlier ones are undone.
-fn execute(doc: &mut Document, commands: Vec<Command>) -> Result<Value, String> {
+fn execute(doc: &mut DocCore, commands: Vec<Command>) -> Result<Value, String> {
     run_commands(doc, commands.into_iter().map(Ok).collect())
 }
 
 /// [`execute`] for an agent's commands: each is parsed just before it runs, so it can name
 /// a sheet an earlier one added.
-fn execute_json(doc: &mut Document, commands: Vec<Value>) -> Result<Value, String> {
+fn execute_json(doc: &mut DocCore, commands: Vec<Value>) -> Result<Value, String> {
     run_commands(doc, commands.into_iter().map(Err).collect())
 }
 
 /// Commands, parsed (`Ok`) or still JSON (`Err`), as one transaction and one undo step.
-fn run_commands(doc: &mut Document, commands: Vec<Result<Command, Value>>) -> Result<Value, String> {
+fn run_commands(doc: &mut DocCore, commands: Vec<Result<Command, Value>>) -> Result<Value, String> {
     if commands.is_empty() {
         return Err("no commands given".into());
     }
@@ -1027,7 +1027,7 @@ fn summarize(changes: &ChangeSet) -> Value {
     })
 }
 
-fn project_summary(doc: &Document) -> Value {
+fn project_summary(doc: &DocCore) -> Value {
     let p = doc.project();
     let h = doc.editor().history();
     let counts: serde_json::Map<String, Value> = ObjectKind::ALL
@@ -1219,7 +1219,7 @@ pub struct CheckSettings {
     pub reset: bool,
 }
 
-fn set_check_settings(doc: &mut Document, c: CheckSettings) -> Result<Value, String> {
+fn set_check_settings(doc: &mut DocCore, c: CheckSettings) -> Result<Value, String> {
     let p = doc.project();
     let (mut erc, mut drc) = (p.schematic.erc.clone(), p.board.drc.clone());
     if c.reset {
@@ -1257,7 +1257,7 @@ fn set_check_settings(doc: &mut Document, c: CheckSettings) -> Result<Value, Str
 
 /// Exclude findings (or include them again) by key: schematic findings first, else the
 /// design rule check's (run now).
-fn exclude_findings(doc: &mut Document, keys: &[String], comment: &str, include: bool) -> Result<Value, String> {
+fn exclude_findings(doc: &mut DocCore, keys: &[String], comment: &str, include: bool) -> Result<Value, String> {
     doc.update_connectivity(false);
     let mut erc = doc.project().schematic.erc.clone();
     let mut drc = doc.project().board.drc.clone();

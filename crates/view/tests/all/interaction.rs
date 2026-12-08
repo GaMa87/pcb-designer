@@ -430,7 +430,7 @@ fn incremental_views_match_rebuild() {
     it.set_selection(&mut doc.target(v), vec![]);
 
     doc.update_connectivity(false);
-    let views: Vec<ViewId> = doc.sheet_views().map(|v| v.id).chain([ViewId::Board]).collect();
+    let views: Vec<ViewId> = doc.sheet_views().iter().map(|v| v.id).chain([ViewId::Board]).collect();
     for kind in views {
         let mut fresh = view::View::new(kind, doc.project());
         fresh.set_connectivity(doc.connectivity());
@@ -444,14 +444,14 @@ fn incremental_views_match_rebuild() {
 
 #[test]
 fn hit_prefers_wires_over_symbol_bodies() {
-    let doc = Document::new(demo_project());
+    let mut doc = Document::new(demo_project());
     let w = doc.project().schematic.wires.iter().next().unwrap().clone();
     let mid = Point::new((w.a.x + w.b.x) / 2, (w.a.y + w.b.y) / 2);
-    let view = doc.view(ViewId::Sheet(w.sheet));
-    assert_eq!(view.hit(doc.project(), mid, mm(0.2)), Some(ObjectId::Wire(w.id)));
+    assert_eq!(doc.view(ViewId::Sheet(w.sheet)).hit(doc.project(), mid, mm(0.2)), Some(ObjectId::Wire(w.id)));
     // Other sheets don't have it.
-    for other in doc.sheet_views().filter(|v| v.id != ViewId::Sheet(w.sheet)) {
-        assert_ne!(other.hit(doc.project(), mid, mm(0.2)), Some(ObjectId::Wire(w.id)));
+    let others: Vec<ViewId> = doc.sheet_views().iter().map(|v| v.id).filter(|v| *v != ViewId::Sheet(w.sheet)).collect();
+    for other in others {
+        assert_ne!(doc.view(other).hit(doc.project(), mid, mm(0.2)), Some(ObjectId::Wire(w.id)));
     }
 }
 
@@ -471,7 +471,7 @@ fn save_and_reopen_document() {
     assert_eq!(reopened.project(), doc.project());
     let mut fresh = view::View::new(doc.root(), doc.project());
     fresh.set_connectivity(reopened.connectivity());
-    assert_eq!(reopened.schematic().scene.instance_count(), fresh.scene.instance_count());
+    assert_eq!(reopened.view(reopened.root()).scene.instance_count(), fresh.scene.instance_count());
 }
 
 /// Library edits redraw only the symbols and footprints drawn from them, and must leave
@@ -491,7 +491,7 @@ fn library_edits_redraw_their_users() {
 
     let matches_rebuild = |doc: &mut Document, step: &str| {
         doc.update_connectivity(false);
-        let views: Vec<ViewId> = doc.sheet_views().map(|v| v.id).chain([ViewId::Board]).collect();
+        let views: Vec<ViewId> = doc.sheet_views().iter().map(|v| v.id).chain([ViewId::Board]).collect();
         for kind in views {
             let mut fresh = view::View::new(kind, doc.project());
             fresh.set_connectivity(doc.connectivity());
@@ -509,7 +509,7 @@ fn library_edits_redraw_their_users() {
     let before = doc.view(ViewId::Sheet(r1.sheet)).index.bounds(ObjectId::Symbol(r1.id)).unwrap();
     sym.graphics.insert(SymbolGraphic::new(Shape::line(Point::mm(0.0, 0.0), Point::mm(20.0, 0.0), mm(0.25))));
     doc.execute(Command::Update { objects: vec![Object::LibSymbol(sym)] }).unwrap();
-    assert!(!doc.update_connectivity(false), "graphics don't change connectivity");
+    assert!(!doc.core.update_connectivity(false), "graphics don't change connectivity");
     assert_ne!(doc.view(ViewId::Sheet(r1.sheet)).index.bounds(ObjectId::Symbol(r1.id)).unwrap(), before);
     matches_rebuild(&mut doc, "symbol line");
 
@@ -560,7 +560,7 @@ fn slow_library_redraws_wait_for_the_drag() {
     let first = bounds(&doc);
     assert_ne!(first, before, "the first step is drawn (and timed)");
     grow(&mut doc, 40.0);
-    assert!(!doc.update_connectivity(true), "still dragging");
+    assert!(!doc.core.update_connectivity(true), "still dragging");
     assert_eq!(bounds(&doc), first, "waits for the drag");
     assert!(doc.update_connectivity(false));
     assert_ne!(bounds(&doc), first, "caught up");

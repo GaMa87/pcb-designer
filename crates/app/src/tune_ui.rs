@@ -9,7 +9,7 @@
 
 use egui::{RichText, Ui};
 use model::*;
-use view::Document;
+use view::DocCore;
 
 use crate::plot_ui::PlotAct;
 use crate::sim_ui::SimUi;
@@ -27,7 +27,7 @@ pub fn height(project: &Project) -> f32 {
 
 /// Draws the tuner. Edits of the rows and runs come back as [`PlotAct`]s; slider values
 /// change the panel's tuner directly.
-pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document) -> Option<PlotAct> {
+pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore) -> Option<PlotAct> {
     let project = doc.project();
     let rows = project.schematic.simulation.tune.clone();
     let mut act = None;

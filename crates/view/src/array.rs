@@ -3,9 +3,9 @@
 
 use model::*;
 
-use crate::document::Document;
 use crate::item::{Content, Elem, Item, update_item};
 use crate::tools::increment_name;
+use editor_core::DocCore;
 
 /// The direction a row runs in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -248,7 +248,7 @@ pub fn pins(base: &Pin, slots: &[Slot]) -> Vec<Pin> {
 
 /// Make the array of `base` in `item` (one undo step). Returns the elements, the
 /// selected one first.
-pub fn apply(doc: &mut Document, item: Item, base: Elem, layout: &Layout) -> Result<Vec<Elem>, String> {
+pub fn apply(doc: &mut DocCore, item: Item, base: Elem, layout: &Layout) -> Result<Vec<Elem>, String> {
     update_item(doc, item, None, |c| match (c, base) {
         (Content::Footprint(f), Elem::Pad(id)) => {
             let pad = f.pads.get(id).ok_or("the pad no longer exists")?.clone();

@@ -7,9 +7,10 @@ use editor_core::{Command, bus};
 use model::*;
 
 use crate::bend::{self, Bend, Corners, Posture};
-use crate::document::Document;
 use crate::drawing::{Draw, Drawing, Style};
 use crate::tools::{LineStyle, increment_name};
+use crate::view::View;
+use editor_core::DocCore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SchTool {
@@ -362,6 +363,9 @@ pub struct Placed {
     pub objects: Vec<ObjectId>,
     /// The wire chain ended.
     pub finished: bool,
+    /// A text to type in place: the shell starts editing it
+    /// ([`crate::ViewSet::begin_new_text`]).
+    pub text: Option<crate::text_edit::NewText>,
 }
 
 /// Active schematic tool and its in-progress state.
@@ -439,11 +443,10 @@ pub fn on_bus(project: &Project, sheet: Id, p: Point) -> bool {
 /// the snap radius (a few screen points): the nearest connection point within `tol`
 /// (pin end, wire end, label or power port, junction, bus entry end, sheet pin), else
 /// the grid point `grid` projected onto a wire under the pointer (off-grid wires have no
-/// grid point on them), else `grid`. Candidates come from the sheet view's R-tree.
-pub fn snap_to_connection(doc: &Document, sheet: Id, raw: Point, grid: Point, tol: Coord, bus: bool) -> Point {
-    let project = doc.project();
+/// grid point on them), else `grid`. Candidates come from the R-tree of `view`, the sheet's view.
+pub fn snap_to_connection(project: &Project, view: &View, raw: Point, grid: Point, tol: Coord, bus: bool) -> Point {
     let s = &project.schematic;
-    let near = doc.view(crate::ViewId::Sheet(sheet)).index.in_rect(Rect::around(raw, tol), true);
+    let near = view.index.in_rect(Rect::around(raw, tol), true);
     let mut points = Vec::new();
     let mut segments = Vec::new();
     for id in near {
@@ -489,12 +492,10 @@ pub fn snap_to_connection(doc: &Document, sheet: Id, raw: Point, grid: Point, to
         .map_or(grid, |(_, a, b)| crate::pcb_tools::on_segment(grid, a, b))
 }
 
-impl Document {
-    /// Is `p` a connection point on `sheet` (see [`connects`])?
-    pub fn connects(&mut self, sheet: Id, p: Point) -> bool {
-        self.update_connectivity(false);
-        connects(self.project(), self.connectivity(), sheet, p)
-    }
+/// Is `p` a connection point on `sheet` of `core` as it is now (see [`connects`])?
+pub fn connects_now(core: &mut DocCore, sheet: Id, p: Point) -> bool {
+    core.update_connectivity(false);
+    connects(core.project(), core.connectivity(), sheet, p)
 }
 
 impl SchPlacer {
@@ -662,9 +663,7 @@ impl SchPlacer {
     }
 
     /// Track the (snapped) cursor.
-    pub fn hover(&mut self, doc: &mut Document, p: Option<Point>) {
-        // No "Text" ghost over the text being typed.
-        let p = p.filter(|_| self.tool != SchTool::Text || doc.text_edit().is_none());
+    pub fn hover(&mut self, doc: &mut DocCore, p: Option<Point>) {
         if let SchTool::Draw(d) = self.tool {
             self.drawing.hover(d, p);
         }
@@ -672,7 +671,7 @@ impl SchPlacer {
             self.cursor = p;
             let sheet = self.sheet_in(doc.project());
             self.on_target = match self.tool {
-                SchTool::Wire => p.is_some_and(|p| doc.connects(sheet, p)),
+                SchTool::Wire => p.is_some_and(|p| connects_now(doc, sheet, p)),
                 SchTool::Bus | SchTool::BusEntry => p.is_some_and(|p| on_bus(doc.project(), sheet, p)),
                 _ => false,
             };
@@ -681,8 +680,9 @@ impl SchPlacer {
 
     /// Where the raw cursor `raw` snaps (`grid`: its grid point, `tol`: the snap radius):
     /// tools that connect snap to connection points and wires (buses for the bus tools,
-    /// see [`snap_to_connection`]), the others to the grid.
-    pub fn snap(&self, doc: &Document, raw: Point, grid: Point, tol: Coord) -> Point {
+    /// see [`snap_to_connection`]), the others to the grid. `view` is the view of the
+    /// tool's sheet.
+    pub fn snap(&self, project: &Project, view: &View, raw: Point, grid: Point, tol: Coord) -> Point {
         let bus = match self.tool {
             SchTool::Bus | SchTool::BusEntry => true,
             SchTool::Wire
@@ -693,11 +693,11 @@ impl SchPlacer {
             | SchTool::PowerFlag => false,
             _ => return grid,
         };
-        snap_to_connection(doc, self.sheet_in(doc.project()), raw, grid, tol, bus)
+        snap_to_connection(project, view, raw, grid, tol, bus)
     }
 
     /// A click at the snapped point `p`.
-    pub fn click(&mut self, doc: &mut Document, p: Point) -> Result<Placed, String> {
+    pub fn click(&mut self, doc: &mut DocCore, p: Point) -> Result<Placed, String> {
         self.cursor = Some(p);
         let sheet = self.sheet_in(doc.project());
         let s = &self.settings;
@@ -716,7 +716,7 @@ impl SchPlacer {
                     placed.finished = true;
                     return Ok(placed);
                 }
-                let ends = doc.connects(sheet, p);
+                let ends = connects_now(doc, sheet, p);
                 let points = self.leg(start, p);
                 self.start = if ends { None } else { Some(p) };
                 self.posture.start();
@@ -779,12 +779,12 @@ impl SchPlacer {
                 let t = SchText { id: Id::new(), sheet, text: self.new_text(p) };
                 let shape = t.text.clone();
                 let target = crate::text_edit::TextTarget::NewSchText(t);
-                doc.begin_new_text(
-                    crate::view::ViewId::Sheet(sheet),
+                placed.text = Some(crate::text_edit::NewText {
+                    view: crate::view::ViewId::Sheet(sheet),
                     target,
                     shape,
-                    crate::style::with_editor(crate::style::Editor::Schematic, || crate::style::pal().sch_text),
-                );
+                    color: crate::style::with_editor(crate::style::Editor::Schematic, || crate::style::pal().sch_text),
+                });
                 return Ok(placed);
             }
             SchTool::NoConnect => {
@@ -858,7 +858,7 @@ impl SchPlacer {
     /// A label to ask for after a chain or entry was finished: the name of a new bus that
     /// has none, or the signal of an unnamed net reaching a bus entry. Asked once per
     /// finished chain or entry; `grid` places bus labels on grid points.
-    pub fn take_prompt(&mut self, doc: &mut Document, grid: Coord) -> Option<SchPrompt> {
+    pub fn take_prompt(&mut self, doc: &mut DocCore, grid: Coord) -> Option<SchPrompt> {
         if self.finished.is_empty() {
             return None;
         }

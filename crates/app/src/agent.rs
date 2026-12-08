@@ -199,14 +199,15 @@ impl Agent {
         }
     }
 
-    /// Answer queued requests. Call once per frame when no interaction is in progress.
+    /// Answer queued requests, for `window`'s views and their panes (the selections).
+    /// Call once per frame when no interaction is in progress.
     /// KiCad imports and library requests are returned for the app to run (they change
     /// the open libraries).
     pub fn process(
         &mut self,
         ctx: &egui::Context,
         session: &mut session::Session,
-        panes: &mut Panes,
+        window: (&mut view::ViewSet, &mut Panes),
         kicad: &mut session::KicadLibraries,
         #[cfg(not(target_arch = "wasm32"))] lcsc: &std::sync::Arc<session::lcsc::Lcsc>,
         sim: (&mut SimPanel, sim::EngineSettings),
@@ -214,12 +215,14 @@ impl Agent {
         let Some((_, rx)) = &self.server else { return Vec::new() };
         let mut jobs = Vec::new();
         let (sim, engine) = sim;
+        let (views, panes) = window;
         let offscreen = &mut self.offscreen;
         let kicad_libs = kicad;
         let kicad_downloads = &mut self.kicad_downloads;
         let mut host = AppHost {
             ctx,
             session,
+            views,
             panes,
             offscreen,
             kicad_libs,
@@ -281,6 +284,8 @@ const LCSC_OFF: &str = "LCSC parts are turned off (Settings → Libraries → In
 struct AppHost<'a> {
     ctx: &'a egui::Context,
     session: &'a mut session::Session,
+    /// The (focused) window's views of the project and their panes.
+    views: &'a mut view::ViewSet,
     panes: &'a mut Panes,
     offscreen: &'a mut Option<Offscreen>,
     kicad_libs: &'a mut session::KicadLibraries,
@@ -304,8 +309,8 @@ impl Host for AppHost<'_> {
         mcp::library::Workspace { session: self.session, offscreen: self.offscreen }
     }
 
-    fn interaction(&mut self, view: ViewId) -> (&mut view::Document, &mut view::Interaction<ObjectId>) {
-        (self.session.doc_mut(), &mut self.panes.get(view).it)
+    fn interaction(&mut self, view: ViewId) -> (view::ProjectTarget<'_>, &mut view::Interaction<ObjectId>) {
+        (self.views.target(self.session.doc_mut(), view), &mut self.panes.get(view).it)
     }
 
     fn render_view(&mut self, view: ViewId, fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
@@ -317,7 +322,14 @@ impl Host for AppHost<'_> {
             cam.zoom *= (width as f64 / vw.max(1.0)).min(height as f64 / vh.max(1.0));
             cam
         });
-        render_png(self.offscreen, &self.session.doc().view(view).scene, camera, &canvas.background, width, height)
+        render_png(
+            self.offscreen,
+            &self.views.view(self.session.doc(), view).scene,
+            camera,
+            &canvas.background,
+            width,
+            height,
+        )
     }
 
     fn render_scene(

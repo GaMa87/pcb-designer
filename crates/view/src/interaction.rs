@@ -105,7 +105,7 @@ pub trait Target {
     fn close_group(&mut self);
     fn undo(&mut self);
     /// Take back the open undo group `group` without a redo step (see
-    /// [`Document::retract`](crate::Document::retract)).
+    /// [`DocCore::retract`](editor_core::DocCore::retract)).
     fn retract(&mut self, group: u64);
     /// Show `selection` as selected (ids may repeat) and `hover` as hovered.
     fn highlight(&mut self, selection: &[Self::Id], hover: Option<Self::Id>);

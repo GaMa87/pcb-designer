@@ -1,7 +1,7 @@
 //! Schematic tool bar and tool settings (right panel).
 
 use model::{EntryDir, LabelKind, LabelShape};
-use view::Document;
+use view::DocCore;
 use view::bend::Corners;
 use view::drawing::Draw;
 use view::sch_tools::{POWER_NAMES, SchPlacer, SchTool};
@@ -110,7 +110,7 @@ pub fn toolbar(ui: &mut egui::Ui, canvas: egui::Rect, sch: &SchPlacer, keymap: &
 }
 
 /// Settings of the active tool.
-pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &Document) {
+pub fn settings(ui: &mut egui::Ui, sch: &mut SchPlacer, doc: &DocCore) {
     let tool = sch.tool();
     // The subject line goes on top, drawn last: it shows the help the tool sets below.
     let header = fields::reserve_subject(ui);

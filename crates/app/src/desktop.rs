@@ -93,7 +93,7 @@ pub fn main() -> eframe::Result {
         };
         let pdf = view::Document::open(std::path::Path::new(&dir))
             .map_err(|e| format!("cannot open {dir}: {e}"))
-            .and_then(|mut doc| doc.export_schematic_pdf());
+            .and_then(|mut doc| view::export::schematic_pdf(&mut doc));
         match pdf {
             Ok(file) => println!("{}", file.display()),
             Err(e) => {
@@ -254,7 +254,7 @@ fn export_gerber(dir: &std::path::Path, preset: Option<model::AssemblyPreset>) -
     if let Some(preset) = preset {
         doc.execute(editor_core::Command::SetAssemblyPreset { preset }).map_err(|e| e.to_string())?;
     }
-    let export = doc.export_gerber().map_err(|e| e.to_string())?;
+    let export = view::export::gerber(&mut doc).map_err(|e| e.to_string())?;
     for v in &export.warnings {
         eprintln!("warning: {}: {}", v.kind.label(), v.message);
     }

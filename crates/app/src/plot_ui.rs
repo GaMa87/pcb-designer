@@ -14,7 +14,7 @@ use std::sync::Arc;
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use model::*;
 use sim::plot::{self, Axis, PlotData, Scale, Signal};
-use view::Document;
+use view::DocCore;
 use view::sim_overlay::ProbeTarget;
 
 use crate::file_dialog::Kind;
@@ -170,7 +170,7 @@ const RIGHT: f32 = 64.0;
 const BOTTOM: f32 = 36.0;
 const TOP: f32 = 10.0;
 
-pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
+pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
     // The tab has the canvas background, like the schematic; the chart sets itself off
     // from it (see `chart_bg`).
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme::color(view::style::pal().background));
@@ -199,7 +199,7 @@ pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document, analysis: Id, keymap: 
     tune.or(act)
 }
 
-fn plot_ui(ui: &mut Ui, panel: &mut SimUi, doc: &Document, analysis: Analysis, keymap: &Keymap) -> Option<PlotAct> {
+fn plot_ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore, analysis: Analysis, keymap: &Keymap) -> Option<PlotAct> {
     let mut act = None;
     let overrides = panel.runner.overrides(doc.project(), &analysis);
     let stale = panel.runner.session.is_stale(doc.project(), doc.connectivity(), &analysis, &overrides, doc.revision);

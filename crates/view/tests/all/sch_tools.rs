@@ -351,17 +351,17 @@ fn connecting_tools_snap_to_off_grid_pins_and_wires() {
     // caller passing the grid point instead.
     t.set_tool(SchTool::Wire);
     let raw = p1 + Point::mm(0.3, 0.2);
-    assert_eq!(t.snap(&doc, raw, grid(raw), tol), p1);
+    assert_eq!(t.snap(doc.project(), &doc.view(doc.root()), raw, grid(raw), tol), p1);
     let far = p1 + Point::mm(3.0, 3.0);
-    assert_eq!(t.snap(&doc, far, grid(far), tol), grid(far), "out of reach: the grid");
+    assert_eq!(t.snap(doc.project(), &doc.view(doc.root()), far, grid(far), tol), grid(far), "out of reach: the grid");
     t.set_tool(SchTool::Bus);
-    assert_eq!(t.snap(&doc, raw, grid(raw), tol), grid(raw));
+    assert_eq!(t.snap(doc.project(), &doc.view(doc.root()), raw, grid(raw), tol), grid(raw));
 
     // A wire from both pins out to the side, off the grid like them.
     t.set_tool(SchTool::Wire);
     // Straight on, away from the part.
     let out = p1 + (p1 - p2);
-    let start = t.snap(&doc, raw, grid(raw), tol);
+    let start = t.snap(doc.project(), &doc.view(doc.root()), raw, grid(raw), tol);
     t.click(&mut doc, start).unwrap();
     t.click(&mut doc, out).unwrap();
     t.click(&mut doc, out).unwrap();
@@ -369,16 +369,16 @@ fn connecting_tools_snap_to_off_grid_pins_and_wires() {
     assert!(w.a == p1 || w.b == p1, "the wire starts on the off-grid pin");
     // Near the middle of it: the grid point projected onto the wire, which is on it.
     let mid = Point::new((w.a.x + w.b.x) / 2, (w.a.y + w.b.y) / 2) + Point::mm(0.2, 0.2);
-    let on = t.snap(&doc, mid, grid(mid), tol);
+    let on = t.snap(doc.project(), &doc.view(doc.root()), mid, grid(mid), tol);
     assert_ne!(on, grid(mid));
     assert!(editor_core::connectivity::on_segment_inside(on, w.a, w.b));
 
     // Labels and no-connect flags snap too; free text doesn't.
     t.set_tool(SchTool::NoConnect);
     let near2 = p2 + Point::mm(-0.2, 0.3);
-    assert_eq!(t.snap(&doc, near2, grid(near2), tol), p2);
+    assert_eq!(t.snap(doc.project(), &doc.view(doc.root()), near2, grid(near2), tol), p2);
     t.set_tool(SchTool::Text);
-    assert_eq!(t.snap(&doc, near2, grid(near2), tol), grid(near2));
+    assert_eq!(t.snap(doc.project(), &doc.view(doc.root()), near2, grid(near2), tol), grid(near2));
 }
 
 #[test]

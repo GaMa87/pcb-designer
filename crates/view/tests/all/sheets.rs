@@ -9,7 +9,7 @@ use view::{Document, View, ViewId};
 fn each_sheet_view_draws_its_own_objects() {
     let mut doc = Document::new(demo_project());
     let root = doc.root();
-    let before = doc.sheet_views().count();
+    let before = doc.sheet_views().len();
     let changes = doc
         .execute(Command::AddSheet { parent: None, name: "Sub".into(), pos: Point::mm(100.0, 0.0), size: None })
         .unwrap();
@@ -18,7 +18,7 @@ fn each_sheet_view_draws_its_own_objects() {
         _ => None,
     });
     let sub = sub.unwrap();
-    assert_eq!(doc.sheet_views().count(), before + 1);
+    assert_eq!(doc.sheet_views().len(), before + 1);
 
     // The sheet symbol is drawn on the parent sheet, not inside the sheet itself.
     assert!(doc.view(root).index.bounds(ObjectId::Sheet(sub)).is_some());
@@ -35,10 +35,10 @@ fn each_sheet_view_draws_its_own_objects() {
     // Undoing the sheet drops its view.
     doc.undo();
     doc.undo();
-    assert_eq!(doc.sheet_views().count(), before);
+    assert_eq!(doc.sheet_views().len(), before);
     assert!(doc.view(root).index.bounds(ObjectId::Sheet(sub)).is_none());
     doc.redo();
-    assert_eq!(doc.sheet_views().count(), before + 1);
+    assert_eq!(doc.sheet_views().len(), before + 1);
     assert!(doc.view(root).index.bounds(ObjectId::Sheet(sub)).is_some());
 }
 

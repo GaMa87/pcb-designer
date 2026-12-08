@@ -6,9 +6,9 @@ use editor_core::Command;
 use editor_core::clip::{self, Clip, ClipContent};
 use model::*;
 
-use crate::document::Document;
 use crate::interaction::reference_point;
 use crate::view::{ViewId, ViewKind};
+use editor_core::DocCore;
 
 /// A clip of the selection, held by the (snapped) reference point of its first copyable
 /// object, and a note on what was left out. An error if nothing can be copied.
@@ -35,7 +35,7 @@ pub fn copy(
 /// Paste `clip` into `view` with its anchor at `at`, as part of undo `group`. Returns the
 /// placed objects.
 pub fn paste(
-    doc: &mut Document,
+    doc: &mut DocCore,
     view: ViewId,
     clip: Clip,
     at: Point,

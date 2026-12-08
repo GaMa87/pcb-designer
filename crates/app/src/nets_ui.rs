@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use egui::{RichText, Ui};
-use view::Document;
+use view::DocCore;
 
 use crate::theme;
 
@@ -39,7 +39,7 @@ pub struct NetRow {
 }
 
 /// The rows, sorted by name (natural order: `D2` before `D10`).
-pub fn rows(doc: &Document) -> Vec<NetRow> {
+pub fn rows(doc: &DocCore) -> Vec<NetRow> {
     let conn = doc.connectivity();
     let copper = doc.copper();
     let mut unrouted: HashMap<u32, usize> = HashMap::new();
@@ -135,7 +135,7 @@ pub struct NetsPanel {
 const ROW: f32 = 22.0;
 
 impl NetsPanel {
-    pub fn ui(&mut self, ui: &mut Ui, doc: &Document) -> Option<NetsAct> {
+    pub fn ui(&mut self, ui: &mut Ui, doc: &DocCore) -> Option<NetsAct> {
         if self.cache.as_ref().is_none_or(|(r, _)| *r != doc.revision) {
             self.cache = Some((doc.revision, rows(doc)));
         }
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn demo_rows() {
-        let doc = Document::new(view::demo::demo_project());
+        let doc = DocCore::new(view::demo::demo_project());
         let rows = rows(&doc);
         assert!(!rows.is_empty());
         let gnd = rows.iter().find(|r| r.name == "GND").expect("GND");

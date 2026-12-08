@@ -8,7 +8,7 @@ use web_time::{Duration, Instant};
 use model::*;
 use rustc_hash::FxHashMap;
 use sim::{Attempt, Level, Outcome};
-use view::Document;
+use view::DocCore;
 
 /// The simulation runs of one project.
 #[derive(Default)]
@@ -131,12 +131,12 @@ impl SimRunner {
 
     /// Starts `analysis` (a single run: Run all's queue is dropped). Returns an error to
     /// show when ngspice is missing or the netlist has errors.
-    pub fn run(&mut self, doc: &mut Document, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
+    pub fn run(&mut self, doc: &mut DocCore, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
         self.drop_queue();
         self.start(doc, analysis, engine)
     }
 
-    fn start(&mut self, doc: &mut Document, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
+    fn start(&mut self, doc: &mut DocCore, analysis: Id, engine: &sim::EngineSettings) -> Result<(), String> {
         self.engine(engine);
         doc.update_connectivity(false);
         let project = doc.project();
@@ -174,7 +174,7 @@ impl SimRunner {
 
     /// Per frame, while nothing runs: starts Run all's next simulation (skipping those
     /// that can't start). At the end, the status line: "Ran 4 simulations, 1 failed".
-    pub fn next_in_queue(&mut self, doc: &mut Document, engine: &sim::EngineSettings) -> Option<String> {
+    pub fn next_in_queue(&mut self, doc: &mut DocCore, engine: &sim::EngineSettings) -> Option<String> {
         let batch = self.batch?;
         if self.session.running().is_some() && batch.started.is_some() {
             return None;
@@ -200,7 +200,7 @@ impl SimRunner {
 
     /// Checks which simulations are stale, at most once a second and only after an edit
     /// or a run (a netlist per simulation).
-    pub fn check_stale(&mut self, doc: &Document) {
+    pub fn check_stale(&mut self, doc: &DocCore) {
         let now = Instant::now();
         let runs: u64 = doc
             .project()
@@ -230,7 +230,7 @@ impl SimRunner {
 
     /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
     /// plot), else a status line. Results of analyses that are gone are dropped.
-    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
+    pub fn poll(&mut self, doc: &DocCore) -> Option<Result<bool, String>> {
         let setup = &doc.project().schematic.simulation;
         self.session.retain(|id| setup.analyses.iter().any(|a| a.id == id));
         self.tuner.retain(&setup.tune);

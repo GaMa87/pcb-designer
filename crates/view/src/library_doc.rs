@@ -11,10 +11,10 @@ use editor_core::Command;
 use model::io::{FileError, load_library, save_library};
 use model::*;
 
-use crate::document::Document;
+use editor_core::DocCore;
 
 pub struct LibraryDoc {
-    pub doc: Document,
+    pub doc: DocCore,
     /// Library file; `None` until saved (e.g. the built-in built-in library).
     pub path: Option<PathBuf>,
 }
@@ -23,14 +23,14 @@ impl LibraryDoc {
     pub fn new(library: Library) -> Self {
         let mut project = Project::new(library.name.clone());
         project.library = library;
-        LibraryDoc { doc: Document::new(project), path: None }
+        LibraryDoc { doc: DocCore::new(project), path: None }
     }
 
     /// The built-in library: read-only (its edits couldn't be saved). Save a copy
     /// ([`crate::project_libs::copy_for`]) to change its parts.
     pub fn builtin() -> Self {
         let mut lib = LibraryDoc::new(builtin::builtin_library());
-        lib.doc.core.read_only = Some("the built-in library is read-only; save a copy to change its parts".into());
+        lib.doc.read_only = Some("the built-in library is read-only; save a copy to change its parts".into());
         lib
     }
 

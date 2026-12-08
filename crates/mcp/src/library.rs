@@ -28,7 +28,7 @@ use serde_json::{Map, Value, json};
 use view::item::{Item, ItemView};
 use view::library_doc::{blank_footprint, blank_symbol};
 use view::project_libs::{self, MissingLibrary};
-use view::{Document, LibraryDoc};
+use view::{DocCore, LibraryDoc};
 
 use crate::host::{Reply, render_png};
 
@@ -92,11 +92,11 @@ impl Workspace<'_> {
         &mut self.session.libraries[index].doc
     }
 
-    fn project(&self) -> &Document {
+    fn project(&self) -> &DocCore {
         self.session.doc()
     }
 
-    fn project_mut(&mut self) -> &mut Document {
+    fn project_mut(&mut self) -> &mut DocCore {
         self.session.doc_mut()
     }
 

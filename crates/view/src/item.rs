@@ -14,12 +14,12 @@ use render::{Color, Instance, Scene};
 use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
 
-use crate::document::Document;
 use crate::draw::{Painter, mmf};
 use crate::index::SpatialIndex;
 use crate::interaction::{Edit, Target};
 use crate::style::*;
 use crate::view::LayerEntry;
+use editor_core::DocCore;
 
 /// The library item being edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -212,7 +212,7 @@ pub fn edit_command(item: Item, edit: &Edit<Elem>) -> Command {
 
 /// Modify an item through an `update` command (grouped for drags).
 pub fn update_item<R>(
-    doc: &mut Document,
+    doc: &mut DocCore,
     item: Item,
     group: Option<u64>,
     f: impl FnOnce(&mut Content) -> Result<R, String>,
@@ -500,7 +500,7 @@ impl ItemView {
     }
 
     /// Redraw if the document changed since the last call.
-    pub fn sync(&mut self, doc: &Document) {
+    pub fn sync(&mut self, doc: &DocCore) {
         let _theme = crate::style::scope(self.editor());
         let key = (doc.revision, crate::style::theme());
         if self.drawn == Some(key) {
@@ -860,7 +860,7 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
 
 /// The edited item of a library document, as an interaction [`Target`].
 pub struct ItemTarget<'a> {
-    pub doc: &'a mut Document,
+    pub doc: &'a mut DocCore,
     pub view: &'a mut ItemView,
 }
 

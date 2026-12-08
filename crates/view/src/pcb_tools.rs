@@ -11,12 +11,12 @@ use model::*;
 
 use crate::bend::{self, Posture};
 pub use crate::bend::{Bend, Corners};
-use crate::document::Document;
 use crate::drawing::{Draw, Drawing, Style};
 use crate::hint::Hint;
 use crate::interaction::SnapKeys;
 use crate::measure::{BoardSnap, Clearance, Measure};
 use crate::tools::LineStyle;
+use editor_core::DocCore;
 use editor_core::clearance::{self, Gap};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -268,6 +268,8 @@ pub struct PcbPlacer {
     /// Corners of the zone being drawn.
     corners: Vec<Point>,
     cursor: Option<Point>,
+    /// A text placed by the Text tool, to type in place ([`PcbPlacer::take_new_text`]).
+    typing: Option<crate::text_edit::NewText>,
     /// The cursor is on copper of the active layer (Route), on a snap point (Line).
     on_copper: bool,
     shown: Vec<PcbGhost>,
@@ -337,6 +339,7 @@ impl Default for PcbPlacer {
             via_net: None,
             corners: Vec::new(),
             cursor: None,
+            typing: None,
             on_copper: false,
             shown: Vec::new(),
             measure: Measure::default(),
@@ -367,7 +370,7 @@ impl Default for PcbPlacer {
 /// across it, the snapped point along it, else the snapped point. Also the copper
 /// there.
 pub fn snap_to_copper(
-    doc: &mut Document,
+    doc: &mut DocCore,
     raw: Point,
     snapped: Point,
     layer: LayerId,
@@ -392,7 +395,7 @@ pub fn snap_to_copper(
 
 /// The straight track on `layer` whose middle line passes nearest `raw`, if `raw` is on
 /// its copper or within `tol` of it: its id and ends.
-fn track_near(doc: &mut Document, raw: Point, layer: LayerId, tol: Coord) -> Option<(Id, Point, Point)> {
+fn track_near(doc: &mut DocCore, raw: Point, layer: LayerId, tol: Coord) -> Option<(Id, Point, Point)> {
     let bit = layer_bit(layer);
     doc.route_copper()
         .query(Rect::around(raw, tol))
@@ -590,7 +593,7 @@ impl PcbPlacer {
     /// Widen (`steps` > 0) or narrow the Route tool's tracks by `steps` steps of
     /// [`width_step`], from the width it lays now. Returns the new width (`None` for
     /// another tool).
-    pub fn step_width(&mut self, doc: &Document, steps: i32) -> Option<Coord> {
+    pub fn step_width(&mut self, doc: &DocCore, steps: i32) -> Option<Coord> {
         if self.tool != PcbTool::Route || steps == 0 {
             return None;
         }
@@ -602,16 +605,16 @@ impl PcbPlacer {
 
     /// The width the Route tool lays now: its own, else the routed net's class's (the
     /// design rules' before a track is started or for a net without a class).
-    pub fn track_width(&self, doc: &Document) -> Coord {
+    pub fn track_width(&self, doc: &DocCore) -> Coord {
         self.width(doc)
     }
 
     /// The track width: the tool's, else the routed net's class's.
-    fn width(&self, doc: &Document) -> Coord {
+    fn width(&self, doc: &DocCore) -> Coord {
         self.settings.width.unwrap_or_else(|| doc.project().board.rules.for_net(self.net.as_deref()).track_width)
     }
 
-    fn via_diameter(doc: &Document, net: Option<&str>) -> Coord {
+    fn via_diameter(doc: &DocCore, net: Option<&str>) -> Coord {
         doc.project().board.rules.for_net(net).via_diameter
     }
 
@@ -621,7 +624,7 @@ impl PcbPlacer {
     /// via goes there. The via the last L added goes again if the track hasn't gone on
     /// since (and the pointer is still on it): back on the layer it came from, the track
     /// needs none.
-    pub fn next_layer(&mut self, doc: &mut Document) -> Result<(), String> {
+    pub fn next_layer(&mut self, doc: &mut DocCore) -> Result<(), String> {
         let layers: Vec<LayerId> = doc.project().board.copper_layers().map(|l| l.id).collect();
         let cur = self.settings.layer;
         let i = layers.iter().position(|&l| l == cur).unwrap_or(0);
@@ -667,7 +670,7 @@ impl PcbPlacer {
 
     /// Join layers `from` and `to` at `p`, the end of the track being routed, with a via
     /// (unless a via or pad there joins them already).
-    fn add_via(&mut self, doc: &mut Document, p: Point, from: LayerId, to: LayerId) -> Result<(), String> {
+    fn add_via(&mut self, doc: &mut DocCore, p: Point, from: LayerId, to: LayerId) -> Result<(), String> {
         let (cur, next) = (from, to);
         // Not needed on a via or a through-hole pad joining both layers already.
         let both = layer_bit(cur) | layer_bit(next);
@@ -727,7 +730,7 @@ impl PcbPlacer {
     }
 
     /// The via at the end of the leg being drawn, if L armed one.
-    fn armed_via(&self, doc: &Document) -> Option<ArmedVia> {
+    fn armed_via(&self, doc: &DocCore) -> Option<ArmedVia> {
         let to = self.via_to.filter(|_| self.tool == PcbTool::Route && self.start.is_some())?;
         let span = self.settings.via_pair.then_some([self.settings.layer, to]).filter(|s| !is_through(s));
         Some(ArmedVia {
@@ -745,7 +748,7 @@ impl PcbPlacer {
 
     /// The status bar's hint: the tool's usage, or what the copper at the pointer runs
     /// into.
-    pub fn status_hint(&self, doc: &Document) -> Hint {
+    pub fn status_hint(&self, doc: &DocCore) -> Hint {
         let armed = self.via_to().map(|l| {
             let board = &doc.project().board;
             board.layers.iter().find(|x| x.id == l).map_or(format!("{l:?}"), |x| x.name.clone())
@@ -777,14 +780,14 @@ impl PcbPlacer {
     }
 
     /// Span of the via tool's vias (`None`: through).
-    fn tool_span(&self, doc: &Document) -> Option<[LayerId; 2]> {
+    fn tool_span(&self, doc: &DocCore) -> Option<[LayerId; 2]> {
         let s = self.settings.via_span;
         let on_board = |l: LayerId| doc.project().board.copper_layers().any(|c| c.id == l);
         (s[0] != s[1] && on_board(s[0]) && on_board(s[1]) && !is_through(&s)).then_some(s)
     }
 
     /// Check what a click at the cursor would add.
-    fn update_clash(&mut self, doc: &mut Document) {
+    fn update_clash(&mut self, doc: &mut DocCore) {
         let Some(p) = self.cursor else {
             self.clash = None;
             return;
@@ -886,7 +889,7 @@ impl PcbPlacer {
     }
 
     /// A route leg is being shoved: the document holds its pushes as a preview. Else the
-    /// app drops any (see [`Document::drop_route_preview`]).
+    /// app drops any (see [`DocCore::drop_route_preview`]).
     pub fn wants_route_preview(&self) -> bool {
         self.tool == PcbTool::Route && self.start.is_some() && self.mode() == RouteMode::Shove
     }
@@ -934,8 +937,7 @@ impl PcbPlacer {
         (self.tool != PcbTool::Select).then_some(self.cursor).flatten()
     }
 
-    pub fn hover(&mut self, doc: &mut Document, p: Option<(Point, Point)>, tol: Coord) {
-        let p = p.filter(|_| self.tool != PcbTool::Text || doc.text_edit().is_none());
+    pub fn hover(&mut self, doc: &mut DocCore, p: Option<(Point, Point)>, tol: Coord) {
         let Some((raw, snapped)) = p else {
             self.cursor = None;
             self.measure.hover(None, false);
@@ -985,7 +987,7 @@ impl PcbPlacer {
     /// A click at the current cursor (see [`PcbPlacer::hover`]). Returns true when a
     /// track was finished. The second click of a double click ([`PcbPlacer::again`]) where
     /// the first was refused adds it anyway.
-    pub fn click(&mut self, doc: &mut Document) -> Result<bool, String> {
+    pub fn click(&mut self, doc: &mut DocCore) -> Result<bool, String> {
         let again = std::mem::take(&mut self.again);
         let Some(p) = self.cursor else { return Ok(false) };
         let forced = again && self.refused == Some(p);
@@ -997,7 +999,7 @@ impl PcbPlacer {
         r
     }
 
-    fn click_at(&mut self, doc: &mut Document, p: Point) -> Result<bool, String> {
+    fn click_at(&mut self, doc: &mut DocCore, p: Point) -> Result<bool, String> {
         match self.tool {
             PcbTool::Select => Ok(false),
             PcbTool::Measure if self.settings.clearance => {
@@ -1109,12 +1111,12 @@ impl PcbPlacer {
                     t.text.clone(),
                     crate::style::with_editor(crate::style::Editor::Pcb, || crate::style::board_layer_color(t.layer)),
                 );
-                doc.begin_new_text(
-                    crate::view::ViewId::Board,
-                    crate::text_edit::TextTarget::NewBoardText(t),
+                self.typing = Some(crate::text_edit::NewText {
+                    view: crate::view::ViewId::Board,
+                    target: crate::text_edit::TextTarget::NewBoardText(t),
                     shape,
                     color,
-                );
+                });
                 Ok(false)
             }
             PcbTool::Keepout => {
@@ -1153,7 +1155,7 @@ impl PcbPlacer {
     }
 
     /// Add a zone corner; clicking the first or last corner again closes the zone.
-    fn zone_click(&mut self, doc: &mut Document, p: Point) -> Result<bool, String> {
+    fn zone_click(&mut self, doc: &mut DocCore, p: Point) -> Result<bool, String> {
         let layer = self.settings.layer;
         if self.corners.is_empty() {
             let copper = doc.current_copper();
@@ -1173,7 +1175,7 @@ impl PcbPlacer {
 
     /// Add a cutout corner. The first one picks the zone or keepout to cut (on the active
     /// layer, the topmost zone first); closing the polygon cuts.
-    fn cutout_click(&mut self, doc: &mut Document, p: Point) -> Result<bool, String> {
+    fn cutout_click(&mut self, doc: &mut DocCore, p: Point) -> Result<bool, String> {
         if self.corners.is_empty() {
             let target = cutout_target(doc.project(), p, self.settings.layer);
             let Some(target) = target else {
@@ -1212,7 +1214,7 @@ impl PcbPlacer {
     }
 
     /// What to preview at the cursor.
-    pub fn ghosts(&self, doc: &Document) -> Vec<PcbGhost> {
+    pub fn ghosts(&self, doc: &DocCore) -> Vec<PcbGhost> {
         let Some(p) = self.cursor else { return Vec::new() };
         let s = &self.settings;
         let mut g = Vec::new();
@@ -1292,8 +1294,14 @@ impl PcbPlacer {
         g
     }
 
+    /// The text a click of the Text tool placed: the shell starts editing it
+    /// ([`crate::ViewSet::begin_new_text`]).
+    pub fn take_new_text(&mut self) -> Option<crate::text_edit::NewText> {
+        self.typing.take()
+    }
+
     /// Ghosts to show, if they changed since the last call.
-    pub fn take_preview(&mut self, doc: &Document) -> Option<Vec<PcbGhost>> {
+    pub fn take_preview(&mut self, doc: &DocCore) -> Option<Vec<PcbGhost>> {
         let g = self.ghosts(doc);
         (g != self.shown).then(|| {
             self.shown = g.clone();

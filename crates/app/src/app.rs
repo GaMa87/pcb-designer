@@ -25,7 +25,7 @@ use crate::sheet_picker::SheetPicker;
 use view::drawing::Draw;
 use view::project_libs;
 use view::tools::Tool;
-use view::{Document, Interaction, KeyAction, LibraryDoc, ViewId, ViewKind};
+use view::{DocCore, Interaction, KeyAction, LibraryDoc, ViewId, ViewKind};
 
 use crate::agent::{Agent, Job};
 use crate::canvas::{self, Canvas, CanvasResources};
@@ -224,7 +224,7 @@ impl Pane {
 
 /// The [`PickMenu`] of `pane`, if open: hovering an entry highlights its object, a click
 /// selects it; Esc or a click elsewhere closes it.
-fn pick_menu(ui: &egui::Ui, pane: &mut Pane, doc: &mut Document, view: ViewId) {
+fn pick_menu(ui: &egui::Ui, pane: &mut Pane, target: &mut view::ProjectTarget<'_>) {
     let Some(menu) = &pane.pick else { return };
     let mut hovered = None;
     let mut chosen = None;
@@ -250,7 +250,7 @@ fn pick_menu(ui: &egui::Ui, pane: &mut Pane, doc: &mut Document, view: ViewId) {
     let (escape, pressed) = ui.input(|i| (i.key_pressed(egui::Key::Escape), i.pointer.any_pressed()));
     let outside = pressed && !area.response.contains_pointer();
     if let Some(id) = chosen {
-        pane.it.pick(&mut doc.target(view), id, at);
+        pane.it.pick(target, id, at);
     }
     if chosen.is_some() || escape || outside {
         pane.pick = None;
@@ -258,7 +258,7 @@ fn pick_menu(ui: &egui::Ui, pane: &mut Pane, doc: &mut Document, view: ViewId) {
     } else {
         pane.it.hover = hovered;
     }
-    pane.it.refresh(&mut doc.target(view));
+    pane.it.refresh(target);
 }
 
 /// The panes of the board and of the schematic sheets (made when first needed). Sheet
@@ -462,6 +462,8 @@ pub struct PcbApp {
     /// [`PROJECT_LIB`]) and as schematic and board in the panes.
     /// The project and its loaded libraries, without GUI state (`session::Session`).
     session: session::Session,
+    /// This window's views of the project (its sheets and its board).
+    views: view::ViewSet,
     /// The item tabs of the Project Library and of each loaded library (by its key).
     project_tabs: LibTabs,
     lib_tabs: Vec<LibTabs>,
@@ -617,7 +619,7 @@ impl PcbApp {
         let mut status = None;
         let mut import_report = None;
         let doc = match opts.startup {
-            Startup::Open(path) => match Document::open(&path) {
+            Startup::Open(path) => match DocCore::open(&path) {
                 Ok(doc) => {
                     settings.add_recent(doc.path.as_deref().unwrap_or(&path));
                     let _ = settings.save_changes(&mut settings_base);
@@ -625,37 +627,37 @@ impl PcbApp {
                 }
                 Err(e) => {
                     status = Some((format!("Could not open {}: {e}", path.display()), Instant::now()));
-                    Document::new(Project::new(UNTITLED))
+                    DocCore::new(Project::new(UNTITLED))
                 }
             },
             Startup::ImportKicad(path) => match kicad::import_project(&path) {
                 Ok(import) => {
                     import_report = Some(ImportReport::new(&path, import.report));
-                    Document::new(import.project)
+                    DocCore::new(import.project)
                 }
                 Err(e) => {
                     status = Some((format!("KiCad import failed: {e}"), Instant::now()));
-                    Document::new(Project::new(UNTITLED))
+                    DocCore::new(Project::new(UNTITLED))
                 }
             },
             Startup::Example(example) => example_document(example),
-            Startup::Empty => Document::new(Project::new(UNTITLED)),
-            Startup::Last => match settings.last_project.clone().map(|p| (Document::open(&p), p)) {
+            Startup::Empty => DocCore::new(Project::new(UNTITLED)),
+            Startup::Last => match settings.last_project.clone().map(|p| (DocCore::open(&p), p)) {
                 Some((Ok(doc), _)) => doc,
                 Some((Err(e), p)) => {
                     status = Some((format!("Could not open the last project {}: {e}", p.display()), Instant::now()));
-                    Document::new(Project::new(UNTITLED))
+                    DocCore::new(Project::new(UNTITLED))
                 }
-                None => Document::new(Project::new(UNTITLED)),
+                None => DocCore::new(Project::new(UNTITLED)),
             },
             Startup::Stress(n) => {
                 let t = Instant::now();
-                let doc = Document::new(view::demo::stress_project(n));
+                let doc = DocCore::new(view::demo::stress_project(n));
                 log::info!("generated {n} components in {:?}", t.elapsed());
                 doc
             }
         };
-        let root = doc.root();
+        let root = ViewId::root(doc.project());
         let opened = doc.path.is_some();
         let mcp_port = opts.mcp.unwrap_or(settings.mcp.port);
         let start_mcp = opts.mcp.is_some() || (settings.mcp.start && opts.screenshot.is_none());
@@ -680,6 +682,7 @@ impl PcbApp {
         let mut app = Self {
             tree,
             session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
+            views: view::ViewSet::undrawn(),
             project_tabs: LibTabs::new(PROJECT_LIB),
             lib_tabs: Vec::new(),
             panes: Panes::new(),
@@ -844,7 +847,11 @@ impl PcbApp {
         }
         // Development aid for screenshots: "all" or a reference designator.
         match opts.select.as_deref() {
-            Some("all") => app.panes.get(root).it.key(&mut app.session.project.doc.target(root), KeyAction::SelectAll),
+            Some("all") => app
+                .panes
+                .get(root)
+                .it
+                .key(&mut app.views.target(&mut app.session.project.doc, root), KeyAction::SelectAll),
             Some(refdes) => {
                 let p = app.session.project.doc.project();
                 let symbols: Vec<&SymbolInstance> = p
@@ -856,7 +863,7 @@ impl PcbApp {
                 let ids = symbols.iter().filter(|s| ViewId::Sheet(s.sheet) == view).map(|s| ObjectId::Symbol(s.id));
                 let ids = ids.collect();
                 app.show_view(view);
-                app.panes.get(view).it.set_selection(&mut app.session.project.doc.target(view), ids);
+                app.panes.get(view).it.set_selection(&mut app.views.target(&mut app.session.project.doc, view), ids);
             }
             None => {}
         }
@@ -870,7 +877,7 @@ impl PcbApp {
             ViewId::Sheet(_) => self.active,
             ViewId::Board => match self.last_sheet {
                 Some(s) if doc.project().schematic.sheets.contains(s) => ViewId::Sheet(s),
-                _ => doc.root(),
+                _ => ViewId::root(doc.project()),
             },
         }
     }
@@ -944,14 +951,14 @@ impl PcbApp {
         };
         let doc = &mut self.session.project.doc;
         let pane = self.panes.get(from);
-        pane.it.set_selection(&mut doc.target(from), Vec::new());
+        pane.it.set_selection(&mut self.views.target(doc, from), Vec::new());
         let to = ViewId::Sheet(target);
         self.show_view(to);
         let doc = &mut self.session.project.doc;
         let carried: Vec<ObjectId> = ids.into_iter().filter(|id| !matches!(id, ObjectId::SymbolField(_))).collect();
         let anchor = carried.iter().find_map(|&id| view::interaction::reference_point(doc.project(), id));
         let anchor = anchor.unwrap_or_default();
-        self.panes.get(to).it.carry(&mut doc.target(to), carried, anchor, anchor, group);
+        self.panes.get(to).it.carry(&mut self.views.target(doc, to), carried, anchor, anchor, group);
         let path = doc.project().schematic.display_path(target);
         self.set_status(format!("Moved to {path}{}. Click to place them, Esc undoes the move", renamed_note(renamed)));
     }
@@ -960,7 +967,7 @@ impl PcbApp {
     /// their name by it (the move doesn't fix connections, it tells about them).
     fn move_to_sheet_cmd(&mut self, ids: Vec<ObjectId>, sheet: Id, group: u64) -> Result<usize, String> {
         let doc = &mut self.session.project.doc;
-        let nets = |doc: &mut Document| -> std::collections::HashSet<String> {
+        let nets = |doc: &mut DocCore| -> std::collections::HashSet<String> {
             doc.current_connectivity().nets.iter().map(|n| n.name.clone()).filter(|n| !n.is_empty()).collect()
         };
         let before = nets(doc);
@@ -978,20 +985,28 @@ impl PcbApp {
 
     /// A library editor by key, including the Project Library's.
     /// The project document (also edited as the Project Library in its tab).
-    fn doc(&self) -> &Document {
+    fn doc(&self) -> &DocCore {
         &self.session.project.doc
     }
 
-    fn doc_mut(&mut self) -> &mut Document {
+    fn doc_mut(&mut self) -> &mut DocCore {
         &mut self.session.project.doc
     }
 
-    /// The document with a text being edited in place: the project's or a library's.
-    fn editing_doc(&mut self) -> Option<&mut Document> {
-        if self.session.project.doc.text_edit().is_some() {
-            return Some(&mut self.session.project.doc);
+    /// The text being edited in place, with the document it changes: in a view of the
+    /// project, or in an item tab of the project's or a library's.
+    fn editing(&mut self) -> Option<Editing<'_>> {
+        if self.views.text_edit().is_some() {
+            return Some(Editing::View(&mut self.session.project.doc, &mut self.views));
         }
-        self.libs_mut().into_iter().map(|l| &mut l.lib.doc).find(|d| d.text_edit().is_some())
+        let typing = |t: &&mut ItemTab| t.text_edit.get().is_some();
+        if let Some(tab) = self.project_tabs.tabs.iter_mut().find(typing) {
+            return Some(Editing::Item(&mut self.session.project.doc, &mut tab.text_edit));
+        }
+        library::editors(&mut self.session.libraries, &mut self.lib_tabs).into_iter().find_map(|l| {
+            let LibraryEditor { lib, ui } = l;
+            ui.tabs.iter_mut().find(typing).map(|tab| Editing::Item(&mut lib.doc, &mut tab.text_edit))
+        })
     }
 
     /// The project's own library with its tabs.
@@ -1123,8 +1138,8 @@ impl PcbApp {
         })
     }
 
-    fn workspace(&self) -> Workspace {
-        let doc = self.doc();
+    fn workspace(&mut self) -> Workspace {
+        let (doc, shown) = (&self.session.project.doc, &mut self.views);
         let views = self
             .panes
             .iter()
@@ -1132,7 +1147,7 @@ impl PcbApp {
                 view: workspace::view_ref(p.view),
                 center: p.canvas.camera.center,
                 zoom: p.canvas.camera.zoom,
-                hidden: doc.view(p.view).hidden_layers(),
+                hidden: shown.view(doc, p.view).hidden_layers(),
             })
             .collect();
         let mut items: Vec<(u64, ItemState)> = self
@@ -1307,7 +1322,7 @@ impl PcbApp {
                 let camera = render::Camera { center: v.center, zoom: v.zoom };
                 self.panes.get(view).canvas.set_camera(camera);
             }
-            self.doc_mut().view_mut(view).set_hidden_layers(&v.hidden);
+            self.views.view_mut(&self.session.project.doc, view).set_hidden_layers(&v.hidden);
         }
         for s in &ws.items {
             let Some(key) = self.lib_key_of(&s.lib) else { continue };
@@ -1365,18 +1380,19 @@ impl PcbApp {
     // ------------------------------------------------------------------------------------
     // Project files
 
-    fn replace_document(&mut self, doc: Document) {
+    fn replace_document(&mut self, doc: DocCore) {
         self.save_workspace();
         // The old document's changes were saved or discarded.
         if let Some(slot) = &mut self.recovery {
             slot.clear();
         }
-        let old_root = self.doc().root();
+        let old_root = ViewId::root(self.doc().project());
         self.project_tabs = LibTabs::new(PROJECT_LIB);
         self.session.replace_project(doc);
+        self.views = view::ViewSet::undrawn();
         self.sync_libraries();
         // The new root sheet takes the old one's tab; tabs of other sheets close.
-        let root = self.doc().root();
+        let root = ViewId::root(self.doc().project());
         if let Some(tile) = self.tree.tiles.find_pane(&Tab::View(old_root)) {
             self.tree.tiles.insert(tile, Tile::Pane(Tab::View(root)));
         }
@@ -1462,7 +1478,7 @@ impl PcbApp {
             self.hovered = None;
         }
         if missing(self.active) {
-            self.active = self.doc().root();
+            self.active = ViewId::root(self.doc().project());
         }
         self.follow_visible_tabs();
     }
@@ -1515,7 +1531,7 @@ impl PcbApp {
     }
 
     fn new_document(&mut self) {
-        self.confirm_discard(|a| a.replace_document(Document::new(Project::new(UNTITLED))));
+        self.confirm_discard(|a| a.replace_document(DocCore::new(Project::new(UNTITLED))));
     }
 
     /// Another instance of the app, with a new project.
@@ -1585,7 +1601,7 @@ impl PcbApp {
     /// Open a project folder, or the folder of a `project.pcbproj` (after unsaved changes
     /// were dealt with).
     fn open_path(&mut self, path: &std::path::Path) {
-        match Document::open(path) {
+        match DocCore::open(path) {
             Ok(doc) => {
                 let dir = &doc.path.clone().unwrap_or_else(|| path.to_path_buf());
                 let issues = doc.load_issues.clone();
@@ -1684,7 +1700,7 @@ impl PcbApp {
 
     /// Open an imported project (after unsaved changes were dealt with) and show its report.
     fn open_import(&mut self, path: &std::path::Path, import: kicad::ProjectImport) {
-        self.replace_document(Document::new(import.project));
+        self.replace_document(DocCore::new(import.project));
         self.set_status(format!("Imported {} (not saved yet)", path.display()));
         self.import_report = Some(ImportReport::new(path, import.report));
     }
@@ -1832,8 +1848,8 @@ impl PcbApp {
             Ok(p) => p,
             Err(err) => return self.set_status(format!("Could not restore: {err}")),
         };
-        let mut doc = Document::new(project);
-        doc.core.path = e.meta.project.clone().filter(|p| model::fs::exists(p.join(model::io::PROJECT_FILE)));
+        let mut doc = DocCore::new(project);
+        doc.path = e.meta.project.clone().filter(|p| model::fs::exists(p.join(model::io::PROJECT_FILE)));
         doc.mark_unsaved();
         self.replace_document(doc);
         e.discard();
@@ -1884,10 +1900,7 @@ impl PcbApp {
         if editor == Editor::Simulation {
             return;
         }
-        self.doc_mut().restyle_editor(editor);
-        for l in self.libs_mut().into_iter() {
-            l.lib.doc.restyle_editor(editor);
-        }
+        self.views.restyle_editor(&self.session.project.doc, editor);
         // Item tabs and previews redraw by themselves when their theme changes.
         if editor == Editor::Pcb {
             self.gerber.restyle();
@@ -1951,7 +1964,7 @@ impl PcbApp {
             self.save(false, Some(Box::new(Self::export_gerber)));
             return;
         }
-        match self.doc_mut().export_gerber() {
+        match view::export::gerber(self.doc_mut()) {
             Ok(export) => {
                 self.refresh_outputs();
                 let files = export.manifest.files.len() + export.manifest.assembly.len();
@@ -1974,7 +1987,7 @@ impl PcbApp {
             self.save(false, Some(Box::new(Self::export_schematic_pdf)));
             return;
         }
-        match self.doc_mut().export_schematic_pdf() {
+        match view::export::schematic_pdf(self.doc_mut()) {
             Ok(file) => {
                 self.refresh_outputs();
                 self.set_status(format!("Exported the schematic to {}", file.display()));
@@ -2317,7 +2330,7 @@ impl PcbApp {
     /// Close an item tab. Nothing is lost: its edits are the library's.
     fn close_item_tab(&mut self, id: u64) {
         if let Some(ed) = self.editor(id) {
-            if let Err(e) = ed.lib.doc.commit_text_edit() {
+            if let Err(e) = ed.tab.text_edit.commit(&mut ed.lib.doc) {
                 *ed.message = Some(e);
             }
             ed.lib.doc.close_group();
@@ -3019,7 +3032,7 @@ impl PcbApp {
         }
         let pane = self.panes.get(view);
         pane.it.reset();
-        pane.it.refresh(&mut self.session.project.doc.target(view));
+        pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, view));
         if self.hovered == Some(view) {
             self.hovered = None;
         }
@@ -3029,8 +3042,9 @@ impl PcbApp {
     /// Rearrange: everything as tabs of one area, or schematic (sheets and libraries)
     /// left and the PCB right.
     fn set_layout(&mut self, side_by_side: bool) {
-        let root = self.doc().root();
-        let sheets = self.doc().sheet_views().map(|v| Tab::View(v.id)).filter(|t| *t != Tab::View(root));
+        let root = ViewId::root(self.doc().project());
+        let sheets = self.doc().project().schematic.sheets.ids().map(|s| Tab::View(ViewId::Sheet(s)));
+        let sheets = sheets.filter(|t| *t != Tab::View(root));
         let items: Vec<Tab> = self.all_tabs().map(|t| Tab::Item(t.id)).collect();
         let others: Vec<Tab> = sheets.chain(items).filter(|t| self.tree.tiles.find_pane(t).is_some()).collect();
         let mut tree = if side_by_side { side_by_side_tree(root) } else { default_tree(root) };
@@ -3064,7 +3078,7 @@ impl PcbApp {
         let tile = match self.tree.tiles.find_pane(&Tab::View(view)) {
             Some(tile) => tile,
             None => {
-                let root = self.doc().root();
+                let root = ViewId::root(self.doc().project());
                 let item = self.all_tabs().max_by_key(|t| t.used).map(|t| Tab::Item(t.id));
                 let mut near = vec![Tab::View(sheet), Tab::View(root)];
                 near.extend(item);
@@ -3092,7 +3106,7 @@ impl PcbApp {
         let pane = self.panes.get(view);
         if tool != SchTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.session.project.doc.target(view));
+            pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, view));
         }
         self.sch.set_tool(tool);
     }
@@ -3132,7 +3146,7 @@ impl PcbApp {
             let ids = view::probe::synced_selection(doc.project(), from, &probe, view);
             let pane = self.panes.get(view);
             if pane.it.selection != ids {
-                pane.it.set_selection(&mut doc.target(view), ids);
+                pane.it.set_selection(&mut self.views.target(doc, view), ids);
             }
         }
         self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
@@ -3149,14 +3163,14 @@ impl PcbApp {
             return;
         }
         self.probe_key = key;
-        let doc = self.doc_mut();
+        let doc = &self.session.project.doc;
         let (project, conn, copper) = (doc.project(), doc.connectivity(), doc.copper());
         let mut nets = view::probe::cross_probe(project, conn, copper, ViewKind::Board, &board).nets;
         nets.extend(view::probe::cross_probe(project, conn, copper, ViewKind::Schematic, &schematic).nets);
         nets.sort();
         nets.dedup();
         let nets = routing.map_or(nets, |n| vec![n]);
-        doc.highlight_nets(&nets);
+        self.views.highlight_nets(doc, &nets);
     }
 
     /// Where keyboard shortcuts go.
@@ -3223,7 +3237,7 @@ impl PcbApp {
         let pane = self.panes.get(ViewId::Board);
         if tool != PcbTool::Select {
             pane.it.reset();
-            pane.it.refresh(&mut self.session.project.doc.target(ViewId::Board));
+            pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, ViewId::Board));
         }
         self.pcb.set_tool(tool);
     }
@@ -3396,7 +3410,7 @@ impl PcbApp {
         }
         if action == Action::Cut {
             let doc = &mut self.session.project.doc;
-            self.panes.get(view).it.key(&mut doc.target(view), KeyAction::Delete);
+            self.panes.get(view).it.key(&mut self.views.target(doc, view), KeyAction::Delete);
         }
         let n = clip.content.len();
         self.copy_out = Some(clip.to_text());
@@ -3417,7 +3431,7 @@ impl PcbApp {
         }
         self.carry_clip = Some((view, clip.clone()));
         let pointer = self.panes.get(view).canvas.cursor_world.map(|[x, y]| Point::mm(x, y));
-        paste_and_carry(&mut self.session.project.doc, self.panes.get(view), view, clip, pointer)?;
+        paste_and_carry(&mut self.session.project.doc, &mut self.views, self.panes.get(view), view, clip, pointer)?;
         self.active = view;
         self.focus = Focus::Project;
         Ok(())
@@ -3541,22 +3555,26 @@ impl PcbApp {
             });
         });
         for input in out {
-            let Some(doc) = self.editing_doc() else { break };
+            let Some(mut editing) = self.editing() else { break };
+            let mut copied = None;
             let r = match input {
-                Input::Key(k, m) => doc.text_edit_key(k, m),
+                Input::Key(k, m) => editing.key(k, m),
                 Input::Text(t) => {
-                    doc.with_text_edit(|e| e.insert(&t));
+                    editing.with(|e| e.insert(&t));
                     Ok(())
                 }
                 Input::Copy => {
-                    self.copy_out = doc.text_edit().map(|(_, e)| e.selected_text()).filter(|s| !s.is_empty());
+                    copied = editing.with(|e| e.selected_text()).filter(|s| !s.is_empty());
                     Ok(())
                 }
                 Input::Cut => {
-                    self.copy_out = doc.with_text_edit(|e| e.cut()).flatten();
+                    copied = editing.with(|e| e.cut()).flatten();
                     Ok(())
                 }
             };
+            if copied.is_some() {
+                self.copy_out = copied;
+            }
             if let Err(e) = r {
                 self.set_status(e);
             }
@@ -3565,8 +3583,8 @@ impl PcbApp {
 
     /// Finish the text being edited (before other actions and tool changes).
     fn commit_text_edit(&mut self) {
-        if let Some(doc) = self.editing_doc()
-            && let Err(e) = doc.commit_text_edit()
+        if let Some(mut editing) = self.editing()
+            && let Err(e) = editing.commit()
         {
             self.set_status(e);
         }
@@ -3745,12 +3763,12 @@ impl PcbApp {
             let sel = self.panes.selection(view);
             self.confirm_sheet_delete(&sel, move |a| {
                 let pane = a.panes.get(view);
-                pane.it.key(&mut a.session.project.doc.target(view), KeyAction::Delete);
+                pane.it.key(&mut a.views.target(&mut a.session.project.doc, view), KeyAction::Delete);
             });
             return;
         }
         let pane = self.panes.get(view);
-        pane.it.key(&mut self.session.project.doc.target(view), key_action);
+        pane.it.key(&mut self.views.target(&mut self.session.project.doc, view), key_action);
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
@@ -4392,7 +4410,7 @@ impl PcbApp {
     }
 
     fn project_panel_ui(&mut self, ui: &mut egui::Ui, roots: &[TreeNode]) {
-        self.project_tree.expand_defaults(self.doc().root().sheet());
+        self.project_tree.expand_defaults(ViewId::root(self.doc().project()).sheet());
         self.project_tree.follow(roots, self.focus_node());
         if let Some(act) = self.project_tree.ui(ui, roots) {
             self.tree_act(act);
@@ -5450,14 +5468,14 @@ impl PcbApp {
             self.show_view(view);
         }
         let pane = self.panes.get(view);
-        pane.it.set_selection(&mut self.session.project.doc.target(view), ids.clone());
+        pane.it.set_selection(&mut self.views.target(&mut self.session.project.doc, view), ids.clone());
         if board_active {
             // The board selects the net's copper; both sides are set, so nothing to sync.
             let doc = &mut self.session.project.doc;
             let probe =
                 view::probe::cross_probe(doc.project(), doc.connectivity(), doc.copper(), ViewKind::Schematic, &ids);
             let board = view::probe::synced_selection(doc.project(), view, &probe, ViewId::Board);
-            self.panes.get(ViewId::Board).it.set_selection(&mut doc.target(ViewId::Board), board);
+            self.panes.get(ViewId::Board).it.set_selection(&mut self.views.target(doc, ViewId::Board), board);
             self.synced = self.panes.iter().map(|p| (p.view, p.it.selection.clone())).collect();
         }
         if !zoom {
@@ -5485,7 +5503,7 @@ impl PcbApp {
                 self.show_view(view);
                 let pane = self.panes.get(view);
                 if !ids.is_empty() {
-                    pane.it.set_selection(&mut self.session.project.doc.target(view), ids);
+                    pane.it.set_selection(&mut self.views.target(&mut self.session.project.doc, view), ids);
                 }
                 if let Some(pos) = pos {
                     let cam = &mut pane.canvas.camera;
@@ -5803,7 +5821,8 @@ impl PcbApp {
 /// Paste `clip` into `view` under `pointer` (else where it was copied from) and let it
 /// follow the pointer.
 fn paste_and_carry(
-    doc: &mut Document,
+    doc: &mut DocCore,
+    views: &mut view::ViewSet,
     pane: &mut Pane,
     view: ViewId,
     clip: Clip,
@@ -5812,7 +5831,7 @@ fn paste_and_carry(
     let at = pointer.map_or(clip.anchor, |p| pane.it.snap(p));
     let group = view::interaction::new_group();
     let placed = view::clipboard::paste(doc, view, clip, at, Some(group))?;
-    pane.it.carry(&mut doc.target(view), placed, at, pointer.unwrap_or(at), group);
+    pane.it.carry(&mut views.target(doc, view), placed, at, pointer.unwrap_or(at), group);
     Ok(())
 }
 
@@ -5907,10 +5926,41 @@ fn dock_button(
     r.on_hover_text(tip)
 }
 
+/// The text being edited in place and the document it changes ([`PcbApp::editing`]).
+enum Editing<'a> {
+    View(&'a mut DocCore, &'a mut view::ViewSet),
+    Item(&'a mut DocCore, &'a mut view::text_edit::ItemTextEdit),
+}
+
+impl Editing<'_> {
+    fn with<R>(&mut self, f: impl FnOnce(&mut view::text_edit::TextEdit) -> R) -> Option<R> {
+        match self {
+            Editing::View(_, views) => views.with_text_edit(f),
+            Editing::Item(_, edit) => edit.with(f),
+        }
+    }
+
+    fn key(&mut self, key: view::text_edit::EditKey, mods: view::text_edit::Mods) -> Result<(), String> {
+        match self {
+            Editing::View(doc, views) => views.text_edit_key(doc, key, mods),
+            Editing::Item(doc, edit) => edit.key(doc, key, mods),
+        }
+    }
+
+    fn commit(&mut self) -> Result<(), String> {
+        match self {
+            Editing::View(doc, views) => views.commit_text_edit(doc),
+            Editing::Item(doc, edit) => edit.commit(doc),
+        }
+    }
+}
+
 struct TreeBehavior<'a> {
     /// Tab containers: drawn as rounded panels.
     tab_groups: Vec<TileId>,
     project: LibraryEditor<'a>,
+    /// The window's views of the project.
+    views: &'a mut view::ViewSet,
     panes: &'a mut Panes,
     libraries: Vec<LibraryEditor<'a>>,
     active: &'a mut ViewId,
@@ -5994,9 +6044,9 @@ fn findings_tip(ui: &egui::Ui, found: &[view::findings::Finding]) {
 
 /// Make `sheet` the one the schematic tools work on, clearing their preview on the sheet
 /// they worked on before.
-fn switch_sheet(sch: &mut SchPlacer, doc: &mut Document, sheet: Id) {
+fn switch_sheet(sch: &mut SchPlacer, doc: &DocCore, views: &mut view::ViewSet, sheet: Id) {
     if let Some(old) = sch.set_sheet(sheet) {
-        let (project, view) = doc.project_and_view(ViewId::Sheet(old));
+        let (project, view) = (doc.project(), views.view_mut(doc, ViewId::Sheet(old)));
         view.set_preview(project, &[]);
     }
 }
@@ -6006,7 +6056,8 @@ fn switch_sheet(sch: &mut SchPlacer, doc: &mut Document, sheet: Id) {
 #[allow(clippy::too_many_arguments)]
 fn probe_ui(
     ui: &egui::Ui,
-    doc: &mut Document,
+    doc: &mut DocCore,
+    views: &mut view::ViewSet,
     pane: &Pane,
     sim: &mut SimUi,
     status: &mut Option<(String, Instant)>,
@@ -6018,7 +6069,7 @@ fn probe_ui(
     let power = ui.input(|i| i.modifiers.alt);
     let under = response.hover_pos().and_then(|p| {
         let [x, y] = pane.canvas.screen_to_world(p);
-        sim_overlay::probe_target(doc.project(), doc.connectivity(), doc.view(view), Point::mm(x, y), tol, power)
+        sim_overlay::probe_target(doc.project(), doc.connectivity(), views.view(doc, view), Point::mm(x, y), tol, power)
     });
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
@@ -6080,14 +6131,14 @@ fn probe_ui(
 impl<'a> TreeBehavior<'a> {
     fn view_ui(&mut self, ui: &mut egui::Ui, view: ViewId) {
         let kind = view.kind();
-        let doc = &mut self.project.lib.doc;
+        let (doc, views) = (&mut self.project.lib.doc, &mut *self.views);
         if view == ViewId::Board {
-            doc.set_layer_focus(self.pcb.settings.layer, self.pcb.settings.layer_focus);
+            views.set_layer_focus(doc, self.pcb.settings.layer, self.pcb.settings.layer_focus);
         }
         // The canvas fills the tab; the tool bars float over it.
         let rect = ui.max_rect();
         let pane = self.panes.get(view);
-        let scene = &mut doc.view_mut(view).scene;
+        let scene = &mut views.view_mut(doc, view).scene;
         let canvas = &mut pane.canvas;
         // Cmd+wheel steps the Route tool's width.
         canvas.command_wheel = kind == ViewKind::Board && self.pcb.tool() == PcbTool::Route;
@@ -6095,7 +6146,7 @@ impl<'a> TreeBehavior<'a> {
         if view == ViewId::Board {
             let [x0, y0, x1, y1] = canvas.camera.visible_world(canvas.viewport());
             let visible = Rect::from_points(Point::mm(x0, y0), Point::mm(x1, y1));
-            if doc.update_net_labels(visible, canvas.camera.zoom) {
+            if views.update_net_labels(doc, visible, canvas.camera.zoom) {
                 ui.ctx().request_repaint();
             }
         }
@@ -6109,9 +6160,9 @@ impl<'a> TreeBehavior<'a> {
             let pane = self.panes.get(view);
             if tool != SchTool::Select {
                 pane.it.reset();
-                pane.it.refresh(&mut doc.target(view));
+                pane.it.refresh(&mut views.target(doc, view));
             }
-            switch_sheet(self.sch, doc, sheet);
+            switch_sheet(self.sch, doc, views, sheet);
             self.sch.set_tool(tool);
             if tool == SchTool::Image {
                 self.deferred.push(Deferred::PickImage { board: false });
@@ -6124,7 +6175,7 @@ impl<'a> TreeBehavior<'a> {
                 let pane = self.panes.get(view);
                 if tool != PcbTool::Select {
                     pane.it.reset();
-                    pane.it.refresh(&mut doc.target(view));
+                    pane.it.refresh(&mut views.target(doc, view));
                 }
                 self.pcb.set_tool(tool);
                 if tool == PcbTool::Image {
@@ -6133,14 +6184,14 @@ impl<'a> TreeBehavior<'a> {
                 *self.active = view;
                 *self.focus = Focus::Project;
             }
-            if doc.set_layer_focus(self.pcb.settings.layer, self.pcb.settings.layer_focus) {
+            if views.set_layer_focus(doc, self.pcb.settings.layer, self.pcb.settings.layer_focus) {
                 ui.ctx().request_repaint();
             }
         }
         let pane = self.panes.get(view);
         pane.it.keys = canvas::snap_keys(ui);
-        let entries = doc.view(view).layer_menu();
-        let scene = &mut doc.view_mut(view).scene;
+        let entries = views.view(doc, view).layer_menu();
+        let scene = &mut views.view_mut(doc, view).scene;
         let grid_kind = if kind == ViewKind::Schematic { GridKind::Schematic } else { GridKind::Board };
         let (grid, fine, snap) = (pane.it.grid, pane.it.fine, pane.it.snap);
         let fit = toolbar::view_buttons(
@@ -6201,38 +6252,38 @@ impl<'a> TreeBehavior<'a> {
             && self.sch.is_placing()
             && (response.hovered() || drop_here)
         {
-            switch_sheet(self.sch, doc, s);
+            switch_sheet(self.sch, doc, views, s);
         }
         // Pushed tracks shown while routing are only kept while the route goes on.
         if kind == ViewKind::Board && !self.pcb.wants_route_preview() {
             doc.drop_route_preview();
         }
         // Dragging tracks and vias follows the Route tool's mode.
-        doc.core.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
+        doc.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
         let pane = self.panes.get(view);
         // The text being edited takes presses on it; a press elsewhere commits it.
         let pointer = response.hover_pos().map(|p| {
             let [x, y] = pane.canvas.screen_to_world(p);
             Point::mm(x, y)
         });
-        let editing_here = doc.text_edit().is_some_and(|(v, _)| v == view::text_edit::EditSite::View(view));
+        let editing_here = views.text_edit().is_some_and(|(v, _)| v == view);
         let (pressed, down, shift) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers.shift));
         let mut on_edit = false;
         if editing_here && let Some(p) = pointer {
-            let inside = doc.text_edit().is_some_and(|(_, e)| e.contains(p));
+            let inside = views.text_edit().is_some_and(|(_, e)| e.contains(p));
             if pressed && response.hovered() {
                 if inside {
-                    doc.with_text_edit(|e| e.click(p, shift));
+                    views.with_text_edit(|e| e.click(p, shift));
                     pane.text_drag = true;
-                } else if let Err(e) = doc.commit_text_edit() {
+                } else if let Err(e) = views.commit_text_edit(doc) {
                     *self.status = Some((e, Instant::now()));
                 }
             } else if pane.text_drag && down {
-                doc.with_text_edit(|e| e.drag(p));
+                views.with_text_edit(|e| e.drag(p));
             }
             if response.double_clicked() && inside {
-                doc.with_text_edit(|e| e.select_word(p));
+                views.with_text_edit(|e| e.select_word(p));
             }
             on_edit = inside || pane.text_drag;
         }
@@ -6242,20 +6293,20 @@ impl<'a> TreeBehavior<'a> {
         let tools_here = sheet.is_some() && self.sch.sheet == sheet;
         if sheet.is_some()
             && let Some(p) = response.hover_pos()
-            && !doc.sim_overlay().voltages.is_empty()
+            && !views.sim_overlay().voltages.is_empty()
         {
             let [x, y] = pane.canvas.screen_to_world(p);
             let tol = (4.0 / pane.canvas.camera.zoom * 1e6) as Coord;
-            if let Some(ObjectId::Symbol(s)) = doc.view(view).hit(doc.project(), Point::mm(x, y), tol)
+            if let Some(ObjectId::Symbol(s)) = views.view(doc, view).hit(doc.project(), Point::mm(x, y), tol)
                 && let Some(c) = doc.project().schematic.symbols.get(s).map(|s| s.component)
                 && let Some(d) = self.sim.state.device(c).filter(|d| d.pins.len() > 2)
             {
-                device_tip(ui, d, doc.sim_overlay().dim);
+                device_tip(ui, d, views.sim_overlay().dim);
             }
         }
         if sheet.is_some() && self.sch.tool() == SchTool::Probe {
             if tools_here {
-                probe_ui(ui, doc, pane, &mut self.sim, self.status, view, &response, on_edit);
+                probe_ui(ui, doc, views, pane, &mut self.sim, self.status, view, &response, on_edit);
             }
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
@@ -6269,15 +6320,23 @@ impl<'a> TreeBehavior<'a> {
                     let raw = Point::mm(x, y);
                     self.sch.steer(raw, pixel);
                     let grid = pane.it.snap(raw);
-                    if objects { self.sch.snap(doc, raw, grid, tol) } else { grid }
+                    if objects { self.sch.snap(doc.project(), views.view(doc, view), raw, grid, tol) } else { grid }
                 });
-                self.sch.hover(doc, world);
+                // No "Text" ghost over the text being typed.
+                let typing = self.sch.tool() == SchTool::Text && views.text_edit().is_some();
+                self.sch.hover(doc, world.filter(|_| !typing));
                 if let Some(p) = world
                     && place_click
                     && !on_edit
-                    && let Err(e) = self.sch.click(doc, p)
                 {
-                    *self.status = Some((e, Instant::now()));
+                    match self.sch.click(doc, p) {
+                        Ok(placed) => {
+                            if let Some(text) = placed.text {
+                                views.begin_new_text(doc, text);
+                            }
+                        }
+                        Err(e) => *self.status = Some((e, Instant::now())),
+                    }
                 }
             }
             if response.hovered() || drop_here {
@@ -6298,7 +6357,8 @@ impl<'a> TreeBehavior<'a> {
                 pane.canvas.flash(format!("Width {}", units::fmt(w)));
             }
             self.pcb.keys = pane.it.keys;
-            self.pcb.hover(doc, world, tol);
+            let typing = self.pcb.tool() == PcbTool::Text && views.text_edit().is_some();
+            self.pcb.hover(doc, world.filter(|_| !typing), tol);
             if world.is_some() && place_click && !on_edit {
                 // A second press soon after at the same spot: a double click, which adds
                 // what the first click was refused.
@@ -6309,6 +6369,9 @@ impl<'a> TreeBehavior<'a> {
                 pane.last_press = at.map(|p| (now, p));
                 if let Err(e) = self.pcb.click(doc) {
                     *self.status = Some((e, Instant::now()));
+                }
+                if let Some(text) = self.pcb.take_new_text() {
+                    views.begin_new_text(doc, text);
                 }
             }
             if response.hovered() || drop_here {
@@ -6323,10 +6386,10 @@ impl<'a> TreeBehavior<'a> {
                 && from.kind() == ViewKind::Schematic
                 && self.panes.get(from).it.is_carrying()
             {
-                self.panes.get(from).it.key(&mut doc.target(from), KeyAction::Escape);
+                self.panes.get(from).it.key(&mut views.target(doc, from), KeyAction::Escape);
                 let pane = self.panes.get(view);
                 let pointer = pane.canvas.cursor_world.map(|[x, y]| Point::mm(x, y));
-                match paste_and_carry(doc, pane, view, clip.clone(), pointer) {
+                match paste_and_carry(doc, views, pane, view, clip.clone(), pointer) {
                     Ok(()) => {
                         *self.carry_clip = Some((view, clip));
                         *self.active = view;
@@ -6344,7 +6407,8 @@ impl<'a> TreeBehavior<'a> {
                 }
             }
             if sheet.is_some() && !on_edit && !on_grip && pane.it.is_idle() {
-                let (consumed, err) = sim_controls_ui(ui, &response, pane, doc, &mut self.sim, view, self.deferred);
+                let (consumed, err) =
+                    sim_controls_ui(ui, &response, pane, doc, views, &mut self.sim, view, self.deferred);
                 on_grip = consumed;
                 if let Some(e) = err {
                     *self.status = Some((e, Instant::now()));
@@ -6358,7 +6422,7 @@ impl<'a> TreeBehavior<'a> {
                 && !on_grip
                 && pane.pick.is_none()
             {
-                pane.it.pointer(&mut doc.target(view), &input);
+                pane.it.pointer(&mut views.target(doc, view), &input);
             }
             // Held still where several objects lie: a list of them to pick from.
             if pane.it.is_pressed() && pane.it.under.len() > 1 {
@@ -6375,28 +6439,28 @@ impl<'a> TreeBehavior<'a> {
                     }
                 }
             }
-            pick_menu(ui, pane, doc, view);
+            pick_menu(ui, pane, &mut views.target(doc, view));
             // Double-clicking a text edits it; a sheet symbol opens the sheet; on a wire
             // or track it selects the whole chain.
             if response.double_clicked() && !on_edit && !on_grip {
                 let on = pane.it.clicked_on(2);
                 let edits = match (on, pointer) {
-                    (Some(h), Some(p)) => doc.begin_text_edit(view, h, p),
+                    (Some(h), Some(p)) => views.begin_text_edit(doc, view, h, p),
                     _ => false,
                 };
                 if edits {
-                    pane.it.key(&mut doc.target(view), KeyAction::Escape);
+                    pane.it.key(&mut views.target(doc, view), KeyAction::Escape);
                 } else if let Some(ObjectId::Sheet(s)) = on {
                     self.deferred.push(Deferred::EnterSheet(s));
                 } else {
                     let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                    pane.it.double_click(&mut doc.target(view), add);
+                    pane.it.double_click(&mut views.target(doc, view), add);
                 }
             }
             // A triple click on a wire or track selects everything connected to it.
             if response.triple_clicked() && !on_edit && !on_grip {
                 let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-                pane.it.triple_click(&mut doc.target(view), add);
+                pane.it.triple_click(&mut views.target(doc, view), add);
             }
             // A right click selects what is under the pointer (unless it is selected
             // already) and opens the context menu.
@@ -6404,9 +6468,9 @@ impl<'a> TreeBehavior<'a> {
                 if let Some(h) = pane.it.hover
                     && !pane.it.selection.contains(&h)
                 {
-                    pane.it.set_selection(&mut doc.target(view), vec![h]);
+                    pane.it.set_selection(&mut views.target(doc, view), vec![h]);
                 } else if pane.it.hover.is_none() {
-                    pane.it.set_selection(&mut doc.target(view), Vec::new());
+                    pane.it.set_selection(&mut views.target(doc, view), Vec::new());
                 }
             }
             let selected = !pane.it.selection.is_empty();
@@ -6487,7 +6551,7 @@ impl<'a> TreeBehavior<'a> {
                 && let Some(p) = pointer
             {
                 let tol = (4.0 / pane.canvas.camera.zoom * 1e6) as Coord;
-                let found = view::findings::at(doc, view, p, tol, pane.it.hover);
+                let found = view::findings::at(doc, views.view(doc, view), p, tol, pane.it.hover);
                 findings_tip(ui, &found);
             }
         }
@@ -6495,7 +6559,7 @@ impl<'a> TreeBehavior<'a> {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
         if tools_here && let Some(ghosts) = self.sch.take_preview() {
-            let (project, v) = doc.project_and_view(view);
+            let (project, v) = (doc.project(), views.view_mut(doc, view));
             v.set_preview(project, &ghosts);
         }
         if kind == ViewKind::Board && self.pcb.tool() == PcbTool::Measure {
@@ -6513,7 +6577,7 @@ impl<'a> TreeBehavior<'a> {
         if kind == ViewKind::Board
             && let Some(ghosts) = self.pcb.take_preview(doc)
         {
-            let (project, v) = doc.project_and_view(ViewId::Board);
+            let (project, v) = (doc.project(), views.view_mut(doc, ViewId::Board));
             v.set_board_preview(project, &ghosts);
         }
         if !self.panes.get(view).it.is_idle() {
@@ -6883,7 +6947,7 @@ impl eframe::App for PcbApp {
         });
         let modal =
             self.name_prompt.is_some() || self.sheet_picker.is_some() || self.about.is_some() || self.ask.is_some();
-        if !modal && !ctx.egui_wants_keyboard_input() && self.editing_doc().is_some() {
+        if !modal && !ctx.egui_wants_keyboard_input() && self.editing().is_some() {
             self.text_edit_input(&ctx);
         }
         if !self.record_shortcut(&ctx) && !modal {
@@ -6943,6 +7007,7 @@ impl eframe::App for PcbApp {
             let mut behavior = TreeBehavior {
                 tab_groups,
                 project: LibraryEditor { lib: &mut self.session.project, ui: &mut self.project_tabs },
+                views: &mut self.views,
                 panes: &mut self.panes,
                 libraries: library::editors(&mut self.session.libraries, &mut self.lib_tabs),
                 active: &mut self.active,
@@ -6981,7 +7046,7 @@ impl eframe::App for PcbApp {
             self.save_settings();
         }
         if let Some(kind) = self.script.as_mut().and_then(Script::take_switch) {
-            let view = if kind == ViewKind::Board { ViewId::Board } else { self.doc().root() };
+            let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
             self.show_view(view);
         }
         for d in std::mem::take(&mut self.deferred) {
@@ -7041,7 +7106,7 @@ impl eframe::App for PcbApp {
             }
         }
         let overlay = SimUi::of(&mut self.session.sim, &mut self.sim).overlay(&self.session.project.doc, sim_shown);
-        self.session.project.doc.set_sim_overlay(overlay);
+        self.views.set_sim_overlay(&self.session.project.doc, overlay);
         self.maintain_item_tabs();
         if let ViewId::Sheet(s) = self.active {
             self.last_sheet = Some(s);
@@ -7060,7 +7125,7 @@ impl eframe::App for PcbApp {
             let jobs = self.agent.process(
                 &ctx,
                 &mut self.session,
-                &mut self.panes,
+                (&mut self.views, &mut self.panes),
                 &mut self.kicad_libs,
                 #[cfg(not(target_arch = "wasm32"))]
                 &self.lcsc,
@@ -7087,7 +7152,9 @@ impl eframe::App for PcbApp {
         let busy = self.panes.iter().any(|p| !p.it.is_idle())
             || self.project_tabs.tabs.iter().any(ItemTab::busy)
             || self.pcb.wants_route_preview();
-        if self.session.project.doc.update_connectivity(busy) {
+        self.views.set_busy(busy);
+        let recomputed = self.session.project.doc.update_connectivity(busy);
+        if self.views.sync(&self.session.project.doc) || recomputed {
             self.probe_key = None;
             ctx.request_repaint();
         }
@@ -7101,7 +7168,7 @@ impl eframe::App for PcbApp {
             self.close_missing_sheets();
             self.close_deleted_analyses();
             for pane in self.panes.iter_mut() {
-                pane.it.refresh(&mut self.session.project.doc.target(pane.view));
+                pane.it.refresh(&mut self.views.target(&mut self.session.project.doc, pane.view));
             }
         }
         if let Some(name) = self.script.as_mut().and_then(Script::take_run) {
@@ -7257,7 +7324,7 @@ fn sheet_node(p: &Project, id: Id) -> TreeNode {
 /// An example project. The LED demo gets a demo library file (written to the temp
 /// folder) in its External Libraries.
 /// A new project nobody worked on: opening one replaces it without asking where.
-fn is_blank(doc: &Document) -> bool {
+fn is_blank(doc: &DocCore) -> bool {
     let p = doc.project();
     doc.path.is_none()
         && !doc.is_modified()
@@ -7271,10 +7338,10 @@ fn is_blank(doc: &Document) -> bool {
         && p.board.texts.is_empty()
 }
 
-fn example_document(example: view::demo::Example) -> Document {
+fn example_document(example: view::demo::Example) -> DocCore {
     let mut project = example.project();
     if example != view::demo::Example::Led {
-        return Document::new(project);
+        return DocCore::new(project);
     }
     let path = model::fs::temp_dir().join("pcb-designer-demo").join("Demo parts.pcblib");
     let written = model::fs::create_dir_all(path.parent().unwrap())
@@ -7284,7 +7351,7 @@ fn example_document(example: view::demo::Example) -> Document {
         Ok(()) => project.libraries.push(project_libs::absolute(&path)),
         Err(e) => log::warn!("demo library not written: {e}"),
     }
-    Document::new(project)
+    DocCore::new(project)
 }
 
 fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
@@ -7365,11 +7432,13 @@ fn default_tree(root: ViewId) -> Tree<Tab> {
 /// click toggles a switch, a drag moves a wiper (runs follow it when they're quick),
 /// ← / → step a hovered wiper by 1 % (Shift: 10 %). Each change is an undo step and
 /// runs the simulation again. Returns whether it took the pointer, and an error.
+#[allow(clippy::too_many_arguments)]
 fn sim_controls_ui(
     ui: &egui::Ui,
     response: &egui::Response,
     pane: &mut Pane,
-    doc: &mut Document,
+    doc: &mut DocCore,
+    views: &mut view::ViewSet,
     sim: &mut SimUi,
     view: ViewId,
     deferred: &mut Vec<Deferred>,
@@ -7379,7 +7448,7 @@ fn sim_controls_ui(
         let [x, y] = pane.canvas.screen_to_world(p);
         Point::mm(x, y)
     });
-    let mut set = |sim: &mut SimUi, doc: &mut Document, component, kind, v| {
+    let mut set = |sim: &mut SimUi, doc: &mut DocCore, component, kind, v| {
         let err = sim.set_control(doc, component, kind, v).err();
         deferred.push(Deferred::Plot(PlotAct::TuneRun));
         err
@@ -7390,7 +7459,7 @@ fn sim_controls_ui(
             return (true, set(sim, doc, component, SimControl::Position, v));
         }
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        let area = doc.view(view).sim_controls.iter().find(|a| a.component == component).cloned();
+        let area = views.view(doc, view).sim_controls.iter().find(|a| a.component == component).cloned();
         if let (Some(area), Some(p)) = (area, pointer) {
             let nv = round_position(area.value_at(p));
             if nv != v {
@@ -7406,9 +7475,9 @@ fn sim_controls_ui(
         return (false, None);
     }
     let Some(p) = pointer else { return (false, None) };
-    let Some(area) = doc.view(view).sim_control_at(p).cloned() else { return (false, None) };
+    let Some(area) = views.view(doc, view).sim_control_at(p).cloned() else { return (false, None) };
     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    let current = doc.sim_overlay().controls.iter().find(|c| c.component == area.component).map_or(0.0, |c| c.value);
+    let current = views.sim_overlay().controls.iter().find(|c| c.component == area.component).map_or(0.0, |c| c.value);
     let mut err = None;
     match area.kind {
         SimControl::Switch => {
@@ -7458,7 +7527,7 @@ fn corner_handles(
     ui: &egui::Ui,
     response: &egui::Response,
     pane: &mut Pane,
-    doc: &mut Document,
+    doc: &mut DocCore,
     board: bool,
 ) -> (bool, Option<String>) {
     use view::handles;
@@ -7610,10 +7679,10 @@ mod tests {
 
     #[test]
     fn only_a_new_untouched_project_is_blank() {
-        assert!(is_blank(&Document::new(Project::new(UNTITLED))));
+        assert!(is_blank(&DocCore::new(Project::new(UNTITLED))));
         assert!(!is_blank(&example_document(view::demo::Example::Led)));
-        let mut named = Document::new(Project::new(UNTITLED));
-        named.core.path = Some("/tmp/somewhere".into());
+        let mut named = DocCore::new(Project::new(UNTITLED));
+        named.path = Some("/tmp/somewhere".into());
         assert!(!is_blank(&named));
     }
 

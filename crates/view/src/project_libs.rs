@@ -16,8 +16,8 @@ use std::path::{Path, PathBuf};
 use editor_core::Command;
 use model::Library;
 
-use crate::document::Document;
 use crate::library_doc::LibraryDoc;
+use editor_core::DocCore;
 
 /// A listed library file that could not be loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,7 +101,7 @@ pub fn check_new(listed: &[PathBuf], loaded: &[&LibraryDoc], lib: &LibraryDoc) -
 
 /// [`check_new`], then add the library with `AddLibrary`. The caller keeps `lib` in its
 /// list (so [`sync`] doesn't load the file a second time).
-pub fn add_to_project(doc: &mut Document, loaded: &[&LibraryDoc], lib: &LibraryDoc) -> Result<(), String> {
+pub fn add_to_project(doc: &mut DocCore, loaded: &[&LibraryDoc], lib: &LibraryDoc) -> Result<(), String> {
     let path = check_new(&doc.project().libraries, loaded, lib)?;
     doc.execute(Command::AddLibrary { path }).map(drop).map_err(|e| e.to_string())
 }
@@ -175,7 +175,7 @@ mod tests {
         let a = file(tmp.path(), "a");
         let copy = tmp.path().join("copy.pcblib");
         std::fs::copy(&a, &copy).unwrap();
-        let mut doc = Document::new(Project::new("p"));
+        let mut doc = DocCore::new(Project::new("p"));
         let mut loaded = vec![LibraryDoc::new(model::builtin::builtin_library())];
 
         let lib = LibraryDoc::open(&a).unwrap();

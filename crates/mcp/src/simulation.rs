@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use sim::plot::{self, Axis, PlotData, Scale, Signal};
 use sim::tune::Overrides;
 use sim::{Finished, Level, Netlist, Outcome, Session};
-use view::Document;
+use view::DocCore;
 
 /// Longest an agent's run may take.
 pub const TIMEOUT: Duration = Duration::from_secs(120);
@@ -178,7 +178,7 @@ pub fn parse_values(project: &Project, values: &[(String, String)]) -> Result<Ov
 }
 
 /// Prepares an agent's run: the analysis, the signals, the currents to measure.
-pub fn prepare(doc: &mut Document, req: &SimulateRequest, default: Option<Id>) -> Result<(SimJob, Analysis), String> {
+pub fn prepare(doc: &mut DocCore, req: &SimulateRequest, default: Option<Id>) -> Result<(SimJob, Analysis), String> {
     doc.update_connectivity(false);
     let project = doc.project();
     let analysis = find_analysis(project, req.analysis.as_deref(), default)?.clone();
@@ -213,7 +213,7 @@ pub fn prepare(doc: &mut Document, req: &SimulateRequest, default: Option<Id>) -
 }
 
 /// Starts an agent's run in `session`.
-pub fn start(session: &mut Session, doc: &Document, job: &SimJob, backend: sim::SharedBackend) -> Result<(), String> {
+pub fn start(session: &mut Session, doc: &DocCore, job: &SimJob, backend: sim::SharedBackend) -> Result<(), String> {
     let a = find_analysis(doc.project(), Some(&job.analysis.to_string()), None)?;
     if session.start_with(doc.project(), doc.connectivity(), a, &job.extra, &job.overrides, backend) {
         Ok(())
@@ -223,7 +223,7 @@ pub fn start(session: &mut Session, doc: &Document, job: &SimJob, backend: sim::
 }
 
 /// What a run an agent waits for has come to: `None` while it runs.
-pub fn check(job: &SimJob, session: &mut Session, doc: &Document) -> Option<Result<Value, String>> {
+pub fn check(job: &SimJob, session: &mut Session, doc: &DocCore) -> Option<Result<Value, String>> {
     match session.running() {
         Some((id, _)) if id == job.analysis => {
             if job.started.elapsed() > TIMEOUT {

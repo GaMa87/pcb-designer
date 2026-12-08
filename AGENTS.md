@@ -58,12 +58,13 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
 - `editor-core`: `Command`s run as atomic transactions with undo/redo. This crate also
   holds schematic → board sync, connectivity, copper/ratsnest, zones and DRC.
 - `render`: the wgpu SDF instanced renderer, plus offscreen PNG rendering.
-- `view`: draws the model into scenes incrementally. It also holds `Document` (editor
-  plus both views), `Interaction` (select, drag, box, keys), the placing tools, and
-  palettes (`style.rs`). It's GUI-toolkit independent.
+- `view`: draws the model into scenes incrementally. It also holds `ViewSet` (a window's
+  views of the sheets and the board, following the project's `DocCore`), `Interaction`
+  (select, drag, box, keys), the placing tools, and palettes (`style.rs`). It's
+  GUI-toolkit independent.
 - `session`: one open project without a GUI: what the app and the headless MCP host
-  share (the simulation runs, the open libraries, the import services). Nothing per
-  window, no egui.
+  share (the project's `DocCore`, the simulation runs, the open libraries, the import
+  services). Nothing per window, no egui.
 - `mcp`: MCP tools (`server.rs`), and their execution against a `Host` (`host.rs`, with
   `describe` and `respond`). It also has the headless host and stdio mode.
 - `gerber`: Gerber X2 and Excellon export of the board (and the zip and manifest).
@@ -114,7 +115,7 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
   OUT PREFIX…`.
 - **Colours:** canvas palettes live in `view/src/style.rs` (`DARK`, `LIGHT`) and chrome
   in `app/src/theme.rs`. Scenes bake colours when drawn, so a theme switch calls
-  `Document::restyle`. Read colours from these files, never as literals in UI code.
+  `ViewSet::restyle`. Read colours from these files, never as literals in UI code.
 
 ## egui gotchas
 

@@ -3,7 +3,7 @@
 //! canvas (and GPU scene) while it switches between items; it redraws itself when that
 //! palette changes ([`ItemView::sync`]).
 
-use view::Document;
+use view::DocCore;
 use view::item::{Item, ItemView};
 
 use crate::canvas::Canvas;
@@ -44,7 +44,7 @@ impl Preview {
     pub fn ui(
         &mut self,
         ui: &mut egui::Ui,
-        doc: &Document,
+        doc: &DocCore,
         item: Option<Item>,
         size: egui::Vec2,
         empty: Empty,

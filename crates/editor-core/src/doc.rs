@@ -67,6 +67,8 @@ pub struct DocCore {
     /// The last change sets, the oldest first; `log_start` is the number of the first.
     log: VecDeque<ChangeSet>,
     log_start: u64,
+    /// Which core this is (unique in the process): a follower notices another one.
+    instance: u64,
     connectivity_gen: u64,
     copper_gen: u64,
     drc_gen: u64,
@@ -119,6 +121,7 @@ impl DocCore {
             drag_base: None,
             log: VecDeque::new(),
             log_start: 0,
+            instance: new_group(),
             connectivity_gen: 0,
             copper_gen: 0,
             drc_gen: 0,
@@ -175,6 +178,12 @@ impl DocCore {
 
     // ------------------------------------------------------------------------------------
     // The change log and the derived values' generations, for what follows the document
+
+    /// Which core this is, unique in the process: what follows a core by its log starts
+    /// over when it is given another one (a project opened in place of the last).
+    pub fn instance(&self) -> u64 {
+        self.instance
+    }
 
     /// The number the next change set gets: a follower that has seen everything is here.
     pub fn log_end(&self) -> u64 {

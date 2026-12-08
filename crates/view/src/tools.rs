@@ -3,9 +3,9 @@
 
 use model::*;
 
-use crate::document::Document;
 use crate::drawing::{Draw, Drawing, Style};
 use crate::item::{Content, Elem, Ghost, Item, ItemView, update_item};
+use editor_core::DocCore;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
@@ -266,7 +266,7 @@ impl Placer {
     }
 
     /// A click at the snapped point `p`. Returns the element created, if any.
-    pub fn click(&mut self, doc: &mut Document, view: &mut ItemView, p: Point) -> Result<Option<Elem>, String> {
+    pub fn click(&mut self, doc: &mut DocCore, view: &mut ItemView, p: Point) -> Result<Option<Elem>, String> {
         let Some(item) = view.item() else { return Ok(None) };
         self.cursor = Some(p);
         let layer = self.settings.layer;
@@ -361,7 +361,7 @@ fn next_name(c: &Content) -> String {
 }
 
 /// Add a new element to the item (one undo step).
-pub fn add(doc: &mut Document, item: Item, ghost: Ghost, layer: FootprintLayer) -> Result<Elem, String> {
+pub fn add(doc: &mut DocCore, item: Item, ghost: Ghost, layer: FootprintLayer) -> Result<Elem, String> {
     update_item(doc, item, None, |c| {
         Ok(match (c, ghost) {
             (Content::Symbol(s), Ghost::Pin(mut pin)) => {

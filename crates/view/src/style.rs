@@ -1,6 +1,6 @@
 //! Colors and line widths of the canvases. Two palettes (dark, light); the active one is
 //! global ([`set_theme`]) and baked into the scene when objects are drawn, so views are
-//! rebuilt after a change ([`crate::Document::restyle`]).
+//! rebuilt after a change ([`crate::ViewSet::restyle`]).
 
 use std::collections::BTreeMap;
 use std::sync::RwLock;
@@ -539,7 +539,7 @@ pub type LayerColors = BTreeMap<Theme, BTreeMap<LayerColor, Color>>;
 
 static LAYER_COLORS: RwLock<LayerColors> = RwLock::new(BTreeMap::new());
 
-/// Use these layer colours from now on (redraw with [`crate::Document::restyle`]).
+/// Use these layer colours from now on (redraw with [`crate::ViewSet::restyle`]).
 pub fn set_layer_colors(colors: LayerColors) {
     *LAYER_COLORS.write().unwrap() = colors;
 }

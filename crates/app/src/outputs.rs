@@ -9,7 +9,7 @@ use egui::{Align2, RichText};
 use model::{Coord, Point};
 use view::gerber::{self, FileKind, Manifest, assembly_dir, design_hash, gerber_dir, read_manifest};
 use view::measure::Measure;
-use view::{Document, GerberView};
+use view::{DocCore, GerberView};
 
 use crate::canvas::Canvas;
 use crate::icons::Icon;
@@ -60,7 +60,7 @@ impl Outputs {
 
     /// The design changed since the export. The hash is recomputed when the document
     /// changed, but not while `busy` (dragging): it serializes the whole design.
-    pub fn outdated(&mut self, doc: &Document, busy: bool) -> bool {
+    pub fn outdated(&mut self, doc: &DocCore, busy: bool) -> bool {
         let Some(m) = &self.manifest else { return false };
         if self.hash.as_ref().is_none_or(|(rev, _)| *rev != doc.revision) && !busy {
             self.hash = Some((doc.revision, design_hash(doc.project())));
@@ -442,7 +442,7 @@ mod tests {
     fn outputs_list_gerber_and_assembly_files() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("demo");
-        let mut doc = Document::new(view::demo::demo_project());
+        let mut doc = DocCore::new(view::demo::demo_project());
         doc.save_as(&dir).unwrap();
         let mut outputs = Outputs::default();
         outputs.scan(Some(&dir));
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(pdf.data.detail, "not exported");
         assert!(matches!(project_panel::activate(pdf.id, &pdf.data), Some(project_panel::Act::ExportSchematicPdf)));
 
-        doc.export_gerber().unwrap();
+        view::export::gerber(&mut doc).unwrap();
         outputs.scan(Some(&dir));
         assert_eq!(outputs.dirs().len(), 2);
         let node = outputs.node(false);
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(assembly.data.detail, "2 files");
 
         // The schematic PDF opens in the system's viewer.
-        let file = doc.export_schematic_pdf().unwrap();
+        let file = view::export::schematic_pdf(&mut doc).unwrap();
         outputs.scan(Some(&dir));
         let node = outputs.node(false);
         let pdf = &node.children[2];

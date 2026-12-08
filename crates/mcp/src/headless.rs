@@ -1,4 +1,4 @@
-//! A [`Host`] without a GUI: a document plus selections. Used by tests and by the headless
+//! A [`Host`] without a GUI: a session, plus the views and selections a window would have. Used by tests and by the headless
 //! MCP mode.
 //!
 //! Libraries are kept in memory: the built-in library first, then the project's library
@@ -14,7 +14,7 @@ use render::gpu::Background;
 use render::offscreen::Offscreen;
 use render::{Camera, Scene};
 use serde_json::Value;
-use view::{Document, ViewId, ViewKind};
+use view::{DocCore, ViewId, ViewKind};
 
 use crate::host::{
     Host, KicadImport, Reply, Responder, kicad_download_reply, kicad_import_reply, kicad_request, render_png,
@@ -37,19 +37,22 @@ pub struct HeadlessHost {
     pub sim_backend: Option<sim::SharedBackend>,
     /// The selection (and grid) of each view: what a window's panes have in the app.
     interactions: session::Interactions,
+    /// The views (drawn when first rendered).
+    pub views: view::ViewSet,
     offscreen: Option<Offscreen>,
 }
 
 impl HeadlessHost {
-    pub fn new(doc: Document) -> Self {
+    pub fn new(doc: impl Into<DocCore>) -> Self {
         HeadlessHost {
-            session: session::Session::new(doc),
+            session: session::Session::new(doc.into()),
             kicad: session::KicadLibraries::new(Vec::new(), None),
             lcsc_cache: None,
             lcsc_api: None,
             engine: sim::EngineSettings::default(),
             sim_backend: None,
             interactions: Default::default(),
+            views: view::ViewSet::undrawn(),
             offscreen: None,
         }
     }
@@ -151,13 +154,20 @@ impl Host for HeadlessHost {
         crate::library::Workspace { session: &mut self.session, offscreen: &mut self.offscreen }
     }
 
-    fn interaction(&mut self, view: ViewId) -> (&mut Document, &mut view::Interaction<ObjectId>) {
-        (&mut self.session.project.doc, self.interactions.get(view))
+    fn interaction(&mut self, view: ViewId) -> (view::ProjectTarget<'_>, &mut view::Interaction<ObjectId>) {
+        (self.views.target(&mut self.session.project.doc, view), self.interactions.get(view))
     }
 
     fn render_view(&mut self, view: ViewId, _fit: bool, width: u32, height: u32) -> Result<Vec<u8>, String> {
         let bg = background(view.kind());
-        render_png(&mut self.offscreen, &self.session.project.doc.view(view).scene, None, &bg, width, height)
+        render_png(
+            &mut self.offscreen,
+            &self.views.view(&self.session.project.doc, view).scene,
+            None,
+            &bg,
+            width,
+            height,
+        )
     }
 
     fn render_scene(

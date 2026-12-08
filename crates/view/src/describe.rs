@@ -3,11 +3,11 @@
 use editor_core::copper::CopperItem;
 use model::*;
 
-use crate::Document;
+use editor_core::DocCore;
 
 /// What `id` is, with what tells it apart from its neighbours: its reference, net or
 /// layer.
-pub fn name(doc: &Document, id: ObjectId) -> String {
+pub fn name(doc: &DocCore, id: ObjectId) -> String {
     let p = doc.project();
     let layer = |l: LayerId| p.board.layers.iter().find(|x| x.id == l).map_or(String::new(), |x| x.name.clone());
     let refdes = |component: Id| p.schematic.components.get(component).map_or("?".into(), |c| c.refdes.clone());

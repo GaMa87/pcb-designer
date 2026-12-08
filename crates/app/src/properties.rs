@@ -8,7 +8,7 @@ use editor_core::copper::{CopperItem, Flag};
 use editor_core::query::pin_pad_names;
 use egui::RichText;
 use model::*;
-use view::Document;
+use view::DocCore;
 use view::interaction::new_group;
 
 use crate::theme;
@@ -23,12 +23,12 @@ pub struct Properties {
 }
 
 struct Ctx<'a> {
-    doc: &'a mut Document,
+    doc: &'a mut DocCore,
     message: &'a mut Option<String>,
 }
 
 impl Properties {
-    pub fn ui(&mut self, ui: &mut egui::Ui, doc: &mut Document, selection: &[ObjectId], message: &mut Option<String>) {
+    pub fn ui(&mut self, ui: &mut egui::Ui, doc: &mut DocCore, selection: &[ObjectId], message: &mut Option<String>) {
         self.active = false;
         let mut cx = Ctx { doc, message };
         match selection {
@@ -1261,7 +1261,7 @@ fn layer_combo_mixed(
 }
 
 /// Net of board copper (from the pads it touches).
-fn copper_net_row(ui: &mut egui::Ui, doc: &Document, item: CopperItem) {
+fn copper_net_row(ui: &mut egui::Ui, doc: &DocCore, item: CopperItem) {
     let copper = doc.copper();
     let net = copper.net_of(item).unwrap_or("none (not connected to a pad)");
     row(ui, "Net", net.to_string());
@@ -1276,7 +1276,7 @@ fn copper_net_row(ui: &mut egui::Ui, doc: &Document, item: CopperItem) {
 }
 
 /// Name and members of the bus of a bus wire, entry or label.
-fn bus_rows(ui: &mut egui::Ui, doc: &Document, id: ObjectId) {
+fn bus_rows(ui: &mut egui::Ui, doc: &DocCore, id: ObjectId) {
     let Some(bus) = doc.connectivity().bus_of(id) else {
         if matches!(id, ObjectId::BusEntry(_) | ObjectId::Label(_)) {
             label(ui, "Problem");
@@ -1304,7 +1304,7 @@ fn bus_rows(ui: &mut egui::Ui, doc: &Document, id: ObjectId) {
 }
 
 /// Net name and the pins on it.
-fn net_rows(ui: &mut egui::Ui, doc: &Document, id: ObjectId) {
+fn net_rows(ui: &mut egui::Ui, doc: &DocCore, id: ObjectId) {
     let Some(net) = doc.connectivity().net_of(id) else { return };
     row(ui, "Net", net.name.clone());
     const MAX: usize = 12;
@@ -1319,7 +1319,7 @@ fn net_rows(ui: &mut egui::Ui, doc: &Document, id: ObjectId) {
 }
 
 /// Pins of a placed symbol (or all pins of the component) with their pads and nets.
-fn pin_table(ui: &mut egui::Ui, doc: &Document, symbol: Option<Id>, component: Id) {
+fn pin_table(ui: &mut egui::Ui, doc: &DocCore, symbol: Option<Id>, component: Id) {
     let conn = doc.connectivity();
     let mut pins: Vec<(&str, String, &str)> = conn
         .nets
@@ -1507,7 +1507,7 @@ fn exclude_many(ui: &mut egui::Ui, cx: &mut Ctx, ids: &[ObjectId]) {
 
 /// Project statistics (Overview panel), by area. Counts of problems show in the warning
 /// colour when not zero.
-pub fn project_summary(ui: &mut egui::Ui, doc: &Document) {
+pub fn project_summary(ui: &mut egui::Ui, doc: &DocCore) {
     use crate::fields::{problem_row, section};
     let p = doc.project();
     let conn = doc.connectivity();

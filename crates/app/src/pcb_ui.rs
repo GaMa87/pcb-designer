@@ -4,7 +4,7 @@ use editor_core::Command;
 
 use egui::RichText;
 use model::*;
-use view::Document;
+use view::DocCore;
 use view::interaction::new_group;
 use view::pcb_tools::{Corners, PcbPlacer, PcbTool};
 use view::view::LayerFocus;
@@ -21,7 +21,7 @@ pub fn toolbar(
     ui: &mut egui::Ui,
     canvas: egui::Rect,
     pcb: &mut PcbPlacer,
-    doc: &Document,
+    doc: &DocCore,
     keymap: &Keymap,
 ) -> Option<PcbTool> {
     let b = |tool, icon, about, action| ToolButton::new(tool, icon, PcbTool::label(tool), about, Some(action));
@@ -124,7 +124,7 @@ fn layer_focus(ui: &mut egui::Ui, focus: &mut LayerFocus) {
     });
 }
 
-fn layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, doc: &Document) -> egui::Response {
+fn layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, doc: &DocCore) -> egui::Response {
     layer_combo_width(ui, salt, layer, doc, None)
 }
 
@@ -132,7 +132,7 @@ fn layer_combo_width(
     ui: &mut egui::Ui,
     salt: &str,
     layer: &mut LayerId,
-    doc: &Document,
+    doc: &DocCore,
     width: Option<f32>,
 ) -> egui::Response {
     let board = &doc.project().board;
@@ -164,7 +164,7 @@ pub fn graphic_layer_combo(ui: &mut egui::Ui, salt: &str, layer: &mut LayerId, b
 }
 
 /// Settings of the active tool.
-pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
+pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
     let tool = pcb.tool();
     // The subject line goes on top, drawn last: it shows the help the tool sets below.
     let header = fields::reserve_subject(ui);
@@ -455,7 +455,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &Document) {
 const LAYER_COUNTS: &[u16] = &[2, 4, 6, 8];
 
 /// Layer stack and design rules (Board setup panel).
-pub fn board_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+pub fn board_setup(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     fields::section(
         ui,
         "Design rules",
@@ -543,7 +543,7 @@ pub fn board_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<S
 }
 
 /// The assembly service the BOM and position files are laid out for.
-fn assembly_preset(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+fn assembly_preset(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     fields::section(
         ui,
         "Assembly files",
@@ -572,7 +572,7 @@ fn assembly_preset(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<S
 }
 
 /// The board's stack-up as the fab gets it (the job file).
-fn stackup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+fn stackup(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     fields::section(
         ui,
         "Stack-up",
@@ -641,7 +641,7 @@ fn stackup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) 
 }
 
 /// The net classes: a card per class with its sizes (empty: the board's) and nets.
-fn net_classes(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+fn net_classes(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     let mut rules = doc.project().board.rules.clone();
     let nets: Vec<String> = doc.connectivity().netlist().map(|n| n.name.clone()).collect();
     fields::section(

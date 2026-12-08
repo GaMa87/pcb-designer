@@ -194,7 +194,7 @@ things to do **later**.
   instead of panicking.
   `Change::affects_connectivity`: schematic changes always; library edits only when
   pins, pads, units or variants change.
-- Several commands as one step: `Editor::execute_all` (`Document::execute_all`) runs them
+- Several commands as one step: `Editor::execute_all` (`DocCore::execute_all`) runs them
   in one transaction: one undo step, and when one fails nothing changes, the history
   included (no redo step of the first half, the redo steps there stay). Each step makes
   its command from the project as the earlier ones left it and runs like a command of
@@ -207,7 +207,7 @@ things to do **later**.
 - Settings that aren't objects (`Setup`) are replaced whole inside the transaction, but
   commands should change one thing: besides the simulation's (see "Simulation"),
   `ExcludeFindings` / `IncludeFindings {check: erc|drc}` edit exclusions by key
-  (`Command::exclusion_edits`, `Document::set_exclusions` for a list edited as a copy)
+  (`Command::exclusion_edits`, `DocCore::set_exclusions` for a list edited as a copy)
   and `AssignNetClass` a net's class. A command that sends a whole blob back
   (`SetDesignRules`, `SetErcSettings`, …) overwrites what someone else (an agent, the
   GUI) changed since it was read: fine for a form that is the only editor of its part,
@@ -275,11 +275,31 @@ things to do **later**.
   a `ViewSet` draws its views when they are first looked at (`ViewSet::undrawn`,
   `is_drawn`; `sync` does nothing before): a document nobody looks at (a library's, the
   headless host's until an agent asks for a picture) draws none, and views drawn late
-  are drawn from the project as it is then. `view::Document` is a core with one set
-  (`core`, `views`; `Document::view` draws on demand; it derefs to the core for
-  reading) and syncs after every method that changes the core, so code holding a
-  `Document` sees the old behaviour; changing `doc.core` directly is allowed, the views
-  catch up at the next sync (`update_connectivity` every frame).
+  are drawn from the project as it is then.
+- Who holds what: the session holds the `DocCore` (`Session::project.doc`), a window its
+  `ViewSet` (`PcbApp::views`, `HeadlessHost::views`). Code that edits takes
+  `&mut DocCore` and knows nothing of views (the placing tools, the clipboard, MCP's
+  commands); code that needs a view takes it or the set as well. **Nobody tells the
+  views about an edit: what reads a view syncs first** (`ViewSet::view(core, id)`,
+  `view_mut`, `target`, the text edit, `restyle`, …; the check is a few comparisons
+  when nothing changed), so a view can't be read stale against a newer project (its
+  index would name objects that are gone). The one unsynced reader is
+  `ViewSet::drawn(id)`, for code right after a sync without the core at hand
+  (`ProjectTarget`'s `&self` queries: it syncs when made and after each of its edits).
+  The shell calls `set_busy` and `sync` once per frame after
+  `core.update_connectivity(busy)` (its result says whether to repaint). A set given
+  another core starts over (`DocCore::instance`, unique per process: a project opened
+  in place of the last; the app makes a new set anyway). `view::export` (`gerber`,
+  `schematic_pdf`) are functions of the core.
+- `view::Document` is a core with one set, for tests, examples and the command line
+  (the app doesn't use it). It derefs (mutably too) to the core, and keeps the set in a
+  `RefCell` so that `view(&self)` can sync: it returns a `Ref<View>` (pass `&doc.view(v)`
+  where a `&View` is wanted; drop it before editing). `execute` is forwarded so that
+  `doc.execute(f(doc.project()))` borrows.
+- The placing tools don't start the in-place edit of a text they place (that is a
+  view's): `sch_tools::Placed::text` and `PcbPlacer::take_new_text` hand a `NewText` to
+  the shell, which calls `ViewSet::begin_new_text`; the shell also passes no cursor to
+  `hover` while a text is typed with the Text tool (no ghost over it).
 
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
@@ -311,7 +331,7 @@ things to do **later**.
   sheet keeps its parent, one root, sibling names). `Project::validate` runs it over
   every object, plus the rules between objects (one footprint per on-board component,
   the sheet tree, `Library::validate`): the KiCad project import refuses on issues, and
-  `Document::open` keeps them in `load_issues` (the app opens the project all the same,
+  `DocCore::open` keeps them in `load_issues` (the app opens the project all the same,
   logs them and says so in the status bar). Gotcha: `Move` and friends don't re-check,
   so an object that broke a value rule before it existed (an old file) still moves; a
   raw `Update` of it must fix it.
@@ -483,7 +503,7 @@ things to do **later**.
   larger of two nets'); DRC, `route_check`, the Measure tool's `clearance::rule` and
   zone fills use it (a zone's own clearance, else its net's class's, against the
   other copper's class). Board edge clearance stays the board's. Commands don't know
-  nets, so `Document::execute_grouped` fills in `AddTrack.width` / `AddVia` sizes from
+  nets, so `DocCore::execute_grouped` fills in `AddTrack.width` / `AddVia` sizes from
   the class of the copper at the track's ends / the via (only when classes exist);
   the Route tool sizes its tracks and vias by the routed net, the Via tool by the net
   under the cursor. Track widths aren't checked against the class (only the minimum).
@@ -494,7 +514,7 @@ things to do **later**.
   library's footprint graphics, whose 0.12 mm silkscreen would flood it), via spans (`ViaSpan`: a layer off the board,
   `from == to`, or `from` below `to`), zone net, unconnected copper, unrouted.
   After board edits (copper rebuilt, not while `busy` or a route is previewed),
-  `Document::recheck_drc` runs it again and keeps only what the last report had
+  `DocCore::recheck_drc` runs it again and keeps only what the last report had
   (`drc::remaining`): fixed findings and their markers go, new ones wait for Run DRC
   (the report keeps its revision, so it still says outdated). Matched by key, except
   unrouted connections: their key is the copper at the ratsnest line's ends, which
@@ -506,7 +526,7 @@ things to do **later**.
   (90°: 0.05 w², 45°: 0.3 w²), so pieces under 0.5 w² are ignored; spikes sharper than
   about 40° count as thin. Glyph strokes of texts aren't checked (`editor-core` has no
   font), only their cap height; Later.
-- **Checks while routing** (`route_check::check`, through `Document::route_clash`):
+- **Checks while routing** (`route_check::check`, through `DocCore::route_clash`):
   `Probe`s (a track leg, a via) against other nets' pads, tracks and vias (zone fills
   make room themselves), keepouts forbidding tracks / vias, and the board outline
   (clearance to the edge, inside). Copper at the leg's start is never a clash, nor at its
@@ -590,9 +610,9 @@ things to do **later**.
   that reaches is taken; otherwise the leg stops short on the first walk as before
   (binary search). Gotcha: a line's ends never move, so a dangling track whose end lies
   in the head's hull can't be pushed and gets hugged.
-- **Drag with shove**: `Document::drag_shove` (the app sets it each frame from the Route
+- **Drag with shove**: `DocCore::drag_shove` (the app sets it each frame from the Route
   tool's mode: Shove only) makes a board drag of tracks and vias only
-  (`ProjectTarget::edit`, `Move` in an undo group) run `Document::move_shoving`: the
+  (`ProjectTarget::edit`, `Move` in an undo group) run `DocCore::move_shoving`: the
   `Move`, then `router::shove_moved` with the tracks and vias the move changed (its
   ChangeSet, so the band's neighbours push too) as the head, against the connectivity
   from before the drag (`drag_base`, cloned once per drag group: each step is a replay
@@ -616,7 +636,7 @@ things to do **later**.
     router's head a via (`router::shove_leg`, it pushes and stops short with the end),
     and `router::check_via` checks what can't be pushed (everything in the other modes;
     Highlight adds a via probe to the leg's). The click commits leg + `AddVia` with the
-    preview's pushes in one undo step (`Document::commit_route` takes commands) and
+    preview's pushes in one undo step (`DocCore::commit_route` takes commands) and
     switches the layer; ending on copper drops the via. Ghost: `PcbGhost::Via` at the
     leg's end.
   - Leg start: adds a via at the track's end at once (shoving in Shove mode, one undo
@@ -657,7 +677,7 @@ things to do **later**.
   forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
   and a click adds up to there and goes on. Shove's pushes are real edits, a *route
-  preview* in `Document` (`set_route_preview` / `clear_route_preview` /
+  preview* in `DocCore` (`set_route_preview` / `clear_route_preview` /
   `commit_route` / `drop_route_preview`): an undo group retracted before each step,
   with the board connectivity from before the edits kept (`route_copper`,
   `route_base`, `route_revision` for cache keys), so snapping and routing never see the
@@ -713,7 +733,7 @@ things to do **later**.
 - `SetComponent` refuses an empty or already used reference (except ones ending in `?`,
   which annotation numbers later).
 - **Slow rebuilds wait:** when connectivity (or redrawing library users) took over 4 ms
-  (`Document::slow`), it is deferred during a drag and caught up afterwards.
+  (`DocCore::slow`), it is deferred during a drag and caught up afterwards.
 
 ## Gerber export (`gerber`)
 
@@ -725,7 +745,7 @@ things to do **later**.
   replaces `<project>/output/gerber/` and `output/assembly/`, writes
   `output/<name>-gerber.zip` (own minimal zip writer, fixed dates; the job file is in
   it) and `export.json` (`Manifest`: files and assembly files with kinds and labels,
-  and `design_hash` of board + schematic + library, for "outdated"). `Document::export_gerber`
+  and `design_hash` of board + schematic + library, for "outdated"). `view::export::gerber`
   refills, runs DRC (violations are warnings) and needs a saved project and an outline.
   Dashed outlines are written as their dashes (`Shape::dashes`, a draw or arc each; a
   dot is a zero-length draw).
@@ -779,7 +799,7 @@ things to do **later**.
   parallel tests aren't touched, with only junction dots of the connectivity
   (`View::set_junctions`: no unconnected rings, findings or overlays) and the user layers
   (`View::drawing`). A sheet without page gets its drawing's bounds and a margin.
-  `Document::export_schematic_pdf`, File menu, MCP `export_schematic_pdf`, CLI
+  `view::export::schematic_pdf`, File menu, MCP `export_schematic_pdf`, CLI
   `export-schematic-pdf`. Checked with PDFKit renders (no PDF tools in the repo).
 - **Reader** (`gerber::reader`): Gerber X2 / RS-274X and Excellon into primitives in nm
   (circles, round lines, rotated round rects, polygons; arcs become segments). Macros
@@ -842,7 +862,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   from the setup as it is now: `AddAnalysis`, `SetAnalysis`, `RemoveAnalysis`,
   `SetProbes`, `SetSimCircuit` (`SimCircuit`: ground, supplies, temperature, extra
   lines) and `SetTuneRows`; `SetSimulation` replaces all of it. The forms edit a copy:
-  `Document::set_simulation(after)` runs `Command::simulation_edits(before, after)`,
+  `DocCore::set_simulation(after)` runs `Command::simulation_edits(before, after)`,
   the commands for what differs, as one undo step (analyses in another order: one
   `SetSimulation`), so a probe toggle doesn't write back the rest. `check_simulation`
   refuses duplicate ids or names, empty names and bad ranges. It doesn't look at what
@@ -1011,7 +1031,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `NodeId::Simulations` node below the PCB, a `NodeId::Analysis(id)` per analysis in
   setup order (no reordering). Add simulation is an `Entry::Sub` (on the node and the
   header's +); rename (name dialog, `Naming::Analysis`), duplicate (right after,
-  `sim_ui::duplicate`) and delete are one setup edit each (`Document::set_simulation`). Rows show
+  `sim_ui::duplicate`) and delete are one setup edit each (`DocCore::set_simulation`). Rows show
   `SimPanel::tree_detail`: progress, "queued", the failed attempt's error count
   (`SimPanel::failed`, per analysis: the session keeps only the last attempt),
   "outdated". Staleness for all analyses is `check_stale`: at most once a second
@@ -1047,7 +1067,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   box's width measured the last frame), the signal column the rest of
   `fields::form_width`, names truncated; an egui grid gave its cells more than asked and
   ran past the panel. Every edit is the
-  commands for what changed (`Document::set_simulation`); value fields (`SiFields`) keep text that doesn't parse (red, not
+  commands for what changed (`DocCore::set_simulation`); value fields (`SiFields`) keep text that doesn't parse (red, not
   committed). ngspice is
   looked for once (when the panel shows or on Run; `SimPanel::engine`) and again when
   a setting changes; the Settings page caches its own lookup per `EngineSettings` and
@@ -1126,7 +1146,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   nets and pins with colours, voltage tags, two-pin currents as (symbol, pin the
   current enters, text), `dim`, hovered net/pin) is built by `SimPanel::overlay`
   (cached on revision, run, probe analysis, hover and theme) and handed to
-  `Document::set_sim_overlay`, which redraws each sheet's `SIM_ITEM` on change, with
+  `ViewSet::set_sim_overlay`, which redraws each sheet's `SIM_ITEM` on change, with
   the connectivity and on restyle. Probes and values go on the schematic's
   "Simulation" layer (in the layer menu, so its visibility is saved with the
   workspace; `View::drawing` leaves it out of prints), hover marks on the hover layer. Everything shows only while the panel or tab is
@@ -1332,7 +1352,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   leave out the fill layer and cover bodies with a translucent rectangle instead. An R*-tree does hit testing (thin
   beats body, small body beats large) and box selection. `ItemView` does the same for a
   single symbol or footprint.
-- Layer focus (`LayerFocus`: All, Faded (default), Only; `Document::set_layer_focus`,
+- Layer focus (`LayerFocus`: All, Faded (default), Only; `ViewSet::set_layer_focus`,
   `PcbSettings::layer_focus`, saved per project in `Workspace::layer_focus`): with Faded,
   inactive copper layers (with their track net names) and the opposite side's technical
   layers (both sides when an inner layer is active) fade to `INACTIVE_COPPER_OPACITY`;
@@ -1377,11 +1397,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Library edits redraw only their users (`View::users_of`): symbols depend on symbol,
   part and the component's footprint (pad names); footprints on footprint and part.
   Edits that don't change drawing (name, prefix…) redraw nothing.
-- `Document` = editor + folder + a view per sheet + the board view. `changed` adds or
-  drops sheet views when sheets come and go (commands, undo); `view(id)` of a missing
-  sheet returns an empty view. `LibraryDoc` wraps a document whose
-  project holds only a library; the Project Library's `LibraryDoc` wraps the project
-  document itself (one undo history).
+- A `ViewSet` has a view per sheet and the board view. `sync` adds or drops sheet views
+  when sheets come and go (commands, undo); `view(core, id)` of a missing sheet returns
+  an empty view. `LibraryDoc` wraps a `DocCore` whose project holds only a library (it
+  has no views: `ItemView`s draw its items); the Project Library's `LibraryDoc` wraps
+  the project's core itself (one undo history).
 - **Snapping keys** (`SnapKeys`, set by the app every frame from the modifiers via
   `canvas::snap_keys`, on `Interaction::keys`, `PcbPlacer::keys`, `GerberPane::keys`):
   Shift the fine grid (`Interaction::fine`, per editor in the grid menu, shared by the
@@ -1533,9 +1553,11 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   indices, `TextTarget` says what a commit changes) is GUI-independent; `geometry`
   maps the font layout (`font::caret_positions`, `line_origins`, y-up local coordinates
   rotated about the anchor) to world quads for the frame, selection and caret, and
-  `index_at` back. `Document` holds the one edit (`EditSite`: a view, or an `Item` of a
-  library editor, whose `ItemView` pulls `Document::item_text_edit` each frame) and
-  draws it where the text is. The original isn't drawn meanwhile (`View::hide_text_of`,
+  `index_at` back. A `ViewSet` holds the one edit of its views (`text_edit`,
+  `begin_text_edit`, `commit_text_edit(core)`) and draws it where the text is; a library
+  editor's tab holds its own (`text_edit::ItemTextEdit` in `ItemTab`, drawn by its
+  `ItemView::set_text_edit`). Both commit by running `TextEdit::commit`'s command on the
+  core; the app's `PcbApp::editing` finds the one being typed into (`Editing`). The original isn't drawn meanwhile (`View::hide_text_of`,
   `ItemView::hide_text_of`: `Painter::hide_text` leaves out the object's first hit
   text), since the edit's frame only covers the new text, which may be shorter.
   The edit's shape comes from what the painter recorded (`Painter::texts`, via
@@ -1580,7 +1602,7 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `GerberView` method that draws opens its editor's scope, so callers needn't; code
   outside them that bakes colours (text edits started by tools, `SimPanel::overlay`)
   uses `with_editor`. `layer_color` reads the theme in effect, so a light board in a dark
-  app gets the light theme's layer colours. `Document::restyle_editor` rebuilds one
+  app gets the light theme's layer colours. `ViewSet::restyle_editor` rebuilds one
   editor's views with their overlays (`restyle` both, and only then drops the pending
   library redraws); `ItemView::sync` redraws by itself when its theme changed (its
   drawn key is revision and theme). Gotcha: the chrome colours (`app/src/theme.rs`)
@@ -1937,8 +1959,8 @@ and it is tested without a window. Several windows of a project will share one s
 several projects are several sessions: nothing in here may be per window (cameras,
 selections, tabs, panel state) or reach for egui.
 
-- `Session`: `project` (the project's `LibraryDoc`: its document, edited as the Project
-  Library; `doc()` / `doc_mut()`) and `libraries` (`Libraries` of `Lib {key, doc}`: the
+- `Session`: `project` (the project's `LibraryDoc`: its `DocCore`, edited as the Project
+  Library; `doc()` / `doc_mut()`; no views, those are a window's) and `libraries` (`Libraries` of `Lib {key, doc}`: the
   built-in library first, the project's library files and unsaved ones, `missing`,
   `sync` after `view::project_libs`). A library's key stays while it is loaded; shells
   keep their own state by it. `mcp::HeadlessHost` holds a `session` and the app does
@@ -2490,7 +2512,7 @@ selections, tabs, panel state) or reach for egui.
   undone) or replaced, and goes on a clean quit (`on_exit`). The app holds an exclusive
   lock on the slot's `lock` file (`File::try_lock`) while it runs; the OS lets go when it
   crashes, so unlocked slots are what `left_over` offers at start and when opening their
-  project (Restore / Discard / Later). Restore opens the copy with `Document::mark_unsaved`
+  project (Restore / Discard / Later). Restore opens the copy with `DocCore::mark_unsaved`
   and its folder, if it still exists; the copy then moves to this app's slot. Scripted
   runs keep copies only with `PCB_DESIGNER_CONFIG`.
 - **Native file dialogs** (`file_dialog.rs`) never block the frame. A blocking
@@ -2980,11 +3002,6 @@ defers.
 - The rest of the GUI-free session layer ("Session (`session`)" has what is there),
   before the two entries above (several windows, several projects). In the order it
   pays off:
-  - The session holds the project as a `DocCore` and each window its `ViewSet` (the
-    split is there: "Commands, undo and sync"). Today `Session::project` is still a
-    `Document` (core plus one set, drawn on demand), so a second window has nowhere to
-    put its own set. What `Document` does beyond core and set moves with it: the
-    in-place text edit's commit, `ProjectTarget`, the Gerber and PDF exports.
   - What a window edits with is already GUI-free and in one place each, but owned by
     `PcbApp`: the panes (`Panes`: per view a canvas and its `Interaction`), the placing
     tools (`SchPlacer`, `PcbPlacer`: one each today, so two windows would share a

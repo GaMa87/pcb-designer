@@ -63,7 +63,7 @@ fn main() {
 
     println!(
         "  schematic {} prims, board {} prims",
-        doc.schematic().scene.instance_count(),
+        doc.view(doc.root()).scene.instance_count(),
         doc.view(view::ViewId::Board).scene.instance_count()
     );
 
@@ -123,7 +123,7 @@ fn main() {
     let mut hits = 0;
     for i in 0..1000 {
         let p = Point::mm((i % 100) as f64 * 20.32 + 3.0, (i / 10) as f64 * 1.3);
-        hits += doc.schematic().hit(doc.project(), p, mm(0.3)).is_some() as usize;
+        hits += doc.view(doc.root()).hit(doc.project(), p, mm(0.3)).is_some() as usize;
     }
     println!("hit test: {:.4} ms each ({hits} hits / 1000)", t.elapsed().as_secs_f64());
 

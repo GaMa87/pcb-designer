@@ -47,7 +47,7 @@ fn main() {
     if gerber {
         let tmp = std::env::temp_dir().join(format!("render_board_{}", std::process::id()));
         host.session.project.doc.save_as(&tmp).expect("save");
-        host.session.project.doc.export_gerber().expect("export");
+        view::export::gerber(&mut host.session.project.doc).expect("export");
         let mut gv = view::GerberView::load(&view::gerber::gerber_dir(&tmp)).expect("load");
         let layers: Vec<String> = args.iter().skip(3).cloned().collect();
         if !layers.is_empty() {
@@ -61,7 +61,7 @@ fn main() {
         println!("wrote {out}");
         return;
     }
-    let scene = &mut host.session.project.doc.view_mut(ViewId::Board).scene;
+    let scene = &mut host.views.view_mut(&host.session.project.doc, ViewId::Board).scene;
     for i in 0..scene.layer_count() as u16 {
         if shown.contains(&scene.layer(i).name) {
             scene.layer_mut(i).visible = true;

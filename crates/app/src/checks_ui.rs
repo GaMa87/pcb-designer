@@ -5,7 +5,7 @@
 use editor_core::Command;
 use egui::{Sense, vec2};
 use model::*;
-use view::Document;
+use view::DocCore;
 
 use crate::fields::{grid, label};
 use crate::theme;
@@ -51,7 +51,7 @@ fn severity_combo(ui: &mut egui::Ui, salt: &str, current: Severity) -> Option<Se
     out
 }
 
-fn run(doc: &mut Document, cmd: Command, message: &mut Option<String>) {
+fn run(doc: &mut DocCore, cmd: Command, message: &mut Option<String>) {
     if let Err(e) = doc.execute(cmd) {
         *message = Some(e.to_string());
     }
@@ -73,7 +73,7 @@ fn short(k: PinKind) -> &'static str {
 }
 
 /// The Schematic setup panel.
-pub fn schematic_setup(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+pub fn schematic_setup(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     let mut erc = doc.project().schematic.erc.clone();
     let before = erc.clone();
     crate::fields::section(
@@ -175,7 +175,7 @@ fn matrix(ui: &mut egui::Ui, erc: &mut ErcSettings) {
 }
 
 /// The DRC severities (a section of Board setup).
-pub fn drc_severities(ui: &mut egui::Ui, doc: &mut Document, message: &mut Option<String>) {
+pub fn drc_severities(ui: &mut egui::Ui, doc: &mut DocCore, message: &mut Option<String>) {
     let mut drc = doc.project().board.drc.clone();
     let before = drc.clone();
     crate::fields::section(ui, "Design rule check", None);

@@ -14,7 +14,7 @@ use egui::{RichText, Ui};
 use model::*;
 use rustc_hash::FxHashMap;
 use sim::{Level, Outcome};
-use view::Document;
+use view::DocCore;
 use view::sim_overlay::{ProbeTarget, SimOverlay};
 
 use crate::fields::{fill, grid, hint, label};
@@ -166,7 +166,7 @@ impl SimPanel {
     }
 
     /// Adds a probe to or removes it from the probe analysis (one `SetSimulation`).
-    pub fn toggle_probe(&self, doc: &mut Document, probe: Probe) -> Result<(), String> {
+    pub fn toggle_probe(&self, doc: &mut DocCore, probe: Probe) -> Result<(), String> {
         let mut setup = doc.project().schematic.simulation.clone();
         let Some(id) = self.probe_analysis(&setup).map(|a| a.id) else {
             return Err("Add a transient, AC or DC sweep analysis to probe".into());
@@ -177,7 +177,7 @@ impl SimPanel {
     }
 
     /// Removes the probe at `index` of `analysis`.
-    pub fn remove_probe(doc: &mut Document, analysis: Id, index: usize) -> Result<(), String> {
+    pub fn remove_probe(doc: &mut DocCore, analysis: Id, index: usize) -> Result<(), String> {
         let mut setup = doc.project().schematic.simulation.clone();
         let Some(a) = setup.analyses.iter_mut().find(|a| a.id == analysis) else { return Ok(()) };
         if index >= a.probes.len() {
@@ -188,7 +188,7 @@ impl SimPanel {
     }
 
     /// Shows voltage probe `index` of `analysis` as a logic level (`on`) or a voltage.
-    pub fn set_probe_logic(doc: &mut Document, analysis: Id, index: usize, on: bool) -> Result<(), String> {
+    pub fn set_probe_logic(doc: &mut DocCore, analysis: Id, index: usize, on: bool) -> Result<(), String> {
         let mut setup = doc.project().schematic.simulation.clone();
         let Some(a) = setup.analyses.iter_mut().find(|a| a.id == analysis) else { return Ok(()) };
         let Some(Probe::Voltage { logic, .. }) = a.probes.get_mut(index) else { return Ok(()) };
@@ -200,7 +200,7 @@ impl SimPanel {
     }
 
     /// Whether `target` is probed in the probe analysis.
-    pub fn is_probed(&self, doc: &Document, target: &ProbeTarget) -> bool {
+    pub fn is_probed(&self, doc: &DocCore, target: &ProbeTarget) -> bool {
         let conn = doc.connectivity();
         let sig = sim::plot::Signal::of_probe(&target.probe(), conn);
         self.probe_analysis(&doc.project().schematic.simulation)
@@ -403,7 +403,7 @@ impl SimPanel {
 
     /// Ground, supplies, temperature and extra lines (for every analysis), and the netlist
     /// and log.
-    fn circuit_grid(&mut self, ui: &mut Ui, setup: &mut Simulation, doc: &Document, act: &mut Option<SimAct>) {
+    fn circuit_grid(&mut self, ui: &mut Ui, setup: &mut Simulation, doc: &DocCore, act: &mut Option<SimAct>) {
         {
             let mut nets: Vec<String> = doc.connectivity().netlist().map(|n| n.name.clone()).collect();
             nets.sort_by(|a, b| natural_cmp(a, b));
@@ -584,7 +584,7 @@ impl<'r> SimUi<'r> {
 
     /// Per frame: collects a finished run: `Ok(sweep)` when it worked (a sweep: it has a
     /// plot), else a status line. Answers an agent's run that ended.
-    pub fn poll(&mut self, doc: &Document) -> Option<Result<bool, String>> {
+    pub fn poll(&mut self, doc: &DocCore) -> Option<Result<bool, String>> {
         let setup = &doc.project().schematic.simulation;
         self.state.plots.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
         self.state.spectra.retain(|id, _| setup.analyses.iter().any(|a| a.id == *id));
@@ -611,7 +611,7 @@ impl<'r> SimUi<'r> {
     /// analysis' probes in their trace colours, the operating point's voltages and the
     /// currents of two-pin parts, the hovered target, and the controls of switches and
     /// potentiometers.
-    pub fn overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
+    pub fn overlay(&mut self, doc: &DocCore, shown: bool) -> SimOverlay {
         let mut o = self.values_overlay(doc, shown);
         if shown {
             o.controls = self.controls(doc);
@@ -621,7 +621,7 @@ impl<'r> SimUi<'r> {
 
     /// The controls of switches and potentiometers at their settings: dragged, tuned,
     /// else the component's.
-    fn controls(&mut self, doc: &Document) -> Vec<view::sim_overlay::Control> {
+    fn controls(&mut self, doc: &DocCore) -> Vec<view::sim_overlay::Control> {
         let project = doc.project();
         if self.state.controlled.as_ref().is_none_or(|(r, _)| *r != doc.revision) {
             let list = project
@@ -651,7 +651,7 @@ impl<'r> SimUi<'r> {
 
     /// Sets a switch or potentiometer on the schematic: writes it into the component
     /// (one undo step) and forgets its tuned value and drag.
-    pub fn set_control(&mut self, doc: &mut Document, component: Id, kind: SimControl, v: f64) -> Result<(), String> {
+    pub fn set_control(&mut self, doc: &mut DocCore, component: Id, kind: SimControl, v: f64) -> Result<(), String> {
         self.runner.control_drag = None;
         let param = TuneParam::Param { component, name: kind.param().into() };
         self.runner.tuner.forget(&param);
@@ -665,7 +665,7 @@ impl<'r> SimUi<'r> {
         doc.execute(Command::Update { objects: vec![Object::Component(c)] }).map(|_| ()).map_err(|e| e.to_string())
     }
 
-    fn values_overlay(&mut self, doc: &Document, shown: bool) -> SimOverlay {
+    fn values_overlay(&mut self, doc: &DocCore, shown: bool) -> SimOverlay {
         // Its colours are the schematic's.
         let _theme = view::style::scope(view::style::Editor::Schematic);
         let setup = &doc.project().schematic.simulation;
@@ -748,7 +748,7 @@ impl<'r> SimUi<'r> {
     /// The tuner changed a value: runs the tab's analysis with it, or once the run going
     /// ends. Quiet when ngspice is missing (the panel says so) or the netlist has errors
     /// (the panel's problems show them).
-    pub fn tune_run(&mut self, doc: &mut Document, engine: &sim::EngineSettings) {
+    pub fn tune_run(&mut self, doc: &mut DocCore, engine: &sim::EngineSettings) {
         let setup = &doc.project().schematic.simulation;
         let Some(id) = self.state.current(setup).or_else(|| self.values_analysis(setup)).map(|a| a.id) else { return };
         if self.runner.session.running().is_some() {
@@ -783,7 +783,7 @@ impl<'r> SimUi<'r> {
     /// Starts an agent's run; [`poll`](Self::poll) answers it when it ends.
     pub fn start_agent(
         &mut self,
-        doc: &Document,
+        doc: &DocCore,
         job: mcp::simulation::SimJob,
         reply: mcp::host::Responder,
         engine: &sim::EngineSettings,
@@ -823,7 +823,7 @@ impl<'r> SimUi<'r> {
     pub fn ui(
         &mut self,
         ui: &mut Ui,
-        doc: &mut Document,
+        doc: &mut DocCore,
         circuit: bool,
         message: &mut Option<String>,
     ) -> Option<SimAct> {
@@ -936,7 +936,7 @@ impl<'r> SimUi<'r> {
     /// The last result of `a`: its signals, to plot (and show as logic) in a sweep, with
     /// their values in an operating point. Fits the panel's width: the signal column
     /// takes what the others leave, its names truncated.
-    fn results_ui(&mut self, ui: &mut Ui, doc: &Document, a: &Analysis, act: &mut Option<SimAct>) -> Option<RowEdit> {
+    fn results_ui(&mut self, ui: &mut Ui, doc: &DocCore, a: &Analysis, act: &mut Option<SimAct>) -> Option<RowEdit> {
         let overrides = self.runner.overrides(doc.project(), a);
         let stale = self.runner.session.is_stale(doc.project(), doc.connectivity(), a, &overrides, doc.revision);
         // A run going shows its points so far (backends that stream).
@@ -1222,7 +1222,7 @@ impl<'r> SimUi<'r> {
     }
 
     /// The netlist and log window.
-    pub fn window_ui(&mut self, ctx: &egui::Context, doc: &Document) {
+    pub fn window_ui(&mut self, ctx: &egui::Context, doc: &DocCore) {
         if !self.state.window {
             return;
         }

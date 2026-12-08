@@ -16,7 +16,7 @@ pub use kicad_libs::KicadLibraries;
 pub use libraries::{Lib, Libraries};
 pub use sim_runner::SimRunner;
 
-use view::{Document, LibraryDoc};
+use view::{DocCore, LibraryDoc};
 
 /// One open project: its document and the libraries loaded with it. Nothing in here is
 /// per window.
@@ -33,13 +33,13 @@ pub struct Session {
 impl Session {
     /// A session of `doc`, with the built-in library and the project's library files
     /// loaded.
-    pub fn new(doc: Document) -> Self {
+    pub fn new(doc: DocCore) -> Self {
         Session::with_builtin(doc, LibraryDoc::builtin())
     }
 
     /// [`Session::new`] with `builtin` as the built-in library (the app's isn't read-only
     /// as a document: its editors refuse edits and offer to save a copy).
-    pub fn with_builtin(doc: Document, builtin: LibraryDoc) -> Self {
+    pub fn with_builtin(doc: DocCore, builtin: LibraryDoc) -> Self {
         let mut session = Session {
             project: LibraryDoc { doc, path: None },
             libraries: Libraries::default(),
@@ -50,11 +50,11 @@ impl Session {
         session
     }
 
-    pub fn doc(&self) -> &Document {
+    pub fn doc(&self) -> &DocCore {
         &self.project.doc
     }
 
-    pub fn doc_mut(&mut self) -> &mut Document {
+    pub fn doc_mut(&mut self) -> &mut DocCore {
         &mut self.project.doc
     }
 
@@ -66,7 +66,7 @@ impl Session {
     }
 
     /// Replace the project (another one was opened): the libraries follow its list.
-    pub fn replace_project(&mut self, doc: Document) -> Vec<Lib> {
+    pub fn replace_project(&mut self, doc: DocCore) -> Vec<Lib> {
         self.project = LibraryDoc { doc, path: None };
         self.sim.clear();
         self.libraries.resync();
@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn a_session_loads_the_builtin_library_and_keeps_keys() {
-        let mut s = Session::new(Document::new(model::Project::new("p")));
+        let mut s = Session::new(DocCore::new(model::Project::new("p")));
         assert_eq!(s.libraries.len(), 1);
         assert!(s.libraries[0].doc.is_builtin());
         let key = s.libraries.add(LibraryDoc::new(model::Library::new("Mine")));

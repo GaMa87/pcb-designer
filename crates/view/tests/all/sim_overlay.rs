@@ -23,7 +23,7 @@ fn wires_probe_their_net_and_pin_bodies_their_current() {
     let view = doc.view(view::ViewId::Sheet(w.sheet));
     let mid = Point::new((w.a.x + w.b.x) / 2, (w.a.y + w.b.y) / 2);
     let net = conn.net_of(ObjectId::Wire(w.id)).unwrap().name.clone();
-    assert_eq!(probe_target(p, conn, view, mid, tol, false), Some(ProbeTarget::Net { net, at: ObjectId::Wire(w.id) }));
+    assert_eq!(probe_target(p, conn, &view, mid, tol, false), Some(ProbeTarget::Net { net, at: ObjectId::Wire(w.id) }));
 
     // The middle of a pin: the current into it; its end is not the pin.
     let r1 = symbol(&doc, "R1");
@@ -32,18 +32,18 @@ fn wires_probe_their_net_and_pin_bodies_their_current() {
     let t = r1.transform();
     let (a, b) = (t.point(pin.pos), t.point(pin.inner_end()));
     let middle = Point::new((a.x + b.x) / 2, (a.y + b.y) / 2);
-    let target = probe_target(p, conn, view, middle, tol, false).unwrap();
+    let target = probe_target(p, conn, &view, middle, tol, false).unwrap();
     assert_eq!(target, ProbeTarget::Pin { symbol: r1.id, pin: pin.id });
     assert_eq!(target.describe(p), format!("Current into R1 pin {}", pin.name));
-    assert!(!matches!(probe_target(p, conn, view, a, tol, false), Some(ProbeTarget::Pin { .. })));
+    assert!(!matches!(probe_target(p, conn, &view, a, tol, false), Some(ProbeTarget::Pin { .. })));
     assert_eq!(pin_positions(p, r1.id).iter().find(|q| q.0 == pin.id).unwrap().2, a);
 
     // Alt: the part under the pointer, its power; nothing off the parts.
-    let part = probe_target(p, conn, view, middle, tol, true).unwrap();
+    let part = probe_target(p, conn, &view, middle, tol, true).unwrap();
     assert_eq!(part, ProbeTarget::Part { component: r1.component });
     assert_eq!(part.describe(p), "Power of R1");
     assert_eq!(part.probe(), Probe::Power { component: r1.component });
-    assert_eq!(probe_target(p, conn, view, Point::mm(-500.0, -500.0), tol, true), None);
+    assert_eq!(probe_target(p, conn, &view, Point::mm(-500.0, -500.0), tol, true), None);
 }
 
 #[test]
@@ -186,6 +186,7 @@ fn controls_sit_by_their_part_and_take_clicks() {
     assert_eq!(area.value_at(Point::new(a - 5_000_000, mid.y)), 0.0);
     assert_eq!(area.value_at(Point::new(b + 5_000_000, mid.y)), 1.0);
     assert!((area.value_at(Point::new((a + b) / 2, mid.y)) - 0.5).abs() < 1e-6);
+    drop(v);
 
     // A switch: no track; gone with the overlay.
     doc.set_sim_overlay(SimOverlay {
