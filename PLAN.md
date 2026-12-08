@@ -923,7 +923,16 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   voltage inside a part number (`BZT52C3V3` → 3.3) for `${VALUE}` parameters. Current
   probes insert a 0 V `VSENSE_…` in series with the pin; an operating point does so on
   every pin of every device (cheap there, and a sweep keeps its few probes), so its
-  netlist differs from a sweep's. `Netlist::pins` lists every simulated pin
+  netlist differs from a sweep's. Sensing every pin in sweeps too would make the probes
+  pure view state (ticking one would need no run and couldn't make a run stale), and
+  was measured on the amplifier example (26 parts, 49 pins; its transient has 10201
+  points): 107 ms as it is, 264 ms with every pin sensed (115 vectors kept instead of
+  17), so 2.5 times; the frequency response 3.5 against 4.3 ms. ngspice's own
+  `.options savecurrents` costs less (142 ms) but fails in AC analyses ("vector
+  @c1[i] is not available") and has no currents for a subcircuit's pins. So the probes
+  stay part of the netlist, with what makes up for it (`Finished::probes`,
+  `with_probes`): the tuner reruns transients while a slider is dragged, and that is
+  where 2.5 times would be felt. `Netlist::pins` lists every simulated pin
   (`DevicePin`: component, refdes, symbol, pin, key, outer node) for labels (`I(R1.1)`)
   and the device table. Supplies are `VSUPPLY_…` to ground: the setup's, then
   `automatic_supplies` (power port nets that `unpowered_nets` finds without a voltage
