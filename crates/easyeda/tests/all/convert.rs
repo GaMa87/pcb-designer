@@ -35,7 +35,8 @@ fn symbols_convert_with_units_pins_and_numbers() {
     let gnd = pin("GND").id;
     let numbers: Vec<&str> = s.numbers.iter().filter(|n| n.1 == gnd).map(|n| n.2.as_str()).collect();
     assert_eq!(numbers, ["3", "4"]);
-    assert!(u.pins.iter().any(|p| p.name == "NC_5") && u.pins.iter().any(|p| p.name == "NC_6"));
+    // A repeated name: the first keeps it, the others get their number (as KiCad's do).
+    assert!(u.pins.iter().any(|p| p.name == "NC") && u.pins.iter().any(|p| p.name == "NC_6"));
     for p in u.pins.iter() {
         assert_eq!((p.pos.x % mm(2.54), p.pos.y % mm(2.54)), (0, 0), "{} on the grid", p.name);
     }

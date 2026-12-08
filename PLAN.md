@@ -1940,6 +1940,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   mil units, y up; records after a `PART` are a unit; `PIN [id, shown, _, x, y, length,
   rotation (= our direction)]` with `ATTR [id, parent, key, value, key shown, value
   shown]` children `NAME`, `NUMBER`, `Pin Type` (IN, OUT, BI, …; Undefined → passive).
+  Pin names as with the KiCad import and the format 2 migration: a pin without a name
+  takes its number, a repeat on the same spot is stacked onto the first, a repeat
+  elsewhere gets its number (`model::numbered_pin_name`: `NC`, `NC_6`; the first keeps
+  the name).
   Pins sit on a 50 mil grid: each unit moves by its pins' most common offset from the
   100 mil grid. Graphics: `POLY` (a repeated first point closes it), `RECT`, `CIRCLE`,
   `ELLIPSE`, `ARC` (three points), `TEXT`; styles are ignored (outlines, our widths).

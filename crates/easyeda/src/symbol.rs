@@ -76,7 +76,6 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
         };
         // Pins by name: a repeat on the same spot is stacked onto the first.
         let mut stacked: BTreeMap<(String, Point), Id> = BTreeMap::new();
-        let mut taken: BTreeMap<String, usize> = BTreeMap::new();
         let mut pending = Vec::new();
         for r in records {
             match kind(r) {
@@ -116,7 +115,6 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
                         show_pad: number_shown || a.and_then(|a| a.get("NUMBER")).is_none(),
                     };
                     stacked.insert((pin_name.clone(), pos), pin.id);
-                    *taken.entry(pin_name).or_default() += 1;
                     out.numbers.push((u as u32, pin.id, number.clone()));
                     pending.push((pin, number));
                 }
@@ -180,9 +178,11 @@ pub fn convert(text_: &str, code: &str, name: &str) -> Result<ESymbol, String> {
         }
         // Repeated names (not stacked) become NAME_NUMBER.
         for (mut pin, number) in pending {
-            // Every pin of a repeated name gets its number (GND_3, GND_10).
-            if taken.get(&pin.name).is_some_and(|&n| n > 1) {
-                pin.name = model::numbered_pin_name(&pin.name, &number, |n| sym.pins.iter().any(|p| p.name == n));
+            // Names are unique within a symbol: a repeat gets its number appended
+            // (GND_10), the first keeps the name, as with every importer.
+            let taken = |n: &str| sym.pins.iter().any(|p| p.name == n);
+            if taken(&pin.name) {
+                pin.name = model::numbered_pin_name(&pin.name, &number, taken);
             }
             sym.pins.insert(pin);
         }
