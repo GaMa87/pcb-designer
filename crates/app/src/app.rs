@@ -3206,11 +3206,7 @@ impl WindowCtx<'_> {
                 };
                 self.place_part(key, d.part);
                 // Keys (R, X, Esc) go to the canvas, not a panel's list or field.
-                ctx.memory_mut(|m| {
-                    if let Some(id) = m.focused() {
-                        m.surrender_focus(id);
-                    }
-                });
+                canvas::take_keyboard(ctx);
                 if let Some(d) = &mut self.win.part_drag {
                     d.started = Some(view);
                 }

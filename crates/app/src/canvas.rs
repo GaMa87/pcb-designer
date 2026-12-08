@@ -194,6 +194,12 @@ impl Canvas {
     /// mouse wheel and pinch zoom. The primary button is left to the editing tools.
     pub fn ui(&mut self, ui: &mut egui::Ui, scene: &mut Scene) -> egui::Response {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        // A press here is work in this canvas: the keys (undo, the tools') are its, also
+        // when it turns into a drag, after which egui would leave the keyboard with a
+        // panel's widget (it lets go on clicks only).
+        if response.hovered() && ui.input(|i| i.pointer.any_pressed()) {
+            take_keyboard(ui.ctx());
+        }
         self.rect = rect;
         self.viewport = [rect.width() as f64, rect.height() as f64];
         if self.fit_requested && rect.width() > 1.0 {
@@ -421,6 +427,16 @@ impl CallbackTrait for CanvasCallback {
             gpu.draw(&res.renderer, pass, &self.layers);
         }
     }
+}
+
+/// The keyboard leaves whichever widget has it (a list, a field): keys go to the
+/// canvases and the keymap again.
+pub fn take_keyboard(ctx: &egui::Context) {
+    ctx.memory_mut(|m| {
+        if let Some(id) = m.focused() {
+            m.surrender_focus(id);
+        }
+    });
 }
 
 /// Primary-button pointer state over a canvas, in world coordinates, for the editing

@@ -2563,6 +2563,10 @@ selections, tabs, panel state) or reach for egui.
   `PcbApp::focus` (`Project`, `Library(key)`, `Gerber`) picks who takes keys; `active`
   is the project pane and stays meaningful under any focus (paste target, sheet
   worked on). `follow_visible_tabs` (every frame) drops focus from hidden tabs. `works_while_typing` for window-level actions.
+  While an egui widget has the keyboard (a field, the project tree, a list), only those
+  run. egui lets a widget's focus go on a click elsewhere, not on a press that becomes a
+  drag, so a press on a canvas takes the keyboard itself (`canvas::take_keyboard` in
+  `Canvas::ui`): else a part dragged right after a click in the tree can't be undone.
 - **Settings** (`settings.rs`, `PCB_DESIGNER_CONFIG` overrides the folder): theme, unit,
   recent projects, changed key bindings, MCP port and start-on-launch, library cache
   folder, the Settings window's page and size, the most library tabs. The panels, the
