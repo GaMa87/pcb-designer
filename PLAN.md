@@ -180,7 +180,8 @@ things to do **later**.
 - Shared helpers: `natural_cmp` (numbers by value, then case-insensitive, then bytes;
   allocation-free, used for every name sort including netlists) and `Fnv1a` (stored
   hashes: `content_hash`, `design_hash`; `of_json` hashes while serializing).
-  `kicad::kid` is a different, two-lane hash; changing it changes imported ids.
+  `kicad::kid` is `Id::derived` of a path of names: imported ids are stable, and
+  changing how they are derived changes them.
 
 ## Commands, undo and sync (`editor-core`)
 
@@ -3171,6 +3172,55 @@ defers.
     `WindowState` takes the root's place, the root OS window is moved to that window's
     frame, the child viewport closes). Costs a visible swap, and the root has our own
     title bar where the others have the system's.
+- Structure, from the architecture review (none of it changes what the app does,
+  unless said):
+  - One description of what is on each board layer. The painter (`view.rs`), Gerber
+    (`gerber/layers.rs`), the copper for connectivity and DRC (`copper.rs`), DRC's text
+    and width checks, the KiCad export and hit testing each walk the board themselves;
+    pads, field texts and the font's numbers are shared now (`fab::pad_outline`,
+    `Project::placed_field`, the `font` crate). One flattening in `editor-core` (per
+    layer, primitives with their object and net) would end the rest of the drift and
+    make a new board object kind a matter of one place; the painter is incremental per
+    object and has to stay so (10k footprints), which is the hard part. Do it when the
+    next board object kind is planned. On its own, and the one part users would see:
+    copper texts and images are bounding boxes for DRC and connectivity while Gerber
+    writes their outlines (`copper::text_box`, `drawing_copper`); the copper builder
+    can take the glyph outlines from `font` now.
+  - Matches over `Object` / `ObjectId` that end in `_ =>` for "not this kind"
+    (`view.rs`: `draw_object`, `hits`, `Area::of`, `outline_segments`; `handles.rs`;
+    `describe.rs`; `multi.rs`): made exhaustive, the compiler lists the sites for a new
+    kind.
+  - A `Tool` trait in `view` with a state struct per tool, in place of `SchPlacer`,
+    `PcbPlacer` and the item `Placer` (16 methods of the same names with different
+    signatures; `PcbPlacer` is one struct with every tool's state, `click_at` one
+    150-line match); Text, Image, Draw and Measure once, by target. The app's
+    `view_ui` then has one canvas driver. The largest and riskiest item: the tools'
+    tests pin today's API.
+  - One request path from the panels to the app: about 17 small enums (`Action`,
+    `menu::Cmd`, `Deferred`, `Chosen`, `agent::Job`, `project_panel::Act`, `PartsAct`,
+    `NetsAct`, `SimAct`, `PlotAct`, `GerberAct`, `messages::Show`, `ImportAction`, …),
+    "run simulation" arriving by six of them. One enum pushed to a queue, drained once
+    per frame.
+  - The simulation plot is laid out twice: for egui in `app/src/plot_ui.rs` and as a
+    scene in `mcp/src/simulation.rs` (`plot_scene`), which has two of the three y axes
+    (a trace on the third is drawn against the wrong scale in an agent's picture) and
+    no logic lanes. One layout (ticks, lanes, axes, legend) in `session`, painted by
+    both; the schematic's value overlay (`SimUi::values_overlay`) can move with it, so
+    that headless screenshots show simulation values.
+  - Settings replaced whole: `SetDesignRules`, `SetErcSettings`, `SetDrcSettings`,
+    `SetStackup` send the blob (the simulation setup, exclusions and a net's class
+    have granular commands). A `SetSeverity {check, rule, severity}` and net class
+    add / edit / remove, once an agent and the GUI edit them at the same time.
+  - Migrations are per file (`model::io::MIGRATIONS` runs on one file's JSON): a change
+    across files can't be said (the pin-number migration lost current probes that
+    way). A project-level step on the four JSON values after the per-file ones, when
+    the next such change comes.
+  - The KiCad import and export keep separate mapping tables (board layers, footprint
+    layers, pin kinds, label shapes): paired `const [(ours, kicad)]` tables in
+    `kicad/src/common.rs`. The round-trip tests catch most drift.
+  - `gerber` has grown into "outputs": the schematic PDF (`pdf.rs`), the Gerber reader
+    for the viewer, `zip.rs` (also the browser's project archives), BOM and position
+    files. Rename or split when convenient; the layering is fine.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (the `font` crate) has Latin only, so

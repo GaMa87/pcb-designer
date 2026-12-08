@@ -55,6 +55,11 @@ impl Lcsc {
         background::spawn(move || cache.fetch(&client, &code).map_err(|e| e.to_string()))
     }
 
+    /// [`Lcsc::import`], waiting for the parts (call it off the frame).
+    pub fn import_now(&self, codes: &[String]) -> Imported {
+        crate::imports::lcsc_fetch(&self.client, &self.cache, codes)
+    }
+
     /// Parts fetched (through the cache) and converted; those that can't be are errors.
     pub fn import(&self, codes: Vec<String>) -> Job<Imported> {
         let (client, cache) = (self.client.clone(), self.cache.clone());

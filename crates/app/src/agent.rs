@@ -45,19 +45,6 @@ pub struct ActivityEntry {
 /// Most entries the activity log keeps.
 pub const ACTIVITY: usize = 500;
 
-/// `SetCheckSettings { … }` → `set_check_settings`.
-fn tool_name(debug: &str) -> String {
-    let name: String = debug.chars().take_while(|c| c.is_alphanumeric()).collect();
-    let mut out = String::new();
-    for (i, c) in name.chars().enumerate() {
-        if c.is_uppercase() && i > 0 {
-            out.push('_');
-        }
-        out.extend(c.to_lowercase());
-    }
-    out
-}
-
 fn truncated(mut text: String, max: usize) -> String {
     if text.len() > max {
         let mut end = max;
@@ -240,7 +227,7 @@ impl Agent {
             call.reply = reply;
             let description = call.request.describe();
             log::info!("MCP: {description}");
-            let debug = format!("{:#?}", call.request);
+            let (tool, debug) = (call.request.tool(), format!("{:#?}", call.request));
             let revision = host.session.doc().revision;
             let outcome = mcp::handle(call, &mut host);
             let undo = (host.session.doc().revision != revision)
@@ -266,7 +253,7 @@ impl Agent {
             self.activity.push_back(ActivityEntry {
                 seq,
                 at: Instant::now(),
-                tool: tool_name(&debug),
+                tool: tool.to_string(),
                 summary: description,
                 args: truncated(debug, 4000),
                 result,
@@ -440,9 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_names_and_truncation() {
-        assert_eq!(tool_name("SetCheckSettings {\n x: 1 }"), "set_check_settings");
-        assert_eq!(tool_name("Project"), "project");
+    fn truncation() {
         assert_eq!(truncated("äöü".into(), 3), "ä…");
         assert_eq!(truncated("ok".into(), 3), "ok");
     }

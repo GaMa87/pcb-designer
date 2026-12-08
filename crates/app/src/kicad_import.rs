@@ -161,6 +161,7 @@ pub fn lcsc_enabled() -> bool {
 
 /// What LCSC has for a Parts panel search.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub enum LcscMatches {
     /// Waiting for a pause in typing, or for the answer.
     Searching,

@@ -27,8 +27,8 @@ fn cached_parts_import_into_the_project() {
     // No cache folder: refused.
     assert!(reply(|r| host.lcsc_import(job.clone(), r)).unwrap_err().contains("no folder"));
 
-    host.lcsc_cache = Some(dir.path().to_path_buf());
-    host.lcsc_api = Some("http://127.0.0.1:9".into());
+    let unreachable = easyeda::api::Client::new("http://127.0.0.1:9");
+    host.lcsc = Some(session::lcsc::Lcsc::new(unreachable, dir.path().to_path_buf()));
     let imported = reply(|r| host.lcsc_import(job, r)).unwrap();
     assert_eq!(imported["library"], "LCSC import", "{imported}");
     assert_eq!(imported["parts"][0]["lcsc"], "C1", "{imported}");

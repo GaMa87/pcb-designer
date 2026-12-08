@@ -74,9 +74,9 @@ pub enum Request {
         a: editor_core::clearance::Feature,
         b: editor_core::clearance::Feature,
     },
-    /// Gerber and drill files into the project folder.
     /// The schematic as a PDF into the project's output folder.
     ExportSchematicPdf,
+    /// Gerber and drill files into the project folder.
     ExportGerber {
         /// Lay the BOM and position files out for this service (and keep it as the
         /// board's preset).
@@ -95,13 +95,13 @@ pub enum Request {
         view: ViewSpec,
         ids: Vec<ObjectId>,
     },
-    /// Render a view (`target = Some(view)`) or capture the whole window (`None`).
     /// The last Gerber export, read back from disk; `layers`: file names or labels.
     GerberScreenshot {
         layers: Option<Vec<String>>,
         width: u32,
         height: u32,
     },
+    /// Render a view (`target = Some(view)`) or capture the whole window (`None`).
     Screenshot {
         target: Option<ViewSpec>,
         fit: bool,
@@ -277,23 +277,46 @@ impl Request {
         }
     }
 
-    /// Does this request change the document?
-    pub fn modifies(&self) -> bool {
-        matches!(
-            self,
-            Request::ImportParts { .. }
-                | Request::UpdateParts { .. }
-                | Request::Execute { .. }
-                | Request::ExcludeFindings { .. }
-                | Request::SetCheckSettings(_)
-                | Request::Undo
-                | Request::Redo
-                | Request::Save { .. }
-                | Request::KicadImport(_)
-                | Request::LcscImport(_)
-                | Request::ImportKicadProject { .. }
-                | Request::ExportGerber { assembly: Some(_) }
-        ) || matches!(self, Request::Library(r) if r.modifies())
+    /// The name of the tool that sends this request (`server.rs`), as agents and the
+    /// documentation know it.
+    pub fn tool(&self) -> &'static str {
+        match self {
+            Request::Project => "get_project",
+            Request::LibraryParts => "list_library_parts",
+            Request::ImportParts { .. } => "import_parts",
+            Request::UpdateParts { .. } => "update_parts",
+            Request::ListObjects { .. } => "list_objects",
+            Request::GetObjects { .. } => "get_objects",
+            Request::Component { .. } => "get_component",
+            Request::Netlist { .. } => "get_netlist",
+            Request::Routing => "get_routing",
+            Request::Drc { .. } => "run_drc",
+            Request::ExcludeFindings { .. } => "exclude_findings",
+            Request::SetCheckSettings(_) => "set_check_settings",
+            Request::Route { .. } => "route",
+            Request::MeasureClearance { .. } => "measure_clearance",
+            Request::ExportSchematicPdf => "export_schematic_pdf",
+            Request::ExportGerber { .. } => "export_gerber",
+            Request::Execute { .. } => "execute",
+            Request::Undo => "undo",
+            Request::Redo => "redo",
+            Request::GetSelection { .. } => "get_selection",
+            Request::SetSelection { .. } => "set_selection",
+            Request::GerberScreenshot { .. } | Request::Screenshot { .. } | Request::SimulationScreenshot { .. } => {
+                "screenshot"
+            }
+            Request::Save { .. } => "save_project",
+            Request::KicadSearch { .. } => "search_kicad",
+            Request::KicadImport(_) => "import_kicad",
+            Request::LcscSearch { .. } => "search_lcsc",
+            Request::LcscImport(_) => "import_lcsc",
+            Request::KicadDownload { .. } => "download_kicad_libraries",
+            Request::Library(r) => r.tool(),
+            Request::ImportKicadProject { .. } => "import_kicad_project",
+            Request::ExportKicadProject { .. } => "export_kicad_project",
+            Request::Simulate(_) => "simulate",
+            Request::SpiceNetlist { .. } => "get_spice_netlist",
+        }
     }
 }
 

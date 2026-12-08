@@ -57,6 +57,10 @@ async fn agent_session() {
     // Tools and their schemas.
     let tools = client.list_all_tools().await.unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t.name.as_ref()).collect();
+    // Every tool is in the documentation's list, by name.
+    let docs = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/agents.md")).unwrap();
+    let undocumented: Vec<&&str> = names.iter().filter(|n| !docs.contains(&format!("`{n}`"))).collect();
+    assert!(undocumented.is_empty(), "tools missing from docs/agents.md: {undocumented:?}");
     for expected in [
         "get_project",
         "execute",

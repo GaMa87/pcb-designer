@@ -708,6 +708,7 @@ impl Default for Keymap {
 
 impl Keymap {
     /// Parse a keymap (JSON object `{"undo": ["Cmd+Z"], ...}`) on top of the defaults.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         let custom: Keymap = serde_json::from_str(json)?;
         let mut map = Keymap::default();

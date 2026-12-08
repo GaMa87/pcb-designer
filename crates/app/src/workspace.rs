@@ -145,6 +145,7 @@ pub struct Workspace {
 
 /// The window frame saved with the project at `path` (a folder or its
 /// `project.pcbproj`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn window_of(path: &Path) -> Option<crate::settings::WindowState> {
     let dir = if model::fs::is_dir(path) { path } else { path.parent()? };
     Workspace::load(dir)?.window

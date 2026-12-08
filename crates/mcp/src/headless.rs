@@ -6,8 +6,6 @@
 //! go into the named library, else an unsaved "KiCad import" library, and their parts
 //! straight into the project (there is nobody to place them from a library window).
 
-use std::path::PathBuf;
-
 use editor_core::Command;
 use model::{Id, ObjectId};
 use render::gpu::Background;
@@ -27,10 +25,10 @@ pub struct HeadlessHost {
     /// KiCad's libraries: the folders searched, their catalog, downloads (the app has
     /// the same).
     pub kicad: session::KicadLibraries,
-    /// Where fetched LCSC parts are kept (`None`: LCSC parts are refused).
-    pub lcsc_cache: Option<PathBuf>,
-    /// EasyEDA's API (`None`: the real one; tests point it elsewhere).
-    pub lcsc_api: Option<String>,
+    /// LCSC's parts as a source, with the folder fetched parts are kept in (the app has
+    /// the same service). `None`: LCSC parts are refused.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub lcsc: Option<session::lcsc::Lcsc>,
     /// Where ngspice is and how to run it.
     pub engine: sim::EngineSettings,
     /// The simulator (`None`: ngspice's library or executable; tests set a fake).
@@ -49,8 +47,8 @@ impl HeadlessHost {
         HeadlessHost {
             session: session::Session::new(doc.into()),
             kicad: session::KicadLibraries::new(Vec::new(), None),
-            lcsc_cache: None,
-            lcsc_api: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            lcsc: None,
             engine: sim::EngineSettings::default(),
             sim_backend: None,
             interactions: Default::default(),
@@ -109,16 +107,13 @@ impl HeadlessHost {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn lcsc(&self) -> Result<(easyeda::api::Client, easyeda::cache::Cache), String> {
-        let dir = self.lcsc_cache.as_ref().ok_or("no folder to keep LCSC parts in")?;
-        let client = self.lcsc_api.as_deref().map_or_else(easyeda::api::Client::default, easyeda::api::Client::new);
-        Ok((client, easyeda::cache::Cache::new(dir)))
+    fn lcsc(&self) -> Result<&session::lcsc::Lcsc, String> {
+        self.lcsc.as_ref().ok_or_else(|| "no folder to keep LCSC parts in".to_string())
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn import_lcsc(&mut self, job: &crate::host::LcscImport) -> Result<Value, String> {
-        let (client, cache) = self.lcsc()?;
-        let imported = session::imports::lcsc_fetch(&client, &cache, &job.codes);
+        let imported = self.lcsc()?.import_now(&job.codes);
         if imported.parts.is_empty() {
             return Err(if imported.errors.is_empty() {
                 "nothing to import".into()
@@ -226,12 +221,10 @@ impl Host for HeadlessHost {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn lcsc_search(&mut self, query: String, page: u32, reply: Responder) {
-        let result = self.lcsc().and_then(|(client, _)| {
-            client
-                .search(&query, page, easyeda::api::PAGE_SIZE)
-                .map_err(|e| e.to_string())
-                .map(|p| crate::host::lcsc_search_reply(&p, page))
-        });
+        let result = self
+            .lcsc()
+            .and_then(|lcsc| lcsc.search_now(&query, page))
+            .map(|p| crate::host::lcsc_search_reply(&p, page));
         let _ = reply.send(result.map(Reply::Json));
     }
 

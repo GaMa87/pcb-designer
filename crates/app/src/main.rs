@@ -47,9 +47,9 @@
 //! Without a project or an example an empty, unsaved project is opened. `--demo` is
 //! `--example amp`; the examples are `led` and `amp` (a discrete audio amplifier).
 
-// Desktop-only code (command line, files, MCP server) is unused in the browser build;
-// the desktop build still checks for dead code.
-#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+// Desktop-only code the browser build doesn't use is marked where it is
+// (`cfg_attr(target_arch = "wasm32", allow(dead_code))`), so both builds check for
+// dead code.
 // A release build on Windows is a GUI program: started from Explorer it opens no console
 // window. Run from a terminal it attaches to that one for its output
 // (`desktop::attach_console`); debug builds keep their own console.

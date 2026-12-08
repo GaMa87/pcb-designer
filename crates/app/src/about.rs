@@ -31,6 +31,7 @@ enum Update {
     NotChecked,
     #[cfg(not(target_arch = "wasm32"))]
     Checking(crate::background::Job<Result<Release, String>>),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     Done(Result<Release, String>),
 }
 
@@ -185,6 +186,7 @@ fn latest_release() -> Result<Release, String> {
 }
 
 /// The tag and page of GitHub's JSON for a release.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub fn parse_release(json: &str) -> Result<Release, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let field = |name: &str| v.get(name).and_then(|s| s.as_str()).map(str::to_string);

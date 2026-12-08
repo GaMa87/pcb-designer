@@ -57,6 +57,7 @@ use crate::units::{self, GridKind};
 use crate::workspace::{self, ItemRef, ItemState, LibRef, TabRef, TreeRef, ViewState, Workspace};
 use view::sim_overlay::{self, ProbeTarget};
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub enum Startup {
     Open(PathBuf),
     /// Import a KiCad project (`.kicad_pro`) as a new, unsaved project.

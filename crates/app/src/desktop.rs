@@ -381,7 +381,8 @@ fn run_stdio(startup: Startup, kicad_paths: Vec<std::path::PathBuf>) -> Result<(
     let settings = settings::Settings::load();
     host.kicad.set_root(settings.kicad_dir());
     // Without a cache folder, LCSC requests are refused (also when they are turned off).
-    host.lcsc_cache = settings.lcsc_cache().filter(|_| !settings.no_lcsc);
+    let cache = settings.lcsc_cache().filter(|_| !settings.no_lcsc);
+    host.lcsc = cache.map(|dir| session::lcsc::Lcsc::new(easyeda::api::Client::default(), dir));
     host.engine = settings.engine();
     let folders: Vec<_> = settings.kicad_folders.iter().cloned().chain(kicad_paths).collect();
     host.kicad.set_folders(&folders);

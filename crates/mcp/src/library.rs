@@ -60,15 +60,18 @@ impl LibraryRequest {
         }
     }
 
-    pub fn modifies(&self) -> bool {
-        matches!(
-            self,
-            LibraryRequest::Create { .. }
-                | LibraryRequest::Open { .. }
-                | LibraryRequest::Edit { .. }
-                | LibraryRequest::Save { .. }
-                | LibraryRequest::Remove { .. }
-        )
+    /// The name of the tool that sends this request.
+    pub fn tool(&self) -> &'static str {
+        match self {
+            LibraryRequest::List => "list_libraries",
+            LibraryRequest::Create { .. } => "create_library",
+            LibraryRequest::Open { .. } => "open_library",
+            LibraryRequest::Get { .. } => "get_library_items",
+            LibraryRequest::Edit { .. } => "edit_library",
+            LibraryRequest::Save { .. } => "save_library",
+            LibraryRequest::Remove { .. } => "remove_library",
+            LibraryRequest::Render { .. } => "render_library_item",
+        }
     }
 }
 

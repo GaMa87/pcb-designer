@@ -284,6 +284,7 @@ impl Settings {
     }
 
     /// Where fetched LCSC parts are kept.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn lcsc_cache(&self) -> Option<PathBuf> {
         self.library_cache().map(|d| d.join("lcsc"))
     }
