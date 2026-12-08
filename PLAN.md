@@ -2029,25 +2029,58 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 
 ## Windows of a project
 
-- `PcbApp { app: AppState, proj: ProjectState, win: WindowState, more: Vec<WindowState> }`:
-  what the process has once (settings, keymap, agent server, KiCad and LCSC services,
-  native menu, dev script), the open project (session, outputs, recovery slot,
-  remembered tool settings), and its windows: `win` is the first (the root viewport),
-  `more` the others. A new field goes where "would two windows of one project disagree
-  about it?" says.
+- `PcbApp { shared: Arc<Mutex<Shared { app: AppState, proj: ProjectState }>>, win:
+  WindowState, more: Vec<Arc<Mutex<OtherWindow>>> }`: what the process has once
+  (settings, keymap, agent server, KiCad and LCSC services, native menu, dev script),
+  the open project (session, outputs, recovery slot, remembered tool settings), and its
+  windows: `win` is the first (the root viewport), `more` the others. A new field goes
+  where "would two windows of one project disagree about it?" says.
+- Each other window is a **deferred** viewport: egui calls its callback when that window
+  needs a frame, not with the first's. The callbacks must be `Send + Sync + 'static`, so
+  they hold `Arc`s and lock: `Shared`, then their `OtherWindow`. eframe runs every
+  viewport on the main thread, one at a time, so nothing waits; the lock only satisfies
+  the types (`lock` ignores poisoning). Hence everything in `AppState`, `ProjectState`
+  and `WindowState` is `Send`: stored callbacks (`Then`, `OnAsk`, the `impl FnOnce`s
+  that become them) are `+ Send`, the file dialog's future is (desktop), and the macOS
+  menu (muda's `Rc`s) sits in `main_thread::MainThread`, which checks the thread on
+  every access. The browser has one window and isn't `Send`: `show_more_windows` is a
+  no-op there.
+- The first window's frame (`PcbApp::ui`) declares the others every time
+  (`show_more_windows`, `window_builder`): egui drops a deferred viewport its parent
+  didn't declare in its last frame, and keeps it while the parent idles. It also takes
+  `AppState::new_windows` and drops the closed (`follow_windows`: an `OtherWindow` marks
+  itself `closed` and wakes the first), and keeps `ProjectState::windows` (every window
+  of the project, to wake them). Release the lock before declaring: where viewports are
+  embedded the callback runs inside `show_viewport_deferred`.
 - Nearly everything the app does is a method of `WindowCtx {app, proj, win}`: the three
-  borrowed for one window's turn (`PcbApp::ctx` for the first; `more_windows` builds one
-  per other window inside `show_viewport_immediate`). So the same code runs in any
-  window. Callbacks kept for later (`Then`, `OnAsk`) take `&mut WindowCtx<'_>`: write
-  them as closures (`|a| a.export_gerber()`); a method path (`Self::export_gerber`) is
-  tied to one lifetime and doesn't fit.
+  borrowed for one window's turn (`PcbApp::with_ctx` for the first, and for eframe's
+  hooks; the callback of each other window). So the same code runs in any window.
+  Callbacks kept for later (`Then`, `OnAsk`) take `&mut WindowCtx<'_>`: write them as
+  closures (`|a| a.export_gerber()`); a method path (`Self::export_gerber`) is tied to
+  one lifetime and doesn't fit.
 - The frame is phases (`WindowCtx::ui`): `begin_frame`, `draw`, `answer_agents`,
-  `follow_project`, `run_simulations`, `dialogs`. The first window **leads**
-  (`WindowCtx::lead`): it alone does what the project and the process need once per
-  frame (agents, `update_connectivity`, simulation runs, outputs, recovery copies,
-  background results, the settings and recovery dialogs). The others run `second_ui`:
-  `begin_frame`, `draw`, `follow_project` (their views, selection, highlights) and
-  `dialogs`, each skipping the lead's share.
+  `follow_project`, `run_simulations`, `dialogs`, `wake_on_change`. The first window
+  **leads** (`WindowCtx::lead`): it alone does what the project and the process need
+  (agents, simulation runs, outputs, recovery copies, background results, the settings
+  and recovery dialogs). The others run `second_ui`: `begin_frame`, `draw`,
+  `follow_project` (their views, selection, highlights), `dialogs` and
+  `wake_on_change`, each skipping the lead's share. Connectivity is not the lead's:
+  whichever window draws brings it up to date, waiting while any window is busy
+  (`ProjectState::busy`, a set of windows), so the window whose drag ends catches up
+  even when the lead idles.
+- Windows draw only when they need to, so they wake each other: `wake_on_change`
+  hashes what the windows show of the shared state (`WindowCtx::marks`: the core's
+  revision, log and derived generations, path and modified flag, the libraries'
+  revisions, the passed-on selection, a simulation run and its progress, outputs
+  outdated, the KiCad catalog generation, the style and settings epochs, the unit) and
+  repaints the project's other windows when it moved. Something the windows show that
+  isn't in `marks` shows late in the others: add it there. Work for the lead wakes it
+  (`for_lead`), a new window wakes the first, native menu picks wake the window with the
+  keyboard, a file dialog's answer wakes the window that asked (`file_dialog::Repaint`).
+  Background work that calls `request_repaint` from another thread wakes the first
+  only (agents, KiCad catalog); what it changes reaches the others through `marks`. A
+  window that is covered or minimised gets no frames from eframe; the first's `ui` still
+  runs while any of the project's windows shows.
 - Two roles, the same window while there is one project: the **lead** of a project
   (`WindowCtx::lead`, `ProjectState::lead`) and the process's **first** window
   (`WindowCtx::first`, the root viewport: agent server, catalog results, the settings
@@ -2084,11 +2117,13 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `from` view takes the selection itself). Colours: a settings change bumps
   `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: the others
   report `ProjectState::busy_elsewhere`, which the lead counts in the next frame.
-- Keys: each viewport gets its own input. The native menu (macOS) is the process's:
-  it shows the menus of the window with the keyboard (`AppState::focused`), its
-  commands go to that window (`menu_cmds`), and its key equivalents, which the backend
-  only hands to the first window (`raw_input_hook`), are queued for the focused one
-  (`menu_keys`, put into its input in `begin_frame`).
+- Keys: each viewport gets its own input, and `raw_input_hook` sees every window's
+  (`raw.viewport_id`): the dev script goes into the first's, the pointer filter is per
+  window (`AppState::pointer_filters`). The native menu (macOS) is the process's: it
+  shows the menus of the window with the keyboard (`AppState::focused`), its commands go
+  to that window (`menu_cmds`), and its key equivalents go into that window's input
+  when the hook is for it, else are queued for it (`menu_keys`, put into its input in
+  `begin_frame`) and it is woken.
 - Ids: `crate::ids::unique` instead of `egui::Id::unique` (the window drawn is mixed
   in; `ids::set_window` at the start of each window's frame). Ids from a `Ui` need
   nothing: every viewport's root `Ui` has its own id, and panels hang off it.
@@ -3135,14 +3170,23 @@ defers.
     one's.
   - Closing a window closes its tabs instead of handing them back; no cross-window tab
     drag (egui has none).
-  - `--script`, `--screenshot` and `--select` drive the first window only, so what
-    happens inside another window is checked by hand (capture one with
-    `screencapture -l ID`; the ids come from `CGWindowListCopyWindowInfo`).
-  - Immediate viewports redraw every window each frame: measure with `--stress` and
-    two windows; deferred ones need `Send + Sync` state (see "Several projects in one
-    process" below for what that takes). For comparison, `edit_bench` with one window
-    on the machine this was built on: dragging one symbol 0.63 ms a frame (p50), one
-    footprint with connectivity 3.1 ms, rotating all 10k about 275 ms.
+  - `--script`, `--screenshot` and `--select` drive the first window only (the
+    script's `window board` moves a tab out), so what happens inside another window is
+    checked by hand (capture one with `screencapture -l ID`; the ids come from
+    `CGWindowListCopyWindowInfo`; System Events' `keystroke` and posted `CGEvent`
+    clicks reach a raised window; a capture of a covered window is its last frame).
+  - What a window costs: `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame
+    times when a `--screenshot` run ends. `--release --stress 10000 --no-vsync`,
+    dragging a symbol in the first window with the board in a second (`window board`),
+    on the machine this was built on: frames 8.3 ms apart (p50) with one window; with
+    two, 25 ms with immediate viewports (the second's paint and present ran inside the
+    first's frame) and 8.7 ms with deferred ones (the board window drew 57 times, when
+    the drag moved something, instead of 278). For comparison, `edit_bench` with one
+    window: dragging one symbol 0.63 ms a frame (p50), one footprint with connectivity
+    3.1 ms, rotating all 10k about 275 ms.
+  - An edit made in one window redraws all the project's windows (each in its own
+    frame). Throttling the others while a drag goes on (`request_repaint_after`) would
+    save more, at the cost of a less live view there.
   - Checked so far: the first window by `--script`; a second window's drawing, the
     selection passed between windows and windows restored from the workspace file by
     capturing them; by hand on macOS that a second window works and that the first
@@ -3178,27 +3222,14 @@ defers.
     redraws from the system. Not usable with immediate viewports. With **deferred**
     viewports it is: a child under a hidden root ran at the full 32 frames per second
     while the root idled at 3 (the same as under a visible root), because each child
-    is redrawn for its own window. So a hidden root is the clean answer, but only
-    together with deferred viewports, whose callbacks must be `Send + Sync + 'static`:
-    the session and each window's state behind `Arc<Mutex<…>>`. What that would take
-    (an estimate from reading the code, two to four days; not tried):
-    - Ownership: `PcbApp` keeps the process state and each project in an
-      `Arc<Mutex<…>>`, a window's state moves into its callback; a window's frame
-      locks the process and its project, builds its `WindowCtx` and runs as today
-      (the methods don't change: they already take exactly those three).
-    - The work the lead and the first window do once per frame (about a dozen gated
-      places) moves to the hidden root, or to whichever window runs first.
-    - `Send`: the session, the editing core and `mcp` have no `Rc` or `RefCell`; the
-      app's stored callbacks (`Then`, `OnAsk`) need `+ Send`; its thread-locals
-      (`ids`, the chrome theme, `fields`) are fine while every window is drawn on the
-      main thread, as eframe does; the rest of the `Rc` / `RefCell` is the browser's.
-    - `--script` and `--screenshot` drive the root, which would be hidden: they have
-      to address a child window.
-    - What would show: an edit appears in the other windows a frame later (each is
-      redrawn for itself, so the editing window has to ask the others to repaint); a
-      window that holds its project's lock through a long frame (a large zone refill)
-      holds the project's other windows up; an idle window no longer redraws when
-      another is worked in, which is what immediate viewports cost today.
+    is redrawn for its own window. The windows are deferred viewports now ("Windows of
+    a project"), so a hidden root is the clean answer. What is left for it: the root's
+    `WindowState` and its lead and first-window work (agents, simulation polling,
+    recovery copies, the settings and recovery dialogs, `lead_cmds`) move to a
+    project's lead window or to whichever window draws; `PcbApp` holds a list of
+    projects in `Shared`; `--script` and `--screenshot` address a child window; and
+    background wakes (`kicad_libs`, the agent server) repaint the lead of the project
+    concerned instead of the root.
   - A root kept visible but 1×1, undecorated and transparent (on screen or far off
     it): full frame rate, children open and close, `Close` on the root ends the app.
     It works, but it is a trick per platform: Wayland can't place windows, Windows

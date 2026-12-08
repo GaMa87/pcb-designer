@@ -4,7 +4,8 @@
 //! `press x,y`, `move x,y`, `release x,y` drag, `double-click x,y`; `ui-click
 //! x,y` clicks at a screen position in points, `ui-double-click x,y` / `ui-right-click x,y`
 //! likewise, `ui-move x,y` hovers there, `type TEXT` types text, `run [ANALYSIS]` runs a
-//! simulation and waits for it (`start [ANALYSIS]` doesn't wait), `zoom F` zooms the canvas under the pointer, `scroll DY` scrolls what's under it);
+//! simulation and waits for it (`start [ANALYSIS]` doesn't wait), `zoom F` zooms the canvas under the pointer, `scroll DY` scrolls what's under it,
+//! `window board` / `window schematic` moves that view's tab into a window of its own);
 //! each step runs a few frames after the previous one.
 
 use std::collections::VecDeque;
@@ -38,6 +39,8 @@ enum Step {
     Wait(u32),
     /// Following coordinates are in the board (true) or schematic (false) view.
     Board(bool),
+    /// Move the board's (true) or the root sheet's (false) tab into a window of its own.
+    Window(bool),
     /// Run a simulation (the analysis named, or the panel's); later steps wait for it
     /// unless false (`start`).
     Run(String, bool),
@@ -69,6 +72,8 @@ pub struct Script {
     wait_run: bool,
     /// Answers for the next file dialogs (`dialog` steps).
     dialogs: VecDeque<Option<std::path::PathBuf>>,
+    /// A `window` step asked for a view's tab to move into a window (the app takes it).
+    window: Option<ViewKind>,
 }
 
 /// Frames between steps (lets the camera fit and the UI settle).
@@ -134,6 +139,11 @@ impl Script {
                 "start" => steps.push_back(Step::Run(arg.trim().to_string(), false)),
                 "board" => steps.push_back(Step::Board(true)),
                 "schematic" => steps.push_back(Step::Board(false)),
+                "window" => steps.push_back(Step::Window(match arg.trim() {
+                    "board" => true,
+                    "schematic" => false,
+                    _ => return Err("window: board or schematic".into()),
+                })),
                 "scroll" => steps.push_back(Step::Scroll(arg.trim().parse().map_err(|e| format!("{cmd:?}: {e}"))?)),
                 "zoom" => steps.push_back(Step::Zoom(arg.trim().parse().map_err(|e| format!("{cmd:?}: {e}"))?)),
                 "hold" => {
@@ -167,6 +177,7 @@ impl Script {
             run: None,
             wait_run: true,
             dialogs: VecDeque::new(),
+            window: None,
         })
     }
 
@@ -174,6 +185,11 @@ impl Script {
     /// cancelled).
     pub fn take_dialog(&mut self) -> Option<Option<std::path::PathBuf>> {
         self.dialogs.pop_front()
+    }
+
+    /// The view whose tab a `window` step moves into a window of its own.
+    pub fn take_window(&mut self) -> Option<ViewKind> {
+        self.window.take()
     }
 
     /// The simulation a `run` step asked for: an analysis name, empty for the panel's.
@@ -281,6 +297,10 @@ impl Script {
                 self.wait_run = wait;
                 Vec::new()
             }
+            Step::Window(board) => {
+                self.window = Some(if board { ViewKind::Board } else { ViewKind::Schematic });
+                Vec::new()
+            }
             Step::Board(b) => {
                 self.board = b;
                 self.switched = true;
@@ -309,6 +329,16 @@ mod tests {
     }
 
     #[test]
+    fn window_step_moves_a_view_out() {
+        let mut s = Script::parse("window board").unwrap();
+        while !s.is_done() {
+            s.events(|_, _| Pos2::ZERO);
+        }
+        assert_eq!(s.take_window(), Some(ViewKind::Board));
+        assert_eq!(s.take_window(), None);
+    }
+
+    #[test]
     fn parse_steps() {
         let s = Script::parse(
             "key W; click 1.27,-2.54; wait 4; ui-move 10,20; type abc; ui-double-click 1,2; press 0,0; release 1,1; \
@@ -317,6 +347,7 @@ mod tests {
         .unwrap();
         assert_eq!(s.steps.len(), 14);
         assert!(Script::parse("jump 1,2").is_err());
+        assert!(Script::parse("window").is_err());
         assert!(Script::parse("click 1").is_err());
         assert!(Script::parse("key NoSuchKey").is_err());
     }

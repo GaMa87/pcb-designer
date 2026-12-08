@@ -80,6 +80,11 @@ pub enum Kind {
     PickFolder,
 }
 
+/// The chosen path, once the dialog is answered. Windows are drawn by their own
+/// callbacks, which need what a window holds to be `Send` (the browser has one window).
+#[cfg(not(target_arch = "wasm32"))]
+pub type Answer = Pin<Box<dyn Future<Output = Option<PathBuf>> + Send>>;
+#[cfg(target_arch = "wasm32")]
 pub type Answer = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
 
 /// At most one open file dialog, and `T`: what to do with the chosen path.
@@ -100,13 +105,13 @@ impl<T> Default for Dialog<T> {
     }
 }
 
-/// Wakes the app when the dialog is answered (macOS calls back on the main thread,
-/// other systems from the dialog's thread).
-struct Repaint(egui::Context);
+/// Wakes the window that asked when the dialog is answered (macOS calls back on the
+/// main thread, other systems from the dialog's thread).
+struct Repaint(egui::Context, egui::ViewportId);
 
 impl Wake for Repaint {
     fn wake(self: Arc<Self>) {
-        self.0.request_repaint();
+        self.0.request_repaint_of(self.1);
     }
 }
 
@@ -125,7 +130,7 @@ impl<T> Dialog<T> {
         {
             let dialog = dialog.native();
             let file = match kind {
-                Kind::Save => Box::pin(dialog.save_file()) as Pin<Box<dyn Future<Output = _>>>,
+                Kind::Save => Box::pin(dialog.save_file()) as Pin<Box<dyn Future<Output = _> + Send>>,
                 Kind::PickFile => Box::pin(dialog.pick_file()),
                 Kind::PickFolder => Box::pin(dialog.pick_folder()),
             };
@@ -150,7 +155,7 @@ impl<T> Dialog<T> {
     }
 
     fn wait(&mut self, ctx: &egui::Context, answer: Answer, then: T) {
-        self.pending = Some((then, answer, Waker::from(Arc::new(Repaint(ctx.clone())))));
+        self.pending = Some((then, answer, Waker::from(Arc::new(Repaint(ctx.clone(), ctx.viewport_id())))));
     }
 
     /// The answer once the dialog closed: what to do, and the path (`None` when

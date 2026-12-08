@@ -76,6 +76,7 @@ mod file_browser;
 mod file_dialog;
 #[cfg(any(target_arch = "wasm32", test))]
 mod files_panel;
+mod frame_stats;
 mod icons;
 mod ids;
 mod item_tabs;
@@ -84,6 +85,8 @@ mod kicad_import;
 #[cfg(not(target_arch = "wasm32"))]
 mod lcsc_import;
 mod library;
+#[cfg(any(target_os = "macos", test))]
+mod main_thread;
 mod menu;
 mod messages;
 mod name_prompt;

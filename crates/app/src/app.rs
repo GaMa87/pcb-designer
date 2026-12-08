@@ -3,7 +3,9 @@
 //! Focus is either a project view (schematic or PCB) or a library tab; the side panels,
 //! keyboard shortcuts and Save follow the focus.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use web_time::{Duration, Instant};
 
 use editor_core::Command;
@@ -356,10 +358,10 @@ fn open_of_ref(item: ItemRef) -> Open {
 
 /// Runs after a save that waited for a file dialog: what the save interrupted (an
 /// export, closing, opening another project).
-type Then = Box<dyn FnOnce(&mut WindowCtx<'_>)>;
+type Then = Box<dyn FnOnce(&mut WindowCtx<'_>) + Send>;
 
 /// Runs when a modal [`crate::ask::Prompt`] is answered.
-type OnAsk = Box<dyn FnOnce(&mut WindowCtx<'_>, crate::ask::Answer)>;
+type OnAsk = Box<dyn FnOnce(&mut WindowCtx<'_>, crate::ask::Answer) + Send>;
 
 /// Result of a save attempt: saved synchronously, opened a Save As file dialog (which
 /// runs `then` when answered), or failed / blocked by another open file dialog.
@@ -482,14 +484,42 @@ impl Focus {
 }
 
 pub struct PcbApp {
+    /// What the windows share: the process's state and the open project. Each window is
+    /// drawn by a callback of its own (egui's deferred viewports), so they reach it
+    /// through a lock.
+    shared: Arc<Mutex<Shared>>,
+    /// The first window (its tabs, panes, panels and dialogs): it leads the project.
+    win: WindowState,
+    /// The project's other windows, each drawn by its own callback.
+    more: Vec<Arc<Mutex<OtherWindow>>>,
+}
+
+/// What the windows of the process share.
+struct Shared {
     /// What the process has once, for all its projects and windows.
     app: AppState,
     /// The open project.
     proj: ProjectState,
-    /// The first window (its tabs, panes, panels and dialogs): it leads the project.
+}
+
+/// A window other than the first, as its callback holds it.
+struct OtherWindow {
     win: WindowState,
-    /// The project's other windows.
-    more: Vec<WindowState>,
+    /// Closed: the first window lets it go in its next frame.
+    closed: bool,
+}
+
+/// `v` for the windows' callbacks to share.
+// The browser's state isn't `Send` (its files); it has one window, no callbacks.
+#[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
+fn shared<T>(v: T) -> Arc<Mutex<T>> {
+    Arc::new(Mutex::new(v))
+}
+
+/// `m` locked. Everything that locks runs on the main thread, one window at a time, so
+/// nothing waits; a panic while one was held leaves the state as it was then.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the process has once: the settings, the services shared by all projects, the
@@ -532,8 +562,11 @@ struct AppState {
     /// Recovery copies crashed apps left, to offer one after the other.
     recover: Vec<recovery::Entry>,
     #[cfg(target_os = "macos")]
-    native_menu: crate::native_menu::NativeMenu,
-    pointer_filter: crate::pointer_filter::PointerFilter,
+    native_menu: crate::main_thread::MainThread<crate::native_menu::NativeMenu>,
+    /// Per window: each gets its own input.
+    pointer_filters: HashMap<egui::ViewportId, crate::pointer_filter::PointerFilter>,
+    /// Goes up when the settings are saved: the other windows redraw with them.
+    settings_epoch: u64,
 }
 
 /// A selection made in a view of one window, for the project's other windows.
@@ -559,8 +592,14 @@ struct ProjectState {
     /// The project's other windows as the workspace file keeps them, brought up to date
     /// every frame (the first window writes the file).
     other_windows: Vec<Workspace>,
-    /// An interaction is going on in a window other than the first (a drag, a route).
-    busy_elsewhere: bool,
+    /// The windows where an interaction is going on (a drag, a route): connectivity and
+    /// agents wait for all of them.
+    busy: HashSet<egui::ViewportId>,
+    /// The project's windows, the first included (to wake them).
+    windows: Vec<egui::ViewportId>,
+    /// What the windows show of the shared state as of the last frame drawn
+    /// ([`WindowCtx::marks`]): a window that moves it wakes the others.
+    marks: u64,
     /// The project: its document, edited as the Project Library in its tab (key
     /// [`PROJECT_LIB`]) and as schematic and board in the panes.
     /// The project and its loaded libraries, without GUI state (`session::Session`).
@@ -772,7 +811,7 @@ impl PcbApp {
         let sch = SchPlacer::default();
         let pcb = PcbPlacer::default();
         let tree = if opts.side_by_side { side_by_side_tree(root) } else { default_tree(root) };
-        let mut me = Self {
+        let mut shared = Shared {
             app: AppState {
                 new_windows: Vec::new(),
                 window_count: 0,
@@ -795,14 +834,17 @@ impl PcbApp {
                 script: None,
                 menu_cmds: Vec::new(),
                 #[cfg(target_os = "macos")]
-                native_menu: crate::native_menu::NativeMenu::new(&cc.egui_ctx),
-                pointer_filter: Default::default(),
+                native_menu: crate::main_thread::MainThread::new(crate::native_menu::NativeMenu::new(&cc.egui_ctx)),
+                pointer_filters: HashMap::new(),
+                settings_epoch: 0,
             },
             proj: ProjectState {
                 lead: egui::ViewportId::ROOT,
                 lead_cmds: Vec::new(),
                 selected: None,
-                busy_elsewhere: false,
+                busy: HashSet::new(),
+                windows: vec![egui::ViewportId::ROOT],
+                marks: 0,
                 other_windows: Vec::new(),
                 session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
                 recovery: None,
@@ -813,14 +855,13 @@ impl PcbApp {
                 tools: Default::default(),
                 import_report,
             },
-            win: WindowState {
-                status,
-                window_state: opts.window,
-                ..WindowState::new(egui::ViewportId::ROOT, tree, root, kicad, (sch, pcb), dock)
-            },
-            more: Vec::new(),
         };
-        let mut app = me.ctx();
+        let mut first = WindowState {
+            status,
+            window_state: opts.window,
+            ..WindowState::new(egui::ViewportId::ROOT, tree, root, kicad, (sch, pcb), dock)
+        };
+        let mut app = WindowCtx { app: &mut shared.app, proj: &mut shared.proj, win: &mut first };
         match opts.script.as_deref().map(Script::parse) {
             Some(Ok(mut s)) => {
                 if !opts.show.is_empty() {
@@ -935,12 +976,16 @@ impl PcbApp {
             }
             None => {}
         }
-        me
+        PcbApp { shared: self::shared(shared), win: first, more: Vec::new() }
     }
 
-    /// The window at work, with its project and what the process shares.
-    fn ctx(&mut self) -> WindowCtx<'_> {
-        WindowCtx { app: &mut self.app, proj: &mut self.proj, win: &mut self.win }
+    /// The first window at work: `f` gets it with its project and what the process
+    /// shares.
+    fn with_ctx<R>(&mut self, f: impl FnOnce(&mut WindowCtx<'_>) -> R) -> R {
+        crate::ids::set_window(egui::ViewportId::ROOT);
+        let mut shared = lock(&self.shared);
+        let Shared { app, proj } = &mut *shared;
+        f(&mut WindowCtx { app, proj, win: &mut self.win })
     }
 }
 
@@ -1683,7 +1728,7 @@ impl WindowCtx<'_> {
         title: impl Into<String>,
         description: impl Into<String>,
         ok: impl Into<String>,
-        then: impl FnOnce(&mut WindowCtx<'_>) + 'static,
+        then: impl FnOnce(&mut WindowCtx<'_>) + Send + 'static,
     ) {
         self.show_ask(crate::ask::Prompt::confirm(
             title,
@@ -1699,7 +1744,7 @@ impl WindowCtx<'_> {
 
     /// Ask to save unsaved project changes, then run `then` once saved or discarded
     /// (does nothing if cancelled or saving fails).
-    fn confirm_discard(&mut self, then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
+    fn confirm_discard(&mut self, then: impl FnOnce(&mut WindowCtx<'_>) + Send + 'static) {
         if !self.doc().is_modified() {
             return then(self);
         }
@@ -1744,7 +1789,7 @@ impl WindowCtx<'_> {
 
     /// Ask where to open `name`: runs `then(self, new_window)` unless cancelled. A blank
     /// window (a new project nothing was done to) or the browser simply reuses this one.
-    fn ask_open_where(&mut self, name: &str, then: impl FnOnce(&mut WindowCtx<'_>, bool) + 'static) {
+    fn ask_open_where(&mut self, name: &str, then: impl FnOnce(&mut WindowCtx<'_>, bool) + Send + 'static) {
         if cfg!(target_arch = "wasm32") || self.is_blank() {
             return then(self, false);
         }
@@ -2051,6 +2096,7 @@ impl WindowCtx<'_> {
     }
 
     fn save_settings(&mut self) {
+        self.app.settings_epoch += 1;
         // Scripted and screenshot runs leave the settings alone (`--panel` is for one run).
         if self.app.screenshot.is_some() || self.app.script.is_some() {
             return;
@@ -2833,7 +2879,7 @@ impl WindowCtx<'_> {
     }
 
     /// Ask to save a library's changes; like [`Self::confirm_discard`].
-    fn confirm_discard_library(&mut self, key: u64, then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
+    fn confirm_discard_library(&mut self, key: u64, then: impl FnOnce(&mut WindowCtx<'_>) + Send + 'static) {
         if key == PROJECT_LIB {
             return then(self);
         }
@@ -3856,7 +3902,7 @@ impl WindowCtx<'_> {
                 _ => false,
             };
             if for_lead {
-                return self.proj.lead_cmds.push(Box::new(move |a| match action {
+                return self.for_lead(Box::new(move |a| match action {
                     Action::Save | Action::SaveAs => {
                         a.save(action == Action::SaveAs, None);
                     }
@@ -4018,7 +4064,7 @@ impl WindowCtx<'_> {
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
-    fn confirm_sheet_delete(&mut self, ids: &[ObjectId], then: impl FnOnce(&mut WindowCtx<'_>) + 'static) {
+    fn confirm_sheet_delete(&mut self, ids: &[ObjectId], then: impl FnOnce(&mut WindowCtx<'_>) + Send + 'static) {
         let s = &self.doc().project().schematic;
         let full: Vec<String> = ids
             .iter()
@@ -4131,7 +4177,8 @@ impl WindowCtx<'_> {
             {
                 // The system menu bar shows the menus of the window with the keyboard.
                 if self.app.focused == self.win.id {
-                    self.app.native_menu.sync(self.menus(true));
+                    let menus = self.menus(true);
+                    self.app.native_menu.sync(menus);
                 }
                 // Our own title strip, unless full screen hides the title bar.
                 let chrome = frame.map(|f| title_bar::chrome(f).unwrap_or(title_bar::Chrome::DEFAULT));
@@ -4209,7 +4256,7 @@ impl WindowCtx<'_> {
             )
         {
             let ctx = ctx.clone();
-            return self.proj.lead_cmds.push(Box::new(move |a| {
+            return self.for_lead(Box::new(move |a| {
                 // Quitting closes the first window, not the one the command came from.
                 let root = egui::ViewportId::ROOT;
                 match cmd {
@@ -6033,6 +6080,7 @@ impl WindowCtx<'_> {
                 Ok(()) => println!("screenshot saved to {path}"),
                 Err(e) => eprintln!("screenshot failed: {e}"),
             }
+            crate::frame_stats::report();
             std::process::exit(0);
         })));
     }
@@ -7112,80 +7160,134 @@ impl eframe::App for PcbApp {
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
-        self.ctx().raw_input(raw);
+        // Every window's input comes through here (`raw.viewport_id` says whose).
+        self.with_ctx(|a| a.raw_input(raw));
     }
 
     fn on_exit(&mut self) {
-        self.ctx().on_exit();
+        crate::frame_stats::report();
+        self.with_ctx(|a| a.on_exit());
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.ctx().handle_close(ctx);
+        self.with_ctx(|a| a.handle_close(ctx));
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let shared = self.shared.clone();
+        let mut shared = lock(&shared);
+        let Shared { app, proj } = &mut *shared;
         // What the workspace file says of the other windows, should this frame write it.
         let mut others = Vec::new();
-        for win in &mut self.more {
-            others.push(WindowCtx { app: &mut self.app, proj: &mut self.proj, win }.workspace());
+        for w in &self.more {
+            others.push(WindowCtx { app, proj, win: &mut lock(w).win }.workspace());
         }
-        self.proj.other_windows = others;
-        self.ctx().ui(ui, frame);
-        self.more_windows(ui.ctx());
+        proj.other_windows = others;
+        crate::frame_stats::time(
+            || "first window".into(),
+            || WindowCtx { app, proj, win: &mut self.win }.ui(ui, frame),
+        );
+        self.follow_windows(app, proj);
+        drop(shared);
+        self.show_more_windows(ui.ctx());
     }
 }
 
 impl PcbApp {
-    /// The project's other windows: each an OS window of its own, drawn right after the
-    /// first (one that was closed, or whose project was replaced, goes).
-    fn more_windows(&mut self, ctx: &egui::Context) {
-        self.more.append(&mut self.app.new_windows);
-        if std::mem::take(&mut self.app.close_windows) {
+    /// The windows made and closed since the last frame (all others go when the project
+    /// was replaced).
+    fn follow_windows(&mut self, app: &mut AppState, proj: &mut ProjectState) {
+        let made = app.new_windows.drain(..).map(|win| shared(OtherWindow { win, closed: false }));
+        self.more.extend(made);
+        if std::mem::take(&mut app.close_windows) {
             self.more.clear();
         }
-        let mut open = Vec::new();
-        for mut win in std::mem::take(&mut self.more) {
-            let at = win.opens_at;
-            let mut builder = egui::ViewportBuilder::default()
-                .with_title(win.title.clone())
-                .with_inner_size(at.map_or(SECOND_WINDOW, |w| w.size))
-                .with_maximized(at.is_some_and(|w| w.maximized));
-            if let Some(pos) = at.and_then(|w| w.pos) {
-                builder = builder.with_position(pos);
-            }
-            let (app, proj) = (&mut self.app, &mut self.proj);
-            let closed = ctx.show_viewport_immediate(win.id, builder, |ui, _| {
-                WindowCtx { app: &mut *app, proj: &mut *proj, win: &mut win }.second_ui(ui)
-            });
-            if closed {
-                if self.app.focused == win.id {
-                    self.app.focused = egui::ViewportId::ROOT;
-                }
-            } else {
-                open.push(win);
-            }
+        self.more.retain(|w| !lock(w).closed);
+        proj.windows =
+            std::iter::once(egui::ViewportId::ROOT).chain(self.more.iter().map(|w| lock(w).win.id)).collect();
+        let open = |id: &egui::ViewportId| proj.windows.contains(id);
+        proj.busy.retain(open);
+        app.pointer_filters.retain(|id, _| open(id));
+        if !open(&app.focused) {
+            app.focused = egui::ViewportId::ROOT;
         }
-        crate::ids::set_window(egui::ViewportId::ROOT);
-        self.more = open;
     }
+
+    /// The browser has one window (no Move tab to window), and what its windows hold
+    /// isn't `Send` (the browser's files).
+    #[cfg(target_arch = "wasm32")]
+    fn show_more_windows(&self, _ctx: &egui::Context) {}
+
+    /// The project's other windows, each an OS window of its own that draws in its own
+    /// callback when it needs to. egui keeps a window while the first declares it in
+    /// each of its frames.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn show_more_windows(&self, ctx: &egui::Context) {
+        for window in &self.more {
+            let (id, builder) = {
+                let w = lock(window);
+                (w.win.id, window_builder(&w.win))
+            };
+            let (shared, window) = (self.shared.clone(), window.clone());
+            ctx.show_viewport_deferred(id, builder, move |ui, _| {
+                let mut shared = lock(&shared);
+                let Shared { app, proj } = &mut *shared;
+                let mut w = lock(&window);
+                if w.closed {
+                    return;
+                }
+                let closed = crate::frame_stats::time(
+                    || format!("window {id:?}"),
+                    || WindowCtx { app, proj, win: &mut w.win }.second_ui(ui),
+                );
+                if closed {
+                    // The first window lets it go.
+                    w.closed = true;
+                    ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
+                }
+            });
+        }
+    }
+}
+
+/// How a window other than the first opens: where the workspace had it, else at the
+/// default size.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+fn window_builder(win: &WindowState) -> egui::ViewportBuilder {
+    let at = win.opens_at;
+    let mut builder = egui::ViewportBuilder::default()
+        .with_title(win.title.clone())
+        .with_inner_size(at.map_or(SECOND_WINDOW, |w| w.size))
+        .with_maximized(at.is_some_and(|w| w.maximized));
+    if let Some(pos) = at.and_then(|w| w.pos) {
+        builder = builder.with_position(pos);
+    }
+    builder
 }
 
 /// The frame.
 impl WindowCtx<'_> {
     /// Events from outside the window: the native menu's picks, the dev script's steps.
     fn raw_input(&mut self, raw: &mut egui::RawInput) {
+        let id = raw.viewport_id;
         #[cfg(target_os = "macos")]
         for picked in self.app.native_menu.picked() {
+            // For the window with the keyboard: this input if it is its, else queued
+            // (`begin_frame`) and the window woken.
+            let focused = self.app.focused;
             match picked {
-                crate::native_menu::Picked::Key(s) if self.app.focused == self.win.id => raw.events.push(s.event()),
+                crate::native_menu::Picked::Key(s) if focused == id => raw.events.push(s.event()),
                 crate::native_menu::Picked::Key(s) => self.app.menu_keys.push(s.event()),
                 crate::native_menu::Picked::Cmd(cmd) => self.app.menu_cmds.push(cmd),
             }
+            self.app.egui_ctx.request_repaint_of(focused);
         }
         let sheet = self.sheet_view();
         // A `run` step waits for the simulation.
         let simulating = self.proj.session.sim.session.running().is_some();
+        // The script drives the first window.
         if let Some(script) = &mut self.app.script
+            && id == egui::ViewportId::ROOT
             && !(simulating && script.waits_for_run())
         {
             let panes = &self.win.panes;
@@ -7194,7 +7296,7 @@ impl WindowCtx<'_> {
                 script.events(|_, w| panes.find(view).map(|p| p.canvas.world_to_screen(w)).unwrap_or_default()),
             );
         }
-        self.app.pointer_filter.filter(raw);
+        self.app.pointer_filters.entry(id).or_default().filter(raw);
     }
 
     fn on_exit(&mut self) {
@@ -7227,6 +7329,7 @@ impl WindowCtx<'_> {
         self.dialogs(&ctx);
         self.update_title(&ctx);
         self.screenshot_tick(&ctx);
+        self.wake_on_change();
     }
 
     /// Another window of the project, to fill: with this one's panels, tool settings and
@@ -7320,10 +7423,13 @@ impl WindowCtx<'_> {
         }
         self.follow_visible_tabs();
         self.app.new_windows.push(win);
+        // The first window opens it.
+        self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
     }
 
     /// One frame of a window that doesn't lead its project. Returns true when it was
     /// closed: its tabs go with it (their edits are the project's).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn second_ui(&mut self, ui: &mut egui::Ui) -> bool {
         let ctx = ui.ctx().clone();
         crate::ids::set_window(self.win.id);
@@ -7332,6 +7438,7 @@ impl WindowCtx<'_> {
         self.follow_project(&ctx);
         self.dialogs(&ctx);
         self.update_title(&ctx);
+        self.wake_on_change();
         let closed = ctx.input(|i| i.viewport().close_requested());
         if closed {
             self.commit_text_edit();
@@ -7355,6 +7462,46 @@ impl WindowCtx<'_> {
     /// server, the catalogs' background results, the settings window, the dev script).
     fn first(&self) -> bool {
         self.win.id == egui::ViewportId::ROOT
+    }
+
+    /// `cmd` is the lead's to carry out (what replaces or saves the project, the
+    /// settings, quitting): it runs in the lead's next frame.
+    fn for_lead(&mut self, cmd: Then) {
+        self.proj.lead_cmds.push(cmd);
+        self.app.egui_ctx.request_repaint_of(self.proj.lead);
+    }
+
+    /// What the windows show of the shared state: the project and its derived state,
+    /// the libraries, the selection passed between windows, simulation runs, the
+    /// settings. A window draws only when it needs to, so one that changes any of this
+    /// wakes the others ([`Self::wake_on_change`]).
+    fn marks(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        let doc = self.doc();
+        (doc.revision, doc.log_end(), doc.connectivity_gen(), doc.copper_gen(), doc.drc_gen()).hash(&mut h);
+        (doc.path.as_deref(), doc.is_modified()).hash(&mut h);
+        for l in self.libs() {
+            (l.key, l.lib.doc.revision, l.lib.is_modified()).hash(&mut h);
+        }
+        self.proj.selected.as_ref().map(|s| s.seq).hash(&mut h);
+        let sim = &self.proj.session.sim.session;
+        (sim.running().map(|r| r.0), sim.progress().map(f64::to_bits)).hash(&mut h);
+        (self.proj.outputs_outdated, self.app.kicad_libs.generation()).hash(&mut h);
+        (self.app.style_epoch, self.app.settings_epoch, units::unit()).hash(&mut h);
+        h.finish()
+    }
+
+    /// The other windows of the project draw again when this frame changed what they
+    /// show.
+    fn wake_on_change(&mut self) {
+        let marks = self.marks();
+        if marks != self.proj.marks {
+            self.proj.marks = marks;
+            for id in self.proj.windows.iter().filter(|id| **id != self.win.id) {
+                self.app.egui_ctx.request_repaint_of(*id);
+            }
+        }
     }
 
     /// Before drawing: what arrived since the last frame (files chosen, keys, menu
@@ -7381,8 +7528,9 @@ impl WindowCtx<'_> {
         if lead {
             self.keep_recovery_copy(&ctx);
         }
-        if !self.first() && self.app.focused == self.win.id {
-            // The native menu's key equivalents, picked while this window has the keys.
+        if self.app.focused == self.win.id && !self.app.menu_keys.is_empty() {
+            // The native menu's key equivalents, picked while this window has the keys
+            // (and its input had gone by).
             let keys = std::mem::take(&mut self.app.menu_keys);
             ctx.input_mut(|i| i.events.extend(keys));
         }
@@ -7515,6 +7663,11 @@ impl WindowCtx<'_> {
             let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
             self.show_view(view);
         }
+        if let Some(kind) = self.app.script.as_mut().and_then(Script::take_window) {
+            let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
+            self.show_view(view);
+            self.move_tab_to_window(Some(Tab::View(view)));
+        }
         for d in std::mem::take(&mut self.win.deferred) {
             match d {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
@@ -7593,7 +7746,7 @@ impl WindowCtx<'_> {
     /// Agent requests are answered between user interactions.
     fn answer_agents(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
-        if !self.busy() && !self.proj.busy_elsewhere {
+        if !self.busy() && self.proj.busy.iter().all(|w| *w == self.win.id) {
             let jobs = self.app.agent.process(
                 &ctx,
                 &mut self.proj.session,
@@ -7629,15 +7782,14 @@ impl WindowCtx<'_> {
             || self.win.project_tabs.tabs.iter().any(ItemTab::busy)
             || self.win.pcb.wants_route_preview();
         self.win.views.set_busy(busy);
-        // Once per frame, by the first window; the others' drags count from the frame
-        // before.
-        let recomputed = if self.lead() {
-            let busy = busy || std::mem::take(&mut self.proj.busy_elsewhere);
-            self.proj.session.project.doc.update_connectivity(busy)
+        // By whichever window draws, waiting while any of the project's is busy: the
+        // window whose drag ends catches up.
+        if busy {
+            self.proj.busy.insert(self.win.id);
         } else {
-            self.proj.busy_elsewhere |= busy;
-            false
-        };
+            self.proj.busy.remove(&self.win.id);
+        }
+        let recomputed = self.proj.session.project.doc.update_connectivity(!self.proj.busy.is_empty());
         if self.win.views.sync(&self.proj.session.project.doc) || recomputed {
             self.win.probe_key = None;
             ctx.request_repaint();
@@ -7762,6 +7914,7 @@ fn styles_of(settings: &Settings) -> view::style::Styles {
 }
 
 /// The size a second window opens with (points).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 const SECOND_WINDOW: [f32; 2] = [1100.0, 760.0];
 
 /// LCSC's parts as a source, keeping fetched parts in the settings' cache folder.

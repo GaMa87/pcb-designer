@@ -183,7 +183,9 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
     the pointer down by DY points), and `hold Alt` (modifiers held for the pointer steps
     that follow, e.g. an Alt-click; `hold` lets go), and `dialog PATH` / `dialog cancel`
     (answers the next file dialog instead of showing it: put it before the step that
-    opens one, e.g. `dialog /tmp/x.pcblib; key Cmd+Shift+S`). Hover the canvas
+    opens one, e.g. `dialog /tmp/x.pcblib; key Cmd+Shift+S`), and `window board` /
+    `window schematic` (moves that view's tab into a window of its own; the script
+    keeps driving the first window). Hover the canvas
     (`move X,Y`) before keys meant for it; after a click in a panel, keys go to the
     panel (click a tool bar button instead of its key). Keys take modifiers
     (`key Cmd+D`); `key Cmd+C` / `Cmd+V` use the real system clipboard. Put a `wait 30` before a
@@ -194,6 +196,8 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
   - A script brings the schematic tab to the front at its start (unless `--show` opened
     a tab) and on `board` / `schematic` steps; clicks may switch tabs afterwards.
   - `ui-click` on menus is unreliable.
+  - `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame times when a `--screenshot`
+    run ends (with `--release --stress N --no-vsync`: what a change costs per frame).
 - The browser build (PLAN.md, "Web"): `cd crates/app && trunk build --release`, serve
   `target/web/` (`python3 -m http.server -d target/web 8765`), then `node
   crates/app/web-shot.mjs http://127.0.0.1:8765/ OUT.png "click X,Y; drag X,Y X2,Y2;
