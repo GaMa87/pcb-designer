@@ -2105,18 +2105,27 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   leaves is the project's (`project_action`: undo, redo, save, and the selection
   commands that say why they don't apply). A library's tab takes everything (other
   editors' keys do nothing there) and saves its own library.
-- A window is made by `move_tab_to_window` (`Action::MoveTabToWindow`, no default key;
-  View menu and the tab's context menu through `Deferred::Detach`): a `WindowState::new`
-  with a tree of that one tab, the source's dock and tool settings. A view's `Pane`
-  goes along (camera, grid, selection), an item tab's `ItemTab` too; the new window's
-  `ViewSet` is its own (undrawn). `AppState::new_windows` hands it to `PcbApp`.
+- Tabs move with `move_tab(tab, to)` (`Action::MoveTabToWindow`, no default key; View
+  menu and the tab's context menu through `Deferred::MoveTab`). `take_tab` removes it
+  as a `MovedTab` (a view's `Pane`: camera, grid, selection; an item tab's `ItemTab`),
+  `put_tab` adds it next to the tab worked on. To a new window (`to: None`): a
+  `new_window_state` with an empty tree, the source's tool settings and a
+  `Dock::reduced` (only Properties, plus Parts for a view or Simulation for a
+  simulation), handed to `PcbApp` by `AppState::new_windows`; its `ViewSet` is its own
+  (undrawn). To an existing window: queued in `AppState::moved_tabs` with the target's
+  viewport id and that window woken; it takes it in `begin_frame`, and
+  `follow_windows` sends entries whose window closed to the first. A window whose last
+  tab left closes itself; the first window keeps its last tab.
+- Windows are numbered (`WindowState::number`, 1 for the first; `ProjectState::windows`
+  lists the open ones with numbers, rebuilt by `follow_windows`): the title gets
+  " — Window N" (`window_name`), the tab menu's "Move to window" lists the others.
 - Between windows: edits need nothing (every window's `ViewSet` follows the core). The
   selection is passed on: `sync_selection` publishes a selection made in a window as
   `ProjectState::selected` (`Selected {seq, window, from, selection}`), and every other
   window shows it (`show_selection`, the same cross-probe as inside a window; its own
   `from` view takes the selection itself). Colours: a settings change bumps
-  `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: the others
-  report `ProjectState::busy_elsewhere`, which the lead counts in the next frame.
+  `AppState::style_epoch`, a window behind redraws (`follow_style`). Busy: each window
+  reports itself in `ProjectState::busy` (by viewport id).
 - Keys: each viewport gets its own input, and `raw_input_hook` sees every window's
   (`raw.viewport_id`): the dev script goes into the first's, the pointer filter is per
   window (`AppState::pointer_filters`). The native menu (macOS) is the process's: it
@@ -2344,7 +2353,12 @@ selections, tabs, panel state) or reach for egui.
   Parts (Files on the web); a saved layout keeps what it had. Buttons sense click-and-drag: `dock_drag` holds
   the dragged panel, the bars record `DropZone`s each frame and `dock_drag_ui` (after
   both bars) draws the indicator and on release moves it (`drop_target`: the nearest
-  group of the bar under the pointer). View → Reset panel layout keeps the sizes. Saved
+  group of the bar under the pointer; `move_panel`'s index counts the bar's buttons, the
+  panel goes before the button at it). View → Reset panel layout keeps the sizes and
+  shows hidden panels. Hidden panels (`Dock::hidden`, View → Panels, `Cmd::PanelInBar`)
+  keep their place in their group but have no button (`Dock::bar`) and are never open;
+  `show` (a panel's shortcut) un-hides. A bar without buttons isn't drawn, except while
+  a panel button is dragged (so it can be dropped there). Saved
   in settings when no pointer button is down; scripted runs never save settings.
   Panels: Project (⌘1), Messages (⌘3, unseen-problems badge), Properties (the active
   tool's settings while a tool other than select is active, `App::tool_active`, or an

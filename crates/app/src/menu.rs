@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use egui::RichText;
 use view::style::Theme;
 
+use crate::dock::Panel;
 use crate::keymap::{Action, Keymap, Shortcut};
 use crate::theme;
 
@@ -36,8 +37,10 @@ pub enum Cmd {
     /// The documentation website.
     OpenDocs,
     About,
-    /// Panels back in their default places.
+    /// Panels back in their default places, none hidden.
     ResetPanels,
+    /// Put a panel's button in its bar (and open it), or take it out (View → Panels).
+    PanelInBar(Panel),
 }
 
 /// Standard macOS entries, carried out by the system (native menu only).
@@ -121,6 +124,8 @@ pub struct MenuState<'a> {
     pub sim_running: bool,
     /// The editors show a crosshair at the pointer.
     pub crosshair: bool,
+    /// The window's panels and whether each has its button in a bar (View → Panels).
+    pub panels: Vec<(Panel, bool)>,
 }
 
 pub const APP_NAME: &str = "PCB Designer";
@@ -256,6 +261,21 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
             hover: Some("Schematic left, PCB right"),
         },
         Entry::Separator,
+        Entry::Sub {
+            label: "Panels".into(),
+            enabled: true,
+            entries: s
+                .panels
+                .iter()
+                .map(|&(p, shown)| Entry::Check {
+                    label: p.title().into(),
+                    cmd: Cmd::PanelInBar(p),
+                    checked: shown,
+                    radio: false,
+                    hover: None,
+                })
+                .collect(),
+        },
         item("Reset panel layout", Cmd::ResetPanels),
         Entry::Separator,
     ];
@@ -491,6 +511,7 @@ mod tests {
             move_to_sheet: false,
             sim_running: false,
             crosshair: false,
+            panels: vec![(Panel::Project, true), (Panel::Parts, false)],
         }
     }
 
@@ -542,5 +563,10 @@ mod tests {
         let Some(Entry::Check { checked, .. }) = find(&m, &Cmd::Layout { side_by_side: true }) else { panic!() };
         assert!(checked);
         assert!(find(&m, &Cmd::Copy("http://127.0.0.1:4321/mcp".into())).is_some());
+        // View → Panels: a check per panel, set when its button is in a bar.
+        let Some(Entry::Check { checked, label, .. }) = find(&m, &Cmd::PanelInBar(Panel::Parts)) else { panic!() };
+        assert_eq!((label.as_str(), *checked), ("Parts", false));
+        let Some(Entry::Check { checked, .. }) = find(&m, &Cmd::PanelInBar(Panel::Project)) else { panic!() };
+        assert!(checked);
     }
 }

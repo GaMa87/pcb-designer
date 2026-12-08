@@ -35,8 +35,17 @@ with it, where they were. Closing such a window closes its tabs; opening them ag
 from the Project panel shows them in the window you do it in. Opening another project,
 saving, exporting, the settings and quitting are carried out by the project's first
 window, whichever window the command comes from; the first window closes the others
-when it closes or opens another project. A window's only tab can't be moved out. Not in
-the browser.
+when it closes or opens another project. Not in the browser.
+
+The other windows are numbered in their title ("Demo — Window 2"). A tab's right-click
+menu has **Move to window** with the project's other windows ("Main window" for the
+first): that's how a second tab gets into a window without the Project panel. A
+window's only tab can't go to a new window, and the main window keeps its last tab;
+another window whose last tab you move away closes.
+
+A new window starts with few panels: Properties (for the tool settings), plus Parts for
+a schematic or the PCB, or the Simulation panel for a simulation's output. **View →
+Panels** brings the others back.
 
 A project's windows aside, a window holds one project. **File → New window** (Cmd+Shift+N, Ctrl+Shift+N elsewhere)
 opens another one with a new project; on macOS the Dock icon's menu has **New Window**
@@ -105,8 +114,9 @@ Tool windows sit in narrow icon bars on the window edges, IntelliJ style. Click 
 press its shortcut) to show its panel; click it again to hide it. Each bar has an upper and
 a lower group (the left bar's foot holds the bottom panels); a group shows one panel at a
 time, and when both groups of a side show one they stack, with a draggable split. Drag an
-icon to reorder it or move it to another group; **View → Reset panel layout** puts them
-back: Project on the left, Properties over Parts on the right.
+icon to reorder it or move it to another group. **View → Panels** takes a panel's icon
+out of its bar, or puts it back (its shortcut shows it too). **View → Reset panel
+layout** puts them all back: Project on the left, Properties over Parts on the right.
 
 | Bar | Panel | Shortcut |
 | --- | --- | --- |

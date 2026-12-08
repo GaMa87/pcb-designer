@@ -5,10 +5,14 @@
 //! stack (top over bottom) with a draggable split. Buttons are dragged to reorder them or
 //! to move a panel to another group. Panels never open or switch on their own.
 //!
+//! A panel can be hidden (View → Panels): it has no button then, until it is shown
+//! again (its key, the menu, Reset panel layout). A new window shows few panels
+//! ([`Dock::reduced`]).
+//!
 //! [`Dock`] is the saved state (the groups, which panel each shows, the sizes). [`Unseen`]
 //! counts problems that appeared while the Messages panel was hidden (its badge).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -193,6 +197,8 @@ pub struct Dock {
     /// The upper panel's share of a side's height when two panels stack.
     pub left_split: f32,
     pub right_split: f32,
+    /// Panels without a button in their bar (View → Panels); never open.
+    pub hidden: BTreeSet<Panel>,
 }
 
 impl Default for Dock {
@@ -218,6 +224,7 @@ impl Default for Dock {
             bottom_height: 200.0,
             left_split: 0.5,
             right_split: 0.5,
+            hidden: BTreeSet::new(),
         }
     }
 }
@@ -244,8 +251,8 @@ impl Dock {
                 }
             }
         }
-        let groups = &self.groups;
-        self.open.retain(|g, p| groups.get(g).is_some_and(|l| l.contains(p)));
+        let (groups, hidden) = (&self.groups, &self.hidden);
+        self.open.retain(|g, p| groups.get(g).is_some_and(|l| l.contains(p)) && !hidden.contains(p));
         for split in [&mut self.left_split, &mut self.right_split] {
             if !split.is_finite() {
                 *split = 0.5;
@@ -254,9 +261,42 @@ impl Dock {
         }
     }
 
-    /// The panels of `group`, in bar order.
+    /// The panels of `group`, in bar order, hidden ones too.
     pub fn panels(&self, group: Group) -> &[Panel] {
         self.groups.get(&group).map_or(&[], |v| v.as_slice())
+    }
+
+    /// The buttons of `group`'s bar: its panels that aren't hidden.
+    pub fn bar(&self, group: Group) -> Vec<Panel> {
+        self.panels(group).iter().copied().filter(|p| !self.is_hidden(*p)).collect()
+    }
+
+    pub fn is_hidden(&self, panel: Panel) -> bool {
+        self.hidden.contains(&panel)
+    }
+
+    /// Take `panel`'s button out of its bar (closing it), or put it back.
+    pub fn set_hidden(&mut self, panel: Panel, hidden: bool) {
+        if hidden {
+            if self.is_open(panel) {
+                self.hide(self.group_of(panel));
+            }
+            self.hidden.insert(panel);
+        } else {
+            self.hidden.remove(&panel);
+        }
+    }
+
+    /// The panels of a new window: `from`'s arrangement and sizes, with only Properties
+    /// and `with` (the Parts panel for a schematic or board) in the bars, open.
+    pub fn reduced(from: &Dock, with: Option<Panel>) -> Dock {
+        let mut d = from.clone();
+        d.open.clear();
+        d.hidden = Panel::ALL.into_iter().filter(|p| p.available()).collect();
+        for p in std::iter::once(Panel::Properties).chain(with) {
+            d.show(p);
+        }
+        d
     }
 
     /// The group `panel` is in.
@@ -278,10 +318,12 @@ impl Dock {
         if self.is_open(panel) { self.hide(self.group_of(panel)) } else { self.show(panel) }
     }
 
+    /// Open `panel` in its group (its button back in the bar if it was hidden).
     pub fn show(&mut self, panel: Panel) {
         if !panel.available() {
             return;
         }
+        self.hidden.remove(&panel);
         self.open.insert(self.group_of(panel), panel);
     }
 
@@ -289,17 +331,21 @@ impl Dock {
         self.open.remove(&group);
     }
 
-    /// Put `panel` into `group` before the panel at `index` (of the group as it is now).
-    /// An open panel stays open in its new group.
+    /// Put `panel` into `group` before the button at `index` of its bar (as it is now;
+    /// past the last: at the end). An open panel stays open in its new group.
     pub fn move_panel(&mut self, panel: Panel, group: Group, index: usize) {
+        let before = self.bar(group).get(index).copied();
+        if before == Some(panel) {
+            return;
+        }
         let from = self.group_of(panel);
         let was_open = self.is_open(panel);
         let list = self.groups.entry(from).or_default();
         let Some(at) = list.iter().position(|p| *p == panel) else { return };
         list.remove(at);
-        let index = if from == group && at < index { index - 1 } else { index };
         let list = self.groups.entry(group).or_default();
-        list.insert(index.min(list.len()), panel);
+        let index = before.and_then(|b| list.iter().position(|p| *p == b)).unwrap_or(list.len());
+        list.insert(index, panel);
         if was_open {
             self.open.remove(&from);
             self.open.insert(group, panel);
@@ -453,6 +499,50 @@ mod tests {
         assert_eq!(d.open(Group::RightTop), None);
         d.move_panel(Panel::Messages, Group::LeftBottom, 9);
         assert_eq!(d.panels(Group::LeftBottom), [Panel::Properties, Panel::Messages]);
+    }
+
+    #[test]
+    fn hidden_panels_have_no_button() {
+        let mut d = Dock::default();
+        d.set_hidden(Panel::Project, true);
+        assert!(!d.is_open(Panel::Project), "hiding closes it");
+        assert!(!d.bar(Group::LeftTop).contains(&Panel::Project));
+        assert!(d.panels(Group::LeftTop).contains(&Panel::Project), "it keeps its place");
+        // Drops count the bar's buttons: before Messages, past the hidden Project.
+        d.set_hidden(Panel::Activity, true);
+        d.move_panel(Panel::Nets, Group::Bottom, 0);
+        assert_eq!(d.bar(Group::Bottom), [Panel::Nets, Panel::Messages]);
+        d.move_panel(Panel::Overview, Group::Bottom, 2);
+        assert_eq!(d.bar(Group::Bottom), [Panel::Nets, Panel::Messages, Panel::Overview]);
+        // Its key (or the menu) shows it again.
+        d.toggle(Panel::Project);
+        assert!(d.is_open(Panel::Project) && !d.is_hidden(Panel::Project));
+        // A saved layout without the field, and one with it.
+        let json = serde_json::to_string(&d).unwrap();
+        assert_eq!(serde_json::from_str::<Dock>(&json).unwrap(), d);
+        let old: Dock = serde_json::from_str(r#"{"open": {"left_top": "project"}}"#).unwrap();
+        assert!(old.hidden.is_empty());
+        let mut d: Dock = serde_json::from_str(r#"{"open": {"left_top": "project"}, "hidden": ["project"]}"#).unwrap();
+        d.normalize();
+        assert_eq!(d.open(Group::LeftTop), None, "a hidden panel isn't open");
+    }
+
+    #[test]
+    fn new_windows_show_few_panels() {
+        let mut from = Dock::default();
+        from.set_size(Side::Right, 350.0);
+        let board = Dock::reduced(&from, Some(Panel::Parts));
+        assert_eq!(
+            board.shown(Side::Right),
+            [(Group::RightTop, Panel::Properties), (Group::RightBottom, Panel::Parts)]
+        );
+        assert!(board.shown(Side::Left).is_empty() && board.shown(Side::Bottom).is_empty());
+        assert_eq!(board.bar(Group::RightTop), [Panel::Properties]);
+        assert!(board.bar(Group::LeftTop).is_empty());
+        assert_eq!(board.right_width, 350.0, "the sizes come along");
+        let item = Dock::reduced(&from, None);
+        assert_eq!(item.shown(Side::Right), [(Group::RightTop, Panel::Properties)]);
+        assert_eq!(item.bar(Group::RightBottom), []);
     }
 
     #[test]

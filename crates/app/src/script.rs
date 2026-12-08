@@ -5,7 +5,8 @@
 //! x,y` clicks at a screen position in points, `ui-double-click x,y` / `ui-right-click x,y`
 //! likewise, `ui-move x,y` hovers there, `type TEXT` types text, `run [ANALYSIS]` runs a
 //! simulation and waits for it (`start [ANALYSIS]` doesn't wait), `zoom F` zooms the canvas under the pointer, `scroll DY` scrolls what's under it,
-//! `window board` / `window schematic` moves that view's tab into a window of its own);
+//! `window board` / `window schematic` moves that view's tab into a window of its own,
+//! `window schematic 2` to window 2);
 //! each step runs a few frames after the previous one.
 
 use std::collections::VecDeque;
@@ -39,8 +40,9 @@ enum Step {
     Wait(u32),
     /// Following coordinates are in the board (true) or schematic (false) view.
     Board(bool),
-    /// Move the board's (true) or the root sheet's (false) tab into a window of its own.
-    Window(bool),
+    /// Move the board's (true) or the root sheet's (false) tab into a window of its own,
+    /// or to the window with this number.
+    Window(bool, Option<u64>),
     /// Run a simulation (the analysis named, or the panel's); later steps wait for it
     /// unless false (`start`).
     Run(String, bool),
@@ -72,8 +74,9 @@ pub struct Script {
     wait_run: bool,
     /// Answers for the next file dialogs (`dialog` steps).
     dialogs: VecDeque<Option<std::path::PathBuf>>,
-    /// A `window` step asked for a view's tab to move into a window (the app takes it).
-    window: Option<ViewKind>,
+    /// A `window` step asked for a view's tab to move into a new window, or to the window
+    /// with that number (the app takes it).
+    window: Option<(ViewKind, Option<u64>)>,
 }
 
 /// Frames between steps (lets the camera fit and the UI settle).
@@ -139,11 +142,19 @@ impl Script {
                 "start" => steps.push_back(Step::Run(arg.trim().to_string(), false)),
                 "board" => steps.push_back(Step::Board(true)),
                 "schematic" => steps.push_back(Step::Board(false)),
-                "window" => steps.push_back(Step::Window(match arg.trim() {
-                    "board" => true,
-                    "schematic" => false,
-                    _ => return Err("window: board or schematic".into()),
-                })),
+                "window" => {
+                    let mut words = arg.split_whitespace();
+                    let board = match words.next() {
+                        Some("board") => true,
+                        Some("schematic") => false,
+                        _ => return Err("window: board or schematic, and a window's number".into()),
+                    };
+                    let to = match words.next() {
+                        Some(n) => Some(n.parse().map_err(|e| format!("{cmd:?}: {e}"))?),
+                        None => None,
+                    };
+                    steps.push_back(Step::Window(board, to));
+                }
                 "scroll" => steps.push_back(Step::Scroll(arg.trim().parse().map_err(|e| format!("{cmd:?}: {e}"))?)),
                 "zoom" => steps.push_back(Step::Zoom(arg.trim().parse().map_err(|e| format!("{cmd:?}: {e}"))?)),
                 "hold" => {
@@ -187,8 +198,9 @@ impl Script {
         self.dialogs.pop_front()
     }
 
-    /// The view whose tab a `window` step moves into a window of its own.
-    pub fn take_window(&mut self) -> Option<ViewKind> {
+    /// The view whose tab a `window` step moves, and the number of the window it goes to
+    /// (`None`: a new one).
+    pub fn take_window(&mut self) -> Option<(ViewKind, Option<u64>)> {
         self.window.take()
     }
 
@@ -297,8 +309,8 @@ impl Script {
                 self.wait_run = wait;
                 Vec::new()
             }
-            Step::Window(board) => {
-                self.window = Some(if board { ViewKind::Board } else { ViewKind::Schematic });
+            Step::Window(board, to) => {
+                self.window = Some((if board { ViewKind::Board } else { ViewKind::Schematic }, to));
                 Vec::new()
             }
             Step::Board(b) => {
@@ -330,12 +342,16 @@ mod tests {
 
     #[test]
     fn window_step_moves_a_view_out() {
-        let mut s = Script::parse("window board").unwrap();
+        let mut s = Script::parse("window board; window schematic 2").unwrap();
         while !s.is_done() {
             s.events(|_, _| Pos2::ZERO);
+            if let Some(w) = s.take_window() {
+                let to = if w.0 == ViewKind::Board { None } else { Some(2) };
+                assert_eq!(w.1, to);
+            }
         }
-        assert_eq!(s.take_window(), Some(ViewKind::Board));
         assert_eq!(s.take_window(), None);
+        assert!(Script::parse("window board two").is_err());
     }
 
     #[test]

@@ -432,8 +432,8 @@ type HighlightKey = (ViewId, Vec<ObjectId>, Vec<ObjectId>, u64, Option<String>);
 enum Deferred {
     /// A tab's close button was clicked.
     Close(Tab),
-    /// "Move to new window" in a tab's menu.
-    Detach(Tab),
+    /// "Move to new window" (`None`) or "Move to window" in a tab's menu.
+    MoveTab(Tab, Option<egui::ViewportId>),
     /// A sheet symbol was double-clicked: open its sheet.
     EnterSheet(Id),
     Gerber(GerberAct),
@@ -509,6 +509,15 @@ struct OtherWindow {
     closed: bool,
 }
 
+/// A tab on its way to another window of the project, with what goes along.
+struct MovedTab {
+    tab: Tab,
+    /// A view's pane: its camera, grid and selection.
+    pane: Option<Pane>,
+    /// An item tab, with its library's key.
+    item: Option<(u64, ItemTab)>,
+}
+
 /// `v` for the windows' callbacks to share.
 // The browser's state isn't `Send` (its files); it has one window, no callbacks.
 #[cfg_attr(target_arch = "wasm32", allow(clippy::arc_with_non_send_sync))]
@@ -527,6 +536,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct AppState {
     /// Windows made this frame (a tab moved out of one): the app takes them after it.
     new_windows: Vec<WindowState>,
+    /// Tabs moved to another existing window, which takes them in its next frame.
+    moved_tabs: Vec<(egui::ViewportId, MovedTab)>,
     /// How many windows were made, for their ids.
     window_count: u64,
     /// The project was replaced: its other windows close.
@@ -595,8 +606,9 @@ struct ProjectState {
     /// The windows where an interaction is going on (a drag, a route): connectivity and
     /// agents wait for all of them.
     busy: HashSet<egui::ViewportId>,
-    /// The project's windows, the first included (to wake them).
-    windows: Vec<egui::ViewportId>,
+    /// The project's windows, the first included, with their numbers (to wake them,
+    /// and to move tabs there).
+    windows: Vec<(egui::ViewportId, u64)>,
     /// What the windows show of the shared state as of the last frame drawn
     /// ([`WindowCtx::marks`]): a window that moves it wakes the others.
     marks: u64,
@@ -624,6 +636,8 @@ struct ProjectState {
 struct WindowState {
     /// The OS window (`ROOT`: the one the process started with).
     id: egui::ViewportId,
+    /// Its number in titles and menus ("Window 2"); the first is 1.
+    number: u64,
     /// The colours it is drawn in ([`AppState::style_epoch`]).
     styled: u64,
     /// The selection of the project it shows ([`Selected::seq`]).
@@ -814,6 +828,7 @@ impl PcbApp {
         let mut shared = Shared {
             app: AppState {
                 new_windows: Vec::new(),
+                moved_tabs: Vec::new(),
                 window_count: 0,
                 close_windows: false,
                 focused: egui::ViewportId::ROOT,
@@ -843,7 +858,7 @@ impl PcbApp {
                 lead_cmds: Vec::new(),
                 selected: None,
                 busy: HashSet::new(),
-                windows: vec![egui::ViewportId::ROOT],
+                windows: vec![(egui::ViewportId::ROOT, 1)],
                 marks: 0,
                 other_windows: Vec::new(),
                 session: session::Session::with_builtin(doc, LibraryDoc::new(builtin::builtin_library())),
@@ -1002,6 +1017,7 @@ impl WindowState {
     ) -> Self {
         WindowState {
             id,
+            number: 1,
             styled: 0,
             selection_seen: 0,
             dialog_shown: false,
@@ -1512,7 +1528,8 @@ impl WindowCtx<'_> {
         }
         for other in &ws.more {
             // Filled below; a window whose tabs are all gone isn't opened.
-            let mut win = self.new_window_state(self.win.active, Tree::empty);
+            // Its panels come from the workspace.
+            let mut win = self.new_window_state(self.win.active, Tree::empty, Dock::default());
             let id = win.tree.id();
             let mut ctx = WindowCtx { app: &mut *self.app, proj: &mut *self.proj, win: &mut win };
             ctx.reconcile_tabs();
@@ -3882,7 +3899,7 @@ impl WindowCtx<'_> {
     fn run_action(&mut self, action: Action) {
         self.commit_text_edit();
         if action == Action::MoveTabToWindow {
-            return self.move_tab_to_window(None);
+            return self.move_tab(None, None);
         }
         // What is about the project as a whole is the first window's to do.
         if !self.lead() {
@@ -4178,7 +4195,7 @@ impl WindowCtx<'_> {
                 }
                 // Our own title strip in every window, unless full screen hides the title
                 // bar.
-                let (name, edited) = (self.project_name(), self.doc().is_modified());
+                let (name, edited) = (self.window_name(), self.doc().is_modified());
                 if self.win.title_bar.show(ui, frame, &name, edited) {
                     return;
                 }
@@ -4191,7 +4208,7 @@ impl WindowCtx<'_> {
             #[cfg(windows)]
             let picked = match frame {
                 Some(frame) => {
-                    let (name, edited) = (self.project_name(), self.doc().is_modified());
+                    let (name, edited) = (self.window_name(), self.doc().is_modified());
                     self.win.title_bar.show(ui, frame, &menus, &name, edited, f32::from(gap))
                 }
                 None => panel.frame(margin(2)).show(ui, |ui| menu::bar_ui(ui, &menus).0).inner,
@@ -4229,6 +4246,11 @@ impl WindowCtx<'_> {
             move_to_sheet: !self.movable_to_sheet().is_empty(),
             sim_running: self.proj.session.sim.session.running().is_some(),
             crosshair: self.app.settings.crosshair,
+            panels: Panel::ALL
+                .into_iter()
+                .filter(|p| p.available())
+                .map(|p| (p, !self.win.dock.is_hidden(p)))
+                .collect(),
         })
     }
 
@@ -4307,6 +4329,13 @@ impl WindowCtx<'_> {
                 let sizes = (d.left_width, d.right_width, d.bottom_height);
                 self.win.dock = Dock::default();
                 (self.win.dock.left_width, self.win.dock.right_width, self.win.dock.bottom_height) = sizes;
+            }
+            Cmd::PanelInBar(panel) => {
+                if self.win.dock.is_hidden(panel) {
+                    self.win.dock.show(panel);
+                } else {
+                    self.win.dock.set_hidden(panel, true);
+                }
             }
             Cmd::ShowShortcuts => self.app.settings_win.show(Some(SettingsPage::Keymap), &mut self.app.settings),
             Cmd::OpenDocs => ctx.open_url(egui::OpenUrl::new_tab(crate::about::DOCS_URL)),
@@ -5109,6 +5138,15 @@ impl WindowCtx<'_> {
     /// A window edge's bar of panel buttons: its top and bottom groups; the left one
     /// also holds the bottom area's group at its foot. Buttons drag to other places.
     fn dock_bar(&mut self, ui: &mut egui::Ui, side: Side) {
+        // A bar without buttons (all its panels hidden) takes no room, unless a button is
+        // dragged: it is a place to drop on then.
+        let groups: &[DockGroup] = match side {
+            Side::Left => &[DockGroup::LeftTop, DockGroup::LeftBottom, DockGroup::Bottom],
+            _ => &[DockGroup::RightTop, DockGroup::RightBottom],
+        };
+        if self.win.dock_drag.is_none() && groups.iter().all(|g| self.win.dock.bar(*g).is_empty()) {
+            return;
+        }
         let frame = egui::Frame::NONE.fill(theme::window_bg()).inner_margin(egui::Margin::symmetric(0, 2));
         let panel = match side {
             Side::Left => egui::Panel::left("dock_bar_left"),
@@ -5122,7 +5160,7 @@ impl WindowCtx<'_> {
                 ui.spacing_mut().item_spacing.y = 4.0;
                 let mut group_ui = |ui: &mut egui::Ui, group: DockGroup, zones: &mut Vec<DropZone>| {
                     let mut buttons = Vec::new();
-                    for &panel in self.win.dock.panels(group) {
+                    for panel in self.win.dock.bar(group) {
                         let badge = match panel {
                             Panel::Messages if !self.win.dock.is_open(panel) => Some(Badge::Problems {
                                 new: self.win.unseen.new,
@@ -5167,7 +5205,7 @@ impl WindowCtx<'_> {
                     // The bottom area's panels sit at the bar's foot.
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                         let start = ui.cursor().bottom();
-                        let n = self.win.dock.panels(DockGroup::Bottom).len().max(1) as f32;
+                        let n = self.win.dock.bar(DockGroup::Bottom).len().max(1) as f32;
                         let height = n * DOCK_BUTTON + (n - 1.0) * 4.0;
                         let (r, _) = ui.allocate_exact_size(egui::vec2(DOCK_BUTTON, height), egui::Sense::hover());
                         let mut child = ui.new_child(
@@ -5924,8 +5962,17 @@ impl WindowCtx<'_> {
         }
     }
 
+    /// The window's name in its title: the project's, with " — Window 2" for the
+    /// others than the first.
+    fn window_name(&self) -> String {
+        match self.win.number {
+            1 => self.project_name(),
+            n => format!("{} — {}", self.project_name(), window_label(n)),
+        }
+    }
+
     fn update_title(&mut self, ctx: &egui::Context) {
-        let name = self.project_name();
+        let name = self.window_name();
         let title = format!("{}{} — PCB Designer", name, if self.doc().is_modified() { " •" } else { "" });
         if title != self.win.title {
             #[cfg(not(target_arch = "wasm32"))]
@@ -6235,6 +6282,8 @@ struct TreeBehavior<'a> {
     sim: SimUi<'a>,
     /// The Simulation panel or tab is open.
     sim_shown: bool,
+    /// The project's other windows, to move a tab to (their names in the menu).
+    windows: Vec<(egui::ViewportId, String)>,
 }
 
 /// The operating point of a part with more than two pins, as a tooltip at the pointer:
@@ -6978,7 +7027,16 @@ impl Behavior<Tab> for TreeBehavior<'_> {
         {
             response.context_menu(|ui| {
                 if ui.button("Move to new window").clicked() {
-                    self.deferred.push(Deferred::Detach(tab));
+                    self.deferred.push(Deferred::MoveTab(tab, None));
+                }
+                if !self.windows.is_empty() {
+                    ui.menu_button("Move to window", |ui| {
+                        for (id, name) in &self.windows {
+                            if ui.button(name).clicked() {
+                                self.deferred.push(Deferred::MoveTab(tab, Some(*id)));
+                            }
+                        }
+                    });
                 }
             });
         }
@@ -7192,9 +7250,19 @@ impl PcbApp {
             self.more.clear();
         }
         self.more.retain(|w| !lock(w).closed);
-        proj.windows =
-            std::iter::once(egui::ViewportId::ROOT).chain(self.more.iter().map(|w| lock(w).win.id)).collect();
-        let open = |id: &egui::ViewportId| proj.windows.contains(id);
+        let others = self.more.iter().map(|w| {
+            let w = lock(w);
+            (w.win.id, w.win.number)
+        });
+        proj.windows = std::iter::once((egui::ViewportId::ROOT, 1)).chain(others).collect();
+        let open = |id: &egui::ViewportId| proj.windows.iter().any(|(w, _)| w == id);
+        // Tabs on their way to a window that closed meanwhile go to the first.
+        for (to, _) in &mut app.moved_tabs {
+            if !open(to) {
+                *to = egui::ViewportId::ROOT;
+                app.egui_ctx.request_repaint_of(*to);
+            }
+        }
         proj.busy.retain(open);
         app.pointer_filters.retain(|id, _| open(id));
         if !open(&app.focused) {
@@ -7236,6 +7304,14 @@ impl PcbApp {
                 }
             });
         }
+    }
+}
+
+/// A window by its number, in menus and titles ("Window 2"; the first: "Main window").
+fn window_label(number: u64) -> String {
+    match number {
+        1 => "Main window".into(),
+        n => format!("Window {n}"),
     }
 }
 
@@ -7326,9 +7402,9 @@ impl WindowCtx<'_> {
         self.wake_on_change();
     }
 
-    /// Another window of the project, to fill: with this one's panels, tool settings and
-    /// colours, and the tree `tree` makes from its id.
-    fn new_window_state(&mut self, first: ViewId, tree: impl FnOnce(egui::Id) -> Tree<Tab>) -> WindowState {
+    /// Another window of the project, to fill: with the panels `dock`, this one's tool
+    /// settings and colours, and the tree `tree` makes from its id.
+    fn new_window_state(&mut self, first: ViewId, tree: impl FnOnce(egui::Id) -> Tree<Tab>, dock: Dock) -> WindowState {
         self.app.window_count += 1;
         let n = self.app.window_count;
         let mut kicad = KicadImport::new(
@@ -7342,40 +7418,74 @@ impl WindowCtx<'_> {
         tools.1.settings = self.win.pcb.settings.clone();
         let id = egui::ViewportId::from_hash_of(("window", n));
         let tree = tree(crate::ids::unique(("window_tree", n)));
-        let mut win = WindowState::new(id, tree, first, kicad, tools, self.win.dock.clone());
+        let mut win = WindowState::new(id, tree, first, kicad, tools, dock);
+        win.number = n + 1;
         win.title = self.win.title.clone();
         win.styled = self.win.styled;
         win
     }
 
-    /// Move `tab` (`None`: the one worked on) into a window of its own, of the same
-    /// project. A window's last tab stays.
-    fn move_tab_to_window(&mut self, tab: Option<Tab>) {
-        let tab = tab.unwrap_or(match self.win.focus {
+    /// Move `tab` (`None`: the one worked on) to the project's window `to`, or into a
+    /// new window of its own (`None`). The first window's last tab stays, and so does a
+    /// window's last tab for a new window; another window whose last tab goes closes.
+    fn move_tab(&mut self, tab: Option<Tab>, to: Option<egui::ViewportId>) {
+        let tab = tab.unwrap_or_else(|| self.tab_worked_on());
+        if self.win.tree.tiles.find_pane(&tab).is_none() {
+            return;
+        }
+        let last = self.win.tree.tiles.iter().filter(|(_, t)| matches!(t, Tile::Pane(_))).count() < 2;
+        match to {
+            None => {
+                if last {
+                    return self.set_status("The window's only tab stays in it");
+                }
+                // Few panels: Properties (tool settings), and what goes with the tab.
+                let with = match tab {
+                    Tab::View(_) => Some(Panel::Parts),
+                    Tab::Simulation(_) => Some(Panel::Simulation),
+                    Tab::Item(_) | Tab::Gerber => None,
+                };
+                let dock = Dock::reduced(&self.win.dock, with);
+                let mut win = self.new_window_state(self.sheet_view(), Tree::empty, dock);
+                let Some(moved) = self.take_tab(tab) else { return };
+                WindowCtx { app: &mut *self.app, proj: &mut *self.proj, win: &mut win }.put_tab(moved);
+                self.app.new_windows.push(win);
+                // The first window opens it.
+                self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
+            }
+            Some(to) => {
+                if last && self.first() {
+                    return self.set_status("The main window's only tab stays in it");
+                }
+                let Some(moved) = self.take_tab(tab) else { return };
+                self.app.moved_tabs.push((to, moved));
+                self.app.egui_ctx.request_repaint_of(to);
+                if last {
+                    self.app.egui_ctx.send_viewport_cmd_to(self.win.id, egui::ViewportCommand::Close);
+                }
+            }
+        }
+    }
+
+    /// The tab worked on: the one with the keyboard, else the active view's.
+    fn tab_worked_on(&self) -> Tab {
+        match self.win.focus {
             Focus::Project => Tab::View(self.win.active),
             Focus::Item(id) => Tab::Item(id),
             Focus::Gerber => Tab::Gerber,
             Focus::Simulation(a) => Tab::Simulation(a),
-        });
-        let Some(tile) = self.win.tree.tiles.find_pane(&tab) else { return };
-        if self.win.tree.tiles.iter().filter(|(_, t)| matches!(t, Tile::Pane(_))).count() < 2 {
-            return self.set_status("The window's only tab stays in it");
         }
+    }
+
+    /// Take `tab` out of this window, with what goes along to another (`put_tab`).
+    fn take_tab(&mut self, tab: Tab) -> Option<MovedTab> {
+        let tile = self.win.tree.tiles.find_pane(&tab)?;
         self.commit_text_edit();
-        let mut tiles = Tiles::default();
-        let pane = tiles.insert_pane(tab);
-        let root = tiles.insert_tab_tile(vec![pane]);
-        let first = match tab {
-            Tab::View(view) => view,
-            _ => self.sheet_view(),
-        };
-        let mut win = self.new_window_state(first, |id| Tree::new(id, root, tiles));
+        let mut moved = MovedTab { tab, pane: None, item: None };
         match tab {
             Tab::View(view) => {
                 // The pane goes along: its camera, grid and selection.
-                if let Some(pane) = self.win.panes.take(view) {
-                    win.panes.put(pane);
-                }
+                moved.pane = self.win.panes.take(view);
                 self.close_view(view);
                 self.win.view_groups.retain(|(v, _)| *v != view);
                 // The selection went along: nothing was deselected here.
@@ -7383,42 +7493,75 @@ impl WindowCtx<'_> {
             }
             Tab::Item(item) => {
                 let from = std::iter::once(&mut self.win.project_tabs).chain(&mut self.win.lib_tabs);
-                let moved = from.filter_map(|l| {
-                    let i = l.tabs.iter().position(|t| t.id == item)?;
-                    Some((l.key, l.tabs.remove(i)))
-                });
-                if let Some((key, item_tab)) = moved.last() {
-                    if key == PROJECT_LIB {
-                        win.project_tabs.tabs.push(item_tab);
-                    } else {
-                        let mut tabs = LibTabs::new(key);
-                        tabs.tabs.push(item_tab);
-                        win.lib_tabs.push(tabs);
-                    }
-                }
+                moved.item = from
+                    .filter_map(|l| {
+                        let i = l.tabs.iter().position(|t| t.id == item)?;
+                        Some((l.key, l.tabs.remove(i)))
+                    })
+                    .last();
                 self.win.tree.remove_recursively(tile);
-                win.focus = Focus::Item(item);
                 if self.win.focus == Focus::Item(item) {
                     self.win.focus = Focus::Project;
                 }
             }
             Tab::Gerber => {
                 self.win.tree.remove_recursively(tile);
-                win.focus = Focus::Gerber;
             }
             Tab::Simulation(a) => {
                 self.win.tree.remove_recursively(tile);
                 if self.win.sim.preview == Some(a) {
                     self.win.sim.preview = None;
                 }
-                win.sim.current = Some(a);
-                win.focus = Focus::Simulation(a);
             }
         }
         self.follow_visible_tabs();
-        self.app.new_windows.push(win);
-        // The first window opens it.
-        self.app.egui_ctx.request_repaint_of(egui::ViewportId::ROOT);
+        Some(moved)
+    }
+
+    /// Put a tab taken from another window (`take_tab`) into this one, in front and
+    /// worked on: next to the tab worked on, or as the first.
+    fn put_tab(&mut self, moved: MovedTab) {
+        let MovedTab { tab, pane, item } = moved;
+        if let Some(pane) = pane {
+            self.win.panes.put(pane);
+        }
+        if let Some((key, item_tab)) = item {
+            if key == PROJECT_LIB {
+                self.win.project_tabs.tabs.push(item_tab);
+            } else {
+                match self.win.lib_tabs.iter_mut().find(|l| l.key == key) {
+                    Some(l) => l.tabs.push(item_tab),
+                    None => {
+                        let mut tabs = LibTabs::new(key);
+                        tabs.tabs.push(item_tab);
+                        self.win.lib_tabs.push(tabs);
+                    }
+                }
+            }
+        }
+        let tile = match self.win.tree.tiles.find_pane(&tab) {
+            Some(tile) => tile,
+            None => {
+                let near = self.tab_worked_on();
+                insert_tab(&mut self.win.tree, tab, None, &[near])
+            }
+        };
+        self.win.tree.make_active(|id, _| id == tile);
+        match tab {
+            Tab::View(view) => {
+                self.win.active = view;
+                self.win.focus = Focus::Project;
+                if let Some(s) = view.sheet() {
+                    self.win.last_sheet = Some(s);
+                }
+            }
+            Tab::Item(id) => self.win.focus = Focus::Item(id),
+            Tab::Gerber => self.win.focus = Focus::Gerber,
+            Tab::Simulation(a) => {
+                self.win.sim.current = Some(a);
+                self.win.focus = Focus::Simulation(a);
+            }
+        }
     }
 
     /// One frame of a window that doesn't lead its project. Returns true when it was
@@ -7492,7 +7635,7 @@ impl WindowCtx<'_> {
         let marks = self.marks();
         if marks != self.proj.marks {
             self.proj.marks = marks;
-            for id in self.proj.windows.iter().filter(|id| **id != self.win.id) {
+            for (id, _) in self.proj.windows.iter().filter(|(id, _)| *id != self.win.id) {
                 self.app.egui_ctx.request_repaint_of(*id);
             }
         }
@@ -7527,6 +7670,13 @@ impl WindowCtx<'_> {
             // (and its input had gone by).
             let keys = std::mem::take(&mut self.app.menu_keys);
             ctx.input_mut(|i| i.events.extend(keys));
+        }
+        // Tabs another window moved here.
+        let (mine, others) =
+            std::mem::take(&mut self.app.moved_tabs).into_iter().partition(|(to, _)| *to == self.win.id);
+        self.app.moved_tabs = others;
+        for (_, moved) in mine {
+            self.put_tab(moved);
         }
         self.follow_style(&ctx);
         // The views draw by the settings as they are (also views made since they changed).
@@ -7611,6 +7761,13 @@ impl WindowCtx<'_> {
         if let Some(d) = &mut self.win.part_drag {
             d.over = None;
         }
+        let windows = self
+            .proj
+            .windows
+            .iter()
+            .filter(|(id, _)| *id != self.win.id)
+            .map(|&(id, n)| (id, window_label(n)))
+            .collect();
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
             let mut behavior = TreeBehavior {
                 tab_groups,
@@ -7632,6 +7789,7 @@ impl WindowCtx<'_> {
                 gerber_outdated: self.proj.outputs_outdated,
                 sim: SimUi::of(&mut self.proj.session.sim, &mut self.win.sim),
                 sim_shown,
+                windows,
             };
             if self.win.tree.root.is_none() {
                 let shortcut = self.app.keymap.menu_text(ui.ctx(), Action::PanelProject);
@@ -7657,16 +7815,22 @@ impl WindowCtx<'_> {
             let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
             self.show_view(view);
         }
-        if let Some(kind) = self.app.script.as_mut().and_then(Script::take_window) {
+        if let Some((kind, to)) = self.app.script.as_mut().and_then(Script::take_window) {
             let view = if kind == ViewKind::Board { ViewId::Board } else { ViewId::root(self.doc().project()) };
-            self.show_view(view);
-            self.move_tab_to_window(Some(Tab::View(view)));
+            let to = to.map(|n| self.proj.windows.iter().find(|w| w.1 == n).map(|w| w.0));
+            match to {
+                Some(None) => eprintln!("script: no such window"),
+                to => {
+                    self.show_view(view);
+                    self.move_tab(Some(Tab::View(view)), to.flatten());
+                }
+            }
         }
         for d in std::mem::take(&mut self.win.deferred) {
             match d {
                 Deferred::EnterSheet(sheet) => self.show_view(ViewId::Sheet(sheet)),
                 Deferred::Close(Tab::Item(id)) => self.close_item_tab(id),
-                Deferred::Detach(tab) => self.move_tab_to_window(Some(tab)),
+                Deferred::MoveTab(tab, to) => self.move_tab(Some(tab), to),
                 Deferred::Navigate(from, open) => {
                     if let Some(key) = self.lib_of_tab(from).map(|l| l.key) {
                         self.open_item(key, open, false, true);
