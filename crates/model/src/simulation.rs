@@ -34,26 +34,25 @@ pub struct SimModel {
     /// `${VALUE}` takes the component's value. Component parameters override these.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub params: BTreeMap<String, String>,
+    /// The control the schematic shows on a part of this model while simulating (a
+    /// switch's toggle, a potentiometer's slider), which sets the control's parameter
+    /// ([`SimControl::param`]). Said by the model, not read from its parameter names:
+    /// a vendor's model with a `state` or `pos` parameter is no switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control: Option<SimControl>,
 }
 
 impl SimModel {
     pub fn new(device: SimDevice) -> SimModel {
-        SimModel { device, pins: Vec::new(), params: BTreeMap::new() }
+        SimModel { device, pins: Vec::new(), params: BTreeMap::new(), control: None }
     }
 
-    /// The control the schematic shows on a part of this model while simulating: a
-    /// subcircuit with a `state` parameter is a switch, one with `pos` a potentiometer.
+    /// The control of this model ([`SimModel::control`], the field): only a subcircuit
+    /// that takes the control's parameter has one.
     pub fn control(&self) -> Option<SimControl> {
-        if !matches!(self.device, SimDevice::Subckt { .. }) {
-            return None;
-        }
-        if self.params.contains_key(SimControl::Switch.param()) {
-            Some(SimControl::Switch)
-        } else if self.params.contains_key(SimControl::Position.param()) {
-            Some(SimControl::Position)
-        } else {
-            None
-        }
+        let control = self.control?;
+        (matches!(self.device, SimDevice::Subckt { .. }) && self.params.contains_key(control.param()))
+            .then_some(control)
     }
 
     /// The control's setting for a component (its parameter override, else the model's
@@ -137,7 +136,8 @@ impl SimModel {
 pub const TOGGLE: &str = "toggle";
 
 /// A part's setting changed on the schematic while simulating (see [`SimModel::control`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum SimControl {
     /// `state`: 0 or 1 (open/closed, or a changeover switch's throw A/B).
     Switch,
@@ -1202,6 +1202,10 @@ mod tests {
 
         let mut m = SimModel::new(SimDevice::Subckt { text: crate::builtin::generate::sims::SWITCH.into() });
         m.params.insert("state".into(), "0".into());
+        // A `state` parameter alone makes no switch: the model says it is one.
+        assert_eq!(m.control(), None);
+        assert!(!m.can_toggle());
+        m.control = Some(SimControl::Switch);
         assert!(m.can_toggle());
         let mut c = ComponentSim::default();
         assert_eq!(m.toggle_time(&c), None);

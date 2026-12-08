@@ -156,6 +156,10 @@ pub fn model_section(ui: &mut egui::Ui, f: &mut Fields, new_param: &mut String, 
             ui.add_space(4.0);
             params_ui(ui, f, new_param, part.id, &mut m);
         }
+        if matches!(m.device, SimDevice::Subckt { .. }) {
+            ui.add_space(4.0);
+            control_ui(ui, part.id, &mut m);
+        }
     }
     let changed = part.sim.as_ref() != Some(&m);
     part.sim = Some(m);
@@ -163,6 +167,31 @@ pub fn model_section(ui: &mut egui::Ui, f: &mut Fields, new_param: &mut String, 
         for issue in lib.sim_issues(part) {
             ui.label(RichText::new(issue).color(theme::warn()));
         }
+    }
+}
+
+/// What the schematic shows on the part while simulating: nothing, a switch's toggle
+/// or a potentiometer's slider. The model says so; it needs the control's parameter.
+fn control_ui(ui: &mut egui::Ui, part: Id, m: &mut SimModel) {
+    let options = [
+        (None, "Nothing".to_string()),
+        (Some(SimControl::Switch), "A switch to toggle".to_string()),
+        (Some(SimControl::Position), "A slider (potentiometer)".to_string()),
+    ];
+    ui.horizontal(|ui| {
+        ui.label("On the schematic");
+        if let Some(control) = fields::combo(ui, ("sim_control", part), &m.control, &options) {
+            m.control = control;
+        }
+    });
+    if let Some(control) = m.control
+        && !m.params.contains_key(control.param())
+    {
+        let name = control.param();
+        let what = if control == SimControl::Switch { "0 (open) or 1 (closed)" } else { "0 to 1" };
+        ui.label(
+            RichText::new(format!("Add the parameter {name} ({what}): the control sets it.")).color(theme::warn()),
+        );
     }
 }
 

@@ -174,6 +174,40 @@ fn id_of(v: &Value) -> &str {
     str_of(v, "id")
 }
 
+/// Library 3 → 4: a part's simulation model says whether it is a switch or a
+/// potentiometer (`control`), which was read from its parameters before: a subcircuit
+/// with a `state` parameter was a switch, one with `pos` a potentiometer. Those keep
+/// their control. Content hashes follow as in [`pins_without_numbers`].
+pub(super) fn declared_controls(v: &mut Value) -> Result<(), String> {
+    let lib = v.as_object_mut().ok_or("not an object")?;
+    let unchanged: Vec<bool> =
+        parts(lib).iter().map(|p| stored_hash(p).is_some_and(|h| Some(h) == content_hash(lib, p).as_deref())).collect();
+    if let Some(Value::Array(parts)) = lib.get_mut("parts") {
+        for part in parts {
+            let Some(Value::Object(sim)) = part.get_mut("sim") else { continue };
+            let subckt = sim.get("device").is_some_and(|d| str_of(d, "type") == "subckt");
+            let has = |name: &str| sim.get("params").is_some_and(|p| p.get(name).is_some());
+            let control = match (subckt, has("state"), has("pos")) {
+                (true, true, _) => "switch",
+                (true, false, true) => "position",
+                _ => continue,
+            };
+            // Last, as the type writes it.
+            sim.insert("control".into(), Value::from(control));
+        }
+    }
+    let hashes: Vec<Option<String>> =
+        parts(lib).iter().zip(&unchanged).map(|(p, &same)| if same { content_hash(lib, p) } else { None }).collect();
+    if let Some(Value::Array(parts)) = lib.get_mut("parts") {
+        for (part, hash) in parts.iter_mut().zip(hashes) {
+            if let (Some(h), Some(source)) = (hash, part.get_mut("source")) {
+                source["content_hash"] = Value::from(h);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn stored_hash(part: &Value) -> Option<&str> {
     part.get("source")?.get("content_hash")?.as_str()
 }
@@ -279,5 +313,45 @@ mod tests {
         assert_eq!(s.texts[0].text.text, "${REF}");
         assert_eq!(f.graphics[0].id, crate::library::element_id(f.id, "graphic", 0));
         assert_eq!(f.texts[0].id, crate::library::element_id(f.id, "text", 0));
+    }
+
+    #[test]
+    fn switches_and_potentiometers_keep_their_control() {
+        let id = |n: u32| format!("00000000-0000-4000-8000-{n:012}");
+        let part = |n: u32, sim: Value| {
+            json!({ "id": id(n), "name": format!("P{n}"), "prefix": "U", "default_value": "",
+                "units": [{ "name": "", "symbol": id(1) }], "variants": [], "sim": sim,
+                "source": { "library": id(98), "library_name": "Lib", "part": id(n), "content_hash": "" } })
+        };
+        let subckt =
+            |params: Value| json!({ "device": { "type": "subckt", "text": ".subckt X a b\n.ends" }, "params": params });
+        let mut v = json!({
+            "id": id(99), "name": "L",
+            "symbols": [{ "id": id(1), "name": "S", "graphics": [], "texts": [], "pins": [] }],
+            "footprints": [],
+            "parts": [
+                part(10, subckt(json!({ "state": "0" }))),
+                part(11, subckt(json!({ "pos": "0.5", "r": "${VALUE}" }))),
+                part(12, subckt(json!({ "f": "${VALUE}" }))),
+                // A primitive whose model card happens to have such a parameter.
+                part(13, json!({ "device": { "type": "resistor" }, "params": { "state": "1" } })),
+            ]
+        });
+        let before = content_hash(v.as_object().unwrap(), &v["parts"][0]).unwrap();
+        v["parts"][0]["source"]["content_hash"] = Value::from(before.clone());
+        declared_controls(&mut v).unwrap();
+        // The copy that was as its library has it still is.
+        let stored = stored_hash(&v["parts"][0]).unwrap().to_string();
+        assert_ne!(stored, before);
+        assert_eq!(content_hash(v.as_object().unwrap(), &v["parts"][0]), Some(stored));
+        let lib: Library = serde_json::from_value(v).unwrap();
+        let controls: Vec<_> = lib.parts.iter().map(|p| p.sim.as_ref().unwrap().control()).collect();
+        use crate::SimControl::{Position, Switch};
+        assert_eq!(controls, [Some(Switch), Some(Position), None, None]);
+        // Written the way the type writes it (the hash is of that text).
+        let again = serde_json::to_value(&lib).unwrap();
+        assert_eq!(again["parts"][0]["sim"]["control"], "switch");
+        let keys: Vec<&String> = again["parts"][0]["sim"].as_object().unwrap().keys().collect();
+        assert_eq!(keys.last().map(|k| k.as_str()), Some("control"));
     }
 }

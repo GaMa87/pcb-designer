@@ -54,7 +54,8 @@ impl FileKind {
         match self {
             // 2: pins without numbers (`migrations::pins_without_numbers`).
             // 3: graphics and texts of symbols and footprints have ids (`migrations::element_ids`).
-            FileKind::Library => 3,
+            // 4: switches and potentiometers say so (`migrations::declared_controls`).
+            FileKind::Library => 4,
             _ => 1,
         }
     }
@@ -78,6 +79,7 @@ pub struct Migration {
 pub const MIGRATIONS: &[Migration] = &[
     Migration { kind: FileKind::Library, from: 1, apply: migrations::pins_without_numbers },
     Migration { kind: FileKind::Library, from: 2, apply: migrations::element_ids },
+    Migration { kind: FileKind::Library, from: 3, apply: migrations::declared_controls },
 ];
 
 mod migrations;

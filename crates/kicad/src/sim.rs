@@ -572,7 +572,7 @@ fn joined_ports(model: SimModel) -> SimModel {
         }
         _ => return model,
     };
-    SimModel { device, pins: distinct, params: model.params }
+    SimModel { device, pins: distinct, params: model.params, control: model.control }
 }
 
 fn mapped(model: SimModel, tag: impl Into<String>) -> Mapped {
@@ -669,7 +669,8 @@ fn potentiometer(f: &Fields, value: &str, sym: &KiSymbol) -> Result<Mapped, Stri
     let pins = map_pins(f, &["r0", "wiper", "r1"], 0, sym)?;
     let params = [("r", "${VALUE}"), ("pos", "0.5")].map(|(k, v)| (k.to_string(), v.to_string())).into();
     let text = model::builtin::generate::sims::POT.to_string();
-    let mut m = mapped(SimModel { device: SimDevice::Subckt { text }, pins, params }, "POT");
+    let control = Some(SimControl::Position);
+    let mut m = mapped(SimModel { device: SimDevice::Subckt { text }, pins, params, control }, "POT");
     if let Some(r) = f.param("r") {
         let v = si_number(r).ok_or_else(|| format!("the resistance {r:?} is not a number"))?;
         if si_number(value) != Some(v) {

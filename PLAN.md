@@ -65,6 +65,14 @@ things to do **later**.
   (`PartVariant::no_footprint`, "No footprint") has no connections; components using it
   are off the board (power flags, logos, KiCad's "exclude from board"). Off-board is a
   choice the part offers, never a free per-component switch.
+- Library format 4 (`declared_controls`): a simulation model says that it is a switch
+  or a potentiometer (`SimModel::control`: `Option<SimControl>`), where a subcircuit
+  with a `state` or `pos` parameter used to be taken for one (a vendor's model with
+  such a parameter got a slider). The migration gives the control to what had it by
+  that rule, so existing parts and copies in projects keep theirs; the built-in
+  generator and the KiCad importer's potentiometer set it; a model made by hand
+  chooses it in the part form ("On the schematic"). `SimModel::control()` still asks
+  for a subcircuit that takes the control's parameter.
 - Library format 3 (`element_ids`): the graphics and texts of symbols and footprints
   have ids (`SymbolGraphic {id, shape}`, `SymbolText {id, text}`, `FootprintGraphic` and
   `FootprintText` with an `id`; all four lists are `Store`s), so the editors address
@@ -1192,8 +1200,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   unknown parameter. Properties (`sim_form::switch_ui`) has State / Initial state and
   "Toggles at" rows and leaves both out of the generic override rows. The schematic
   control and the tuner set the initial state.
-- **Switch and potentiometer controls:** a part whose model has a `state` or `pos`
-  parameter (`SimModel::control`) gets a toggle or slider (`SimOverlay::controls`, added
+- **Switch and potentiometer controls:** a part whose model declares one
+  (`SimModel::control`, setting its `state` or `pos` parameter) gets a toggle or slider (`SimOverlay::controls`, added
   after the overlay cache by `SimPanel::controls`: the component list is cached per
   revision, the value is the drag's, else the tuner's, else the component's). They are
   placed first, by the Placer (below, above, right, left of the first unit), and

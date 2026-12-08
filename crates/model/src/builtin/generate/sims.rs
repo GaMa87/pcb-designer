@@ -179,7 +179,9 @@ pub(super) fn add(b: &mut Builder) {
             })
             .collect();
         let params: BTreeMap<String, String> = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        b.lib.parts.get_mut(id).unwrap().sim = Some(SimModel { device, pins, params });
+        // What the schematic shows to set it while simulating.
+        let control = [SimControl::Switch, SimControl::Position].into_iter().find(|c| params.contains_key(c.param()));
+        b.lib.parts.get_mut(id).unwrap().sim = Some(SimModel { device, pins, params, control });
     }
     for (symbol, device, prefix, what) in [
         (sym::vsource(), SimDevice::VoltageSource, "V", "Voltage source"),

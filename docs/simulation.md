@@ -220,7 +220,9 @@ value: `10k`, `4k7`, `100n`, `1M` is mega. Switches (`SW_Push`, `SW_SPST`, `SW_S
 0.05 Ω closed and 1 GΩ open; the `Potentiometer` takes its value as the end-to-end
 resistance. Their setting is the `state` (0 or 1) or `pos` (0 to 1) parameter: set it
 with the control on the schematic, or in the component's **Simulation** section in
-Properties.
+Properties. A subcircuit model of your own gets such a control when its part says so:
+**On the schematic** in the part's Simulation section (a switch needs a `state`
+parameter, a slider a `pos` parameter).
 
 A switch can also change during a transient: in Properties, pick its **Initial state**
 and type a time under **Toggles at** (e.g. `10m`). The switch flips at exactly that time

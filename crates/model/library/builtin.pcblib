@@ -1,6 +1,6 @@
 {
   "format": "pcb-designer/library",
-  "version": 3,
+  "version": 4,
   "id": "5ce10000-0000-4000-8000-000000000001",
   "name": "Built-in",
   "symbols": [
@@ -182668,7 +182668,8 @@
         },
         "params": {
           "state": "0"
-        }
+        },
+        "control": "switch"
       }
     },
     {
@@ -182710,7 +182711,8 @@
         },
         "params": {
           "state": "0"
-        }
+        },
+        "control": "switch"
       }
     },
     {
@@ -182771,7 +182773,8 @@
         ],
         "params": {
           "state": "0"
-        }
+        },
+        "control": "switch"
       }
     },
     {
@@ -182833,7 +182836,8 @@
         "params": {
           "pos": "0.5",
           "r": "${VALUE}"
-        }
+        },
+        "control": "position"
       }
     },
     {
