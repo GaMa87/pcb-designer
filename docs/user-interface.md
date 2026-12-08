@@ -45,7 +45,7 @@ The other windows are numbered in their title ("Demo — Window 2"). A tab's rig
 menu has **Move to window** with the project's other windows ("Main window" for the
 first): that's how a second tab gets into a window without the Project panel. A
 window's only tab can't go to a new window, and the main window keeps its last tab;
-another window whose last tab you move away closes.
+another window closes with its last tab, whether you close the tab or move it away.
 
 A new window starts with few panels: Properties (for the tool settings), plus Parts for
 a schematic or the PCB, or the Simulation panel for a simulation's output. **View →

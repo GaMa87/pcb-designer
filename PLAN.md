@@ -2117,8 +2117,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   simulation), handed to `PcbApp` by `AppState::new_windows`; its `ViewSet` is its own
   (undrawn). To an existing window: queued in `AppState::moved_tabs` with the target's
   viewport id and that window woken; it takes it in `begin_frame`, and
-  `follow_windows` sends entries whose window closed to the first. A window whose last
-  tab left closes itself; the first window keeps its last tab.
+  `follow_windows` sends entries whose window closed to the first. A window other than
+  the first closes once it has no tabs (`second_ui`: a tab closed or moved
+  away); the first window keeps its last tab.
 - Tear-off (`tab_drag.rs`): the window a drag started in keeps the pointer while the
   button is down (AppKit, `SetCapture`, X11's grab), with positions outside its rect.
   `draw` notes a dragged tab past `tab_drag::outside` (24 pt margin) before the tree's

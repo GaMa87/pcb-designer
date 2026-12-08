@@ -7507,10 +7507,8 @@ impl WindowCtx<'_> {
                 }
                 let Some(moved) = self.take_tab(tab) else { return };
                 self.app.moved_tabs.push((to, moved));
+                // A window left without tabs closes (`second_ui`).
                 self.app.egui_ctx.request_repaint_of(to);
-                if last {
-                    self.app.egui_ctx.send_viewport_cmd_to(self.win.id, egui::ViewportCommand::Close);
-                }
             }
         }
     }
@@ -7653,6 +7651,10 @@ impl WindowCtx<'_> {
         crate::ids::set_window(self.win.id);
         self.begin_frame(&ctx);
         self.draw(ui, None);
+        // Its last tab closed or moved away: the window goes too.
+        if !self.win.tree.tiles.iter().any(|(_, t)| matches!(t, Tile::Pane(_))) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         self.follow_project(&ctx);
         self.dialogs(&ctx);
         self.update_title(&ctx);
