@@ -2091,7 +2091,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   `ProjectState::other_windows` up to date every frame, since the lead writes the file
   and can't reach the other windows; `restore_workspace` opens them again
   (`restore_window` on a `WindowCtx` of the new window, `WindowState::opens_at` for its
-  frame; not in scripted runs). A window whose tabs are all gone isn't opened.
+  frame; not in scripted runs). A window whose tabs are all gone isn't opened. Only the
+  lead writes the file: `save_workspace` in another window asks it (`lead_cmds`), else
+  that window's frame and panels would become the lead's and the others be lost.
 - What is about the project as a whole is the lead's to carry out, because its dialogs
   and the workspace are there: another window queues it in `AppState::lead_cmds`
   (closures; `run_action` for New, Open, Save of the project, Settings, the exports;
@@ -2117,6 +2119,15 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   viewport id and that window woken; it takes it in `begin_frame`, and
   `follow_windows` sends entries whose window closed to the first. A window whose last
   tab left closes itself; the first window keeps its last tab.
+- Tear-off (`tab_drag.rs`): the window a drag started in keeps the pointer while the
+  button is down (AppKit, `SetCapture`, X11's grab), with positions outside its rect.
+  `draw` notes a dragged tab past `tab_drag::outside` (24 pt margin) before the tree's
+  `ui`; `TreeBehavior::tearing_off` hides egui_tiles' drop preview (`paint_drag_preview`)
+  and adds "→ new window" to the dragged label (`drag_ui`, held at the window's edge).
+  On release egui_tiles has already put the tab back at the nearest place (its drop
+  ignores whether the pointer is inside), then `Deferred::TearOff` → `tear_off` moves it
+  to a new window whose top left is the drop minus `GRAB`, from the window's
+  `inner_rect` (`None` on Wayland: the system places it).
 - Windows are numbered (`WindowState::number`, 1 for the first; `ProjectState::windows`
   lists the open ones with numbers, rebuilt by `follow_windows`): the title gets
   " — Window N" (`window_name`), the tab menu's "Move to window" lists the others.
@@ -3194,6 +3205,11 @@ defers.
     layout and button state in one global the subclass reads: it would become a map by
     `HWND`. Can't be built on macOS (`ring` wants the Windows SDK headers); do it on
     Windows. New windows open at a fixed size.
+  - A tab dropped onto another window of the project should go there (now it opens a new
+    window over it): the source knows the screen point; the windows would publish their
+    `inner_rect`s, the one under it (most recently focused when they overlap) draws a
+    drop indicator while woken by the source, and the drop goes through `moved_tabs`
+    with the tab group under the pointer.
   - Dialogs of the project and the process (settings, unsaved changes, where to open,
     the import report, recovery) show in the first window, wherever they were asked
     for; it comes to the front when one opens while another window has the keyboard
