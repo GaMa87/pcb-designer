@@ -232,6 +232,49 @@ mod tests {
         assert_eq!(pad_copper_layers(&bare, Side::Top, &copper), [LayerId::TOP_COPPER]);
     }
 
+    /// The copper geometry (connectivity, clearances, zone fills) is the outline that is
+    /// drawn and exported: a round-rect pad has its round corners there too, exactly.
+    #[test]
+    fn copper_geometry_follows_the_outline() {
+        use crate::copper::{Geo, pad_geo};
+        // 2 × 1 mm, corners of 0.25 mm, turned.
+        let p = pad(PadShape::RoundRect { ratio: 0.25 }, PadKind::Smd);
+        let t = Transform::IDENTITY;
+        let Some(PadOutline::RoundRect { center, size, radius, .. }) = pad_outline(&p, &t, 0) else { panic!() };
+        let geo = pad_geo(&p, &t);
+        let Geo::Rounded { points, r } = &geo else { panic!("{geo:?}") };
+        assert_eq!((points.len(), *r), (4, radius));
+        let (hw, hh) = (size.w / 2, size.h / 2);
+        // In the pad's own axes.
+        let at = |x: Coord, y: Coord| center + Point::new(x, y).rotated(p.rotation);
+        for q in [at(0, 0), at(hw - 1000, 0), at(0, hh - 1000), at(-hw + 1000, 0)] {
+            assert!(geo.contains(q), "{q:?}");
+        }
+        assert!(!geo.contains(at(hw + 1000, 0)));
+        assert!(!geo.contains(at(hw - 1000, hh - 1000)), "the corner a plain rectangle has is cut");
+        // The corner is the arc, to the nanometre: just inside it is in, just outside not.
+        for deg in [0.0_f64, 10.0, 22.5, 45.0, 80.0, 90.0] {
+            let (sin, cos) = deg.to_radians().sin_cos();
+            let on = |r: f64| at(hw - radius + (r * cos).round() as Coord, hh - radius + (r * sin).round() as Coord);
+            assert!(geo.contains(on(radius as f64 - 10.0)), "{deg}");
+            assert!(!geo.contains(on(radius as f64 + 10.0)), "{deg}");
+        }
+        // Distances are to the arc: a point off the corner along its diagonal.
+        let off = 300_000.0;
+        let d = (radius as f64 + off) / std::f64::consts::SQRT_2;
+        let probe = at(hw - radius + d.round() as Coord, hh - radius + d.round() as Coord);
+        let dot = Geo::Capsule { a: probe, b: probe, r: 0 };
+        assert!((geo.distance(&dot) - off).abs() < 5.0, "{}", geo.distance(&dot));
+        assert!(!geo.touches(&dot));
+        assert!(geo.touches(&Geo::Capsule { a: probe, b: probe, r: off as Coord + 10 }));
+        assert_eq!(geo.bounds(), Rect::from_points(at(-hw, -hh), at(hw, hh)));
+        // The other shapes are what they were: a rectangle its four corners.
+        let r = pad(PadShape::Rect, PadKind::Smd);
+        assert!(matches!(pad_geo(&r, &t), Geo::Polygon(points) if points.len() == 4));
+        let sharp = pad(PadShape::RoundRect { ratio: 0.0 }, PadKind::Smd);
+        assert!(matches!(pad_geo(&sharp, &t), Geo::Polygon(points) if points.len() == 4));
+    }
+
     #[test]
     fn grown_and_placed() {
         let p = pad(PadShape::RoundRect { ratio: 0.25 }, PadKind::Smd);

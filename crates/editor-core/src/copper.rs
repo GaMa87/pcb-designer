@@ -63,6 +63,13 @@ pub enum Geo {
         r: Coord,
     },
     Polygon(Vec<Point>),
+    /// A polygon grown by `r` all around, so with round corners of that radius: a
+    /// round-rect pad is its inner rectangle grown by its corner radius. Exact, and no
+    /// dearer than the polygon: distances are those to the polygon less `r`.
+    Rounded {
+        points: Vec<Point>,
+        r: Coord,
+    },
     /// Capsules along a polyline (arc tracks, as chords).
     Path {
         points: Vec<Point>,
@@ -86,6 +93,7 @@ impl Geo {
                 Rect::union_all(p.iter().map(|&q| Rect::from_points(q, q)))
                     .unwrap_or(Rect::from_points(Point::ZERO, Point::ZERO))
             }
+            Geo::Rounded { points, r } => Geo::Polygon(points.clone()).bounds().grow(*r),
         }
     }
 
@@ -94,6 +102,15 @@ impl Geo {
         match (self, other) {
             (Geo::Path { .. }, _) => self.capsules().any(|c| c.touches(other)),
             (_, Geo::Path { .. }) => other.capsules().any(|c| self.touches(&c)),
+            // The polygon inside touches it, or it comes within the radius of its edges.
+            (Geo::Rounded { points, r }, other) | (other, Geo::Rounded { points, r }) => {
+                if Geo::Polygon(points.clone()).touches(other) {
+                    return true;
+                }
+                let (theirs, their_r) = other.edges_and_radius();
+                let reach = (r + their_r) as f64;
+                edges(points).any(|(a, b)| theirs.iter().any(|&(c, d)| seg_seg_dist(a, b, c, d) <= reach))
+            }
             (Geo::Capsule { a, b, r }, Geo::Capsule { a: c, b: d, r: s }) => {
                 seg_seg_dist(*a, *b, *c, *d) <= (r + s) as f64
             }
@@ -136,9 +153,10 @@ impl Geo {
     pub fn first_point(&self) -> Point {
         match self {
             Geo::Capsule { a, .. } => *a,
-            Geo::Path { points, .. } | Geo::Polygon(points) | Geo::Region { outer: points, .. } => {
-                points.first().copied().unwrap_or(Point::ZERO)
-            }
+            Geo::Path { points, .. }
+            | Geo::Polygon(points)
+            | Geo::Rounded { points, .. }
+            | Geo::Region { outer: points, .. } => points.first().copied().unwrap_or(Point::ZERO),
         }
     }
 
@@ -179,6 +197,7 @@ impl Geo {
             Geo::Capsule { a, b, r } => (vec![(*a, *b)], *r),
             Geo::Path { points, r } => (points.windows(2).map(|w| (w[0], w[1])).collect(), *r),
             Geo::Polygon(p) => (edges(p).collect(), 0),
+            Geo::Rounded { points, r } => (edges(points).collect(), *r),
             Geo::Region { outer, holes } => (edges(outer).chain(holes.iter().flat_map(|h| edges(h))).collect(), 0),
         }
     }
@@ -199,6 +218,9 @@ impl Geo {
             Geo::Capsule { a, b, r } => point_seg_dist(p, *a, *b) <= *r as f64,
             Geo::Path { points, r } => points.windows(2).any(|w| point_seg_dist(p, w[0], w[1]) <= *r as f64),
             Geo::Polygon(poly) => point_in_polygon(p, poly),
+            Geo::Rounded { points, r } => {
+                point_in_polygon(p, points) || edges(points).any(|(a, b)| point_seg_dist(p, a, b) <= *r as f64)
+            }
             Geo::Region { outer, holes } => {
                 point_in_polygon(p, outer)
                     && !holes
@@ -782,7 +804,14 @@ pub fn footprint_copper(project: &Project, f: &FootprintInstance) -> Vec<(Id, La
     fp.pads.iter().filter_map(|pad| Some((pad.id, pad_layers(&project.board, f, pad)?, pad_geo(pad, &t)))).collect()
 }
 
-/// Outline of a placed pad.
+/// The corner radius of a round-rect pad (as [`crate::fab::pad_outline`] has it).
+fn round_rect_radius(pad: &Pad, ratio: f64) -> Coord {
+    let short = pad.size.w.min(pad.size.h);
+    ((ratio.clamp(0.0, 0.5) * short as f64) as Coord).clamp(0, short / 2)
+}
+
+/// Outline of a placed pad: the shape [`crate::fab::pad_outline`] gives the painter
+/// and the Gerber files, as copper geometry.
 pub fn pad_geo(pad: &Pad, t: &Transform) -> Geo {
     let (w, h) = (pad.size.w, pad.size.h);
     let local = |x: Coord, y: Coord| t.point(pad.pos + Point::new(x, y).rotated(pad.rotation));
@@ -792,6 +821,13 @@ pub fn pad_geo(pad: &Pad, t: &Transform) -> Geo {
             let r = w.min(h) / 2;
             let (dx, dy) = if w >= h { (w / 2 - r, 0) } else { (0, h / 2 - r) };
             Geo::Capsule { a: local(-dx, -dy), b: local(dx, dy), r }
+        }
+        // The rectangle between the corner centres, grown by the corner radius (as
+        // `fab::pad_outline` has it: the painter and the Gerber files).
+        PadShape::RoundRect { ratio } if round_rect_radius(pad, *ratio) > 0 => {
+            let r = round_rect_radius(pad, *ratio);
+            let (x, y) = (w / 2 - r, h / 2 - r);
+            Geo::Rounded { points: vec![local(-x, -y), local(x, -y), local(x, y), local(-x, y)], r }
         }
         PadShape::Rect | PadShape::RoundRect { .. } => {
             let (x, y) = (w / 2, h / 2);
@@ -982,6 +1018,9 @@ impl RegionIndex {
             Geo::Path { .. } => unreachable!("split into capsules above"),
             Geo::Polygon(poly) | Geo::Region { outer: poly, .. } => edges(poly)
                 .any(|(p, q)| self.edges_near(Rect::from_points(p, q), |(c, d)| seg_seg_dist(p, q, c, d) < 0.5)),
+            Geo::Rounded { points, r } => edges(points).any(|(p, q)| {
+                self.edges_near(Rect::from_points(p, q).grow(r + 1), |(c, d)| seg_seg_dist(p, q, c, d) <= *r as f64)
+            }),
         };
         if crosses {
             return true;
@@ -990,7 +1029,7 @@ impl RegionIndex {
         let probe = match g {
             Geo::Capsule { a, .. } => *a,
             Geo::Path { points, .. } => points[0],
-            Geo::Polygon(p) | Geo::Region { outer: p, .. } => p[0],
+            Geo::Polygon(p) | Geo::Rounded { points: p, .. } | Geo::Region { outer: p, .. } => p[0],
         };
         self.contains(probe) || g.contains(self.first)
     }
@@ -1017,6 +1056,10 @@ fn geo_in_hole(g: &Geo, hole: &[Point]) -> bool {
         }
         Geo::Path { .. } => g.capsules().all(|c| geo_in_hole(&c, hole)),
         Geo::Polygon(p) | Geo::Region { outer: p, .. } => polygon_in_hole(p, hole),
+        Geo::Rounded { points, r } => {
+            points.first().is_some_and(|&v| point_in_polygon(v, hole))
+                && edges(points).all(|(a, b)| edges(hole).all(|(c, d)| seg_seg_dist(a, b, c, d) > *r as f64))
+        }
     }
 }
 

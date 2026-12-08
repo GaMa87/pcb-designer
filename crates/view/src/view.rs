@@ -1257,6 +1257,14 @@ impl View {
                     let pts: Vec<[f32; 2]> = points.iter().map(|&p| mmf(p)).collect();
                     out.extend(render::tess::fill_polygon(&pts, color).into_iter().map(|i| (layer, i)));
                 }
+                Geo::Rounded { .. } => {
+                    for outline in crate::measure::geo_outlines(&item.geo) {
+                        // Without the closing point the outline repeats.
+                        let open = &outline[..outline.len().saturating_sub(1)];
+                        let pts: Vec<[f32; 2]> = open.iter().map(|&p| mmf(p)).collect();
+                        out.extend(render::tess::fill_polygon(&pts, color).into_iter().map(|i| (layer, i)));
+                    }
+                }
                 Geo::Region { outer, holes } => {
                     let shape: Vec<Vec<Point>> = std::iter::once(outer).chain(holes).cloned().collect();
                     out.extend(region_instances(&shape, color).into_iter().map(|i| (layer, i)));

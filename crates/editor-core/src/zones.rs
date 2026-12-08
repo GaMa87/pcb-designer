@@ -57,9 +57,13 @@ fn oriented(mut c: Contour, ccw: bool) -> Contour {
     c
 }
 
-/// Segments per full circle for a radius (nm): finer for larger arcs.
+/// Segments per full circle for a radius (nm): finer for larger arcs. A multiple of
+/// four, so that the arcs of two capsules meeting at a right angle (the sides of a
+/// rectangle grown by a clearance) share their corners: otherwise their unions get
+/// twice the corners, with slivers between.
 fn segments(r: f64) -> usize {
-    ((r / 50_000.0).sqrt() * 8.0).clamp(16.0, 64.0) as usize
+    let n = ((r / 50_000.0).sqrt() * 8.0).clamp(16.0, 64.0) as usize;
+    n.div_ceil(4) * 4
 }
 
 /// A stadium (segment with round ends), slightly larger than the exact shape so that
@@ -98,6 +102,9 @@ fn inflate(g: &Geo, d: Coord) -> Vec<Contour> {
         Geo::Capsule { a, b, r } => vec![capsule_contour(*a, *b, r + d)],
         Geo::Path { points, r } => points.windows(2).map(|w| capsule_contour(w[0], w[1], r + d)).collect(),
         Geo::Polygon(p) => grown(p, &[], d),
+        // The polygon inside, grown by its own radius and the clearance at once: the
+        // corners come out round by both.
+        Geo::Rounded { points, r } => grown(points, &[], r + d),
         Geo::Region { outer, holes } => grown(outer, holes, d),
     }
 }

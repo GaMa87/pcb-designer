@@ -50,6 +50,7 @@ impl Hull {
         match geo {
             Geo::Capsule { a, b, r } => vec![Hull::grown(&[*a, *b], r + grow)],
             Geo::Polygon(points) => vec![Hull::grown(points, grow)],
+            Geo::Rounded { points, r } => vec![Hull::grown(points, r + grow)],
             Geo::Path { points, r } => points.windows(2).map(|w| Hull::grown(w, r + grow)).collect(),
             Geo::Region { .. } => Vec::new(),
         }

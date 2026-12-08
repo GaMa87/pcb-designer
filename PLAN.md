@@ -462,6 +462,27 @@ things to do **later**.
   findings listing the hovered object, and the hovered track's or via's flag (shorts
   following the short rule's severity and exclusions, like Messages). The short's nets
   come from a scan of the island's pads (hovered item only, so no index).
+- Copper shapes (`copper::Geo`): a capsule (tracks, vias, round and oval pads), a
+  polygon (other pads), a path of capsules (arc tracks), a region with holes (zone
+  fills), and `Rounded {points, r}`: a polygon grown by `r` all around. A round-rect
+  pad is the rectangle between its corner centres grown by its corner radius
+  (`pad_geo`, the radius as `fab::pad_outline` has it), so connectivity, clearances and
+  zone fills see the pad that is drawn and exported: a zone's cutout runs parallel to
+  the pad's corner (radius + clearance), where a sharp rectangle used to stand in. It
+  is exact and costs what the polygon does: distances are those to the polygon's edges
+  less `r` (`edges_and_radius`), touching is the polygon touching or an edge within
+  `r`, and a zone inflates the inner polygon by `r` + clearance (`zones::inflate`: the
+  same four joins). A new `Geo` kind needs an arm in `bounds`, `touches`,
+  `edges_and_radius`, `contains`, `RegionIndex::touches`, `geo_in_hole`,
+  `zones::inflate`, `router::Hull::around`, `view::measure::geo_outlines` and the net
+  highlight in `view.rs` (the compiler names them); matches ending in `_ =>`
+  (`route_check`, the flagged-copper halo) take it as "any other shape". Gotcha:
+  `zones::segments` (points per circle of a clearance arc) is a multiple of four, so
+  that the arcs of two capsules meeting at a right angle share their points; otherwise
+  their union has twice the corners with slivers between (the fill of the 10k board
+  went from 0.9 to 1.8 s that way). On `edit_bench` the exact pads cost: connectivity
+  19 → 21.5 ms, DRC 20 → 27 ms, the zone fill 0.76 → 0.93 s (larger arcs have more
+  points).
 - **Arc tracks** are a `Track` with `mid` (a point on the arc, KiCad's start/mid/end);
   `a`/`b` stay the ends, so anchors, ratsnest and routing don't know about arcs.
   `Track::arc()` gives the exact `Shape::Arc` (drawing, Gerber G02/G03 with exact ends),
@@ -3150,14 +3171,6 @@ defers.
     `WindowState` takes the root's place, the root OS window is moved to that window's
     frame, the child viewport closes). Costs a visible swap, and the root has our own
     title bar where the others have the system's.
-- Round-rect pads are sharp rectangles for connectivity, clearances and zone fills
-  (`copper::pad_geo`), while the painter and Gerber round them (`fab::pad_outline`): a
-  corner counts as up to 0.41 of its radius more copper than there is. A polygon around
-  the rounded corners was tried and is too slow (`edit_bench`, 10k footprints, 16
-  vertices: connectivity 19 → 34 ms, DRC 20 → 43 ms, zone fill 0.76 → 3.75 s; 8
-  vertices: 25 ms, 28 ms, 1.5 s). Exact and free: a `Geo` that is a polygon with a
-  radius (the inner rectangle grown by the corner radius; distances subtract it, the
-  zone clearance offsets by radius + clearance). About 100 match sites on `Geo`.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (the `font` crate) has Latin only, so

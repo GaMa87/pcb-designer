@@ -274,8 +274,46 @@ pub fn geo_outlines(g: &Geo) -> Vec<Vec<Point>> {
         Geo::Path { points, r: 0 } => vec![points.clone()],
         Geo::Path { points, r } => points.windows(2).map(|w| capsule_outline(w[0], w[1], *r)).collect(),
         Geo::Polygon(p) => vec![close(p.clone())],
+        Geo::Rounded { points, r } => vec![close(rounded_outline(points, *r))],
         Geo::Region { outer, holes } => std::iter::once(outer).chain(holes).map(|c| close(c.clone())).collect(),
     }
+}
+
+/// The outline of the convex polygon `points` grown by `r`: its edges moved out, joined
+/// by arcs around the corners (open: the first point isn't repeated).
+fn rounded_outline(points: &[Point], r: Coord) -> Vec<Point> {
+    let n = points.len();
+    if n < 2 {
+        return points.to_vec();
+    }
+    // Counterclockwise, so that "out" is to the right of each edge.
+    let area: i128 = (0..n)
+        .map(|i| {
+            points[i].x as i128 * points[(i + 1) % n].y as i128 - points[(i + 1) % n].x as i128 * points[i].y as i128
+        })
+        .sum();
+    let ring: Vec<Point> = if area < 0 { points.iter().rev().copied().collect() } else { points.to_vec() };
+    // The direction out of the edge that leaves corner `i`.
+    let out = |i: usize| {
+        let d = ring[(i + 1) % n] - ring[i];
+        (d.y as f64).atan2(d.x as f64) - std::f64::consts::FRAC_PI_2
+    };
+    let steps = 8;
+    let mut outline = Vec::with_capacity(n * (steps + 1));
+    for (i, &corner) in ring.iter().enumerate() {
+        let from = out((i + n - 1) % n);
+        let mut turn = out(i) - from;
+        while turn < 0.0 {
+            turn += std::f64::consts::TAU;
+        }
+        for k in 0..=steps {
+            let t = from + turn * k as f64 / steps as f64;
+            outline.push(
+                corner + Point::new((r as f64 * t.cos()).round() as Coord, (r as f64 * t.sin()).round() as Coord),
+            );
+        }
+    }
+    outline
 }
 
 /// A stadium around segment `ab` of radius `r` (a circle when `a == b`), closed.
