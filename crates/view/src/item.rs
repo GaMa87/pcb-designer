@@ -791,8 +791,6 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
     let side = if pad.back { LayerId::BOTTOM_COPPER } else { LayerId::TOP_COPPER };
     let copper = color.unwrap_or(board_layer_color(side));
     let c = mmf(pad.pos);
-    let rot = pad.rotation.radians() as f32;
-    let (w, h) = ((pad.size.w as f64 * 1e-6) as f32, (pad.size.h as f64 * 1e-6) as f32);
     let has_copper = !matches!(pad.kind, PadKind::NonPlatedHole { .. });
     // Mask and paste openings (not in overlays and ghosts).
     if color.is_none() {
@@ -809,18 +807,9 @@ fn draw_pad(l: &Layers, pad: &Pad, p: &mut Painter, color: Option<Color>) {
             crate::view::push_pad(p, l.paste, &o, footprint_layer_color(FootprintLayer::SolderPaste));
         }
     }
-    if has_copper {
-        match &pad.shape {
-            PadShape::Circle => p.push(l.copper, Instance::circle(c, w * 0.5, copper)),
-            PadShape::Rect => p.push(l.copper, Instance::rect(c, [w, h], 0.0, rot, copper)),
-            PadShape::RoundRect { ratio } => {
-                p.push(l.copper, Instance::rect(c, [w, h], *ratio as f32 * w.min(h), rot, copper))
-            }
-            PadShape::Oval => p.push(l.copper, Instance::rect(c, [w, h], 0.5 * w.min(h), rot, copper)),
-            PadShape::Polygon { points } => {
-                p.fill(l.copper, points.iter().map(|q| pad.pos + q.rotated(pad.rotation)), copper)
-            }
-        }
+    // The same outline as on the board and in the Gerber files.
+    if has_copper && let Some(o) = editor_core::fab::pad_outline(pad, &Transform::IDENTITY, 0) {
+        crate::view::push_pad(p, l.copper, &o, copper);
     }
     if let Some(h) = editor_core::fab::pad_hole(pad, &Transform::IDENTITY) {
         let hole = if color.is_some() && !has_copper { copper } else { pal().hole };
