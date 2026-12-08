@@ -2540,7 +2540,7 @@ selections, tabs, panel state) or reach for egui.
   resolve (deleted sheets, libraries not loaded) are dropped; a layout with nothing left
   keeps the default tree.
 - **UI fonts** (`theme::install_fonts`): egui's defaults plus JetBrains Mono (the canvas
-  font's bytes, `render::font::REGULAR`) as the last fallback of both families, for
+  font's bytes, `font::REGULAR`) as the last fallback of both families, for
   arrows and ⌘ ⇧ ⌥ (so `format_shortcut` shows symbols, not "Cmd+"). ↺ and other
   symbols are still missing: `theme::tests::ui_strings_have_glyphs` scans the string
   literals of `app` and `view` and fails on a character without a glyph.
@@ -3103,7 +3103,7 @@ defers.
     title bar where the others have the system's.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
-- CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so
+- CJK text in the editor views: the canvas font (the `font` crate) has Latin only, so
   Chinese part names, values and texts on sheets and boards show boxes (the UI around them
   uses system fonts). Needs SDF glyphs for a CJK font, generated on demand.
 

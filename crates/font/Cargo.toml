@@ -1,0 +1,11 @@
+[package]
+name = "font"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The canvas font: glyph outlines, metrics and text layout, without a GPU"
+
+[dependencies]
+i_triangle.workspace = true
+rustc-hash.workspace = true
+ttf-parser.workspace = true

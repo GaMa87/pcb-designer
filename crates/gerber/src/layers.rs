@@ -5,7 +5,6 @@ use editor_core::copper::{BoardConnectivity, CopperItem};
 use editor_core::fab::{PadOutline, pad_copper_layers, pad_mask_layers, pad_outline, pad_paste_layer};
 use editor_core::query::footprint_of_instance;
 use model::*;
-use render::font;
 
 use crate::writer::{Aperture, GerberWriter};
 use editor_core::bridge::bridge_holes;

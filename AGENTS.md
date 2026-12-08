@@ -49,14 +49,17 @@ don't rename those. Keymaps and MCP tools may still change; update tests and doc
 
 ## Crates
 
-Dependency direction: `model` → `editor-core` → `view` → `session` → `mcp` → `app`. `render` is
-standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
+Dependency direction: `model` → `editor-core` → `view` → `session` → `mcp` → `app`. `font` and
+`render` (on `font`) are standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
 `editor-core` (under `mcp`), `kicad` sits on `model` and `editor-core`, and `easyeda` on `model`.
 
 - `model`: pure data. Lengths are integer nanometres (`Coord`), every object has a UUID,
   and `Store` keeps insertion order so saved files diff well.
 - `editor-core`: `Command`s run as atomic transactions with undo/redo. This crate also
   holds schematic → board sync, connectivity, copper/ratsnest, zones and DRC.
+- `font`: the canvas font without a GPU: glyph outlines, metrics and text layout. What
+  lays text out without drawing it (DRC's copper texts, Gerber, the KiCad export) uses
+  it, so nothing hard-codes the font's numbers.
 - `render`: the wgpu SDF instanced renderer, plus offscreen PNG rendering.
 - `view`: draws the model into scenes incrementally. It also holds `ViewSet` (a window's
   views of the sheets and the board, following the project's `DocCore`), `Interaction`

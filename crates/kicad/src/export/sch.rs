@@ -180,12 +180,12 @@ fn font(size: f64) -> X {
     l("effects").push(l("font").push(l("size").num(size).num(size)))
 }
 
-/// The middle of a text as we draw it (JetBrains Mono: an advance of about 0.82 cap
-/// heights per character).
+/// The middle of a text as we draw it (the canvas font's advance and line pitch).
 fn text_center(t: &Text) -> Point {
     let lines: Vec<&str> = t.text.split('\n').collect();
-    let w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * t.size as f64 * 0.82;
-    let h = t.size as f64 * (1.0 + 1.6 * (lines.len().max(1) - 1) as f64);
+    let (advance, pitch) = (::font::advance() as f64, ::font::line_spacing() as f64);
+    let w = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f64 * t.size as f64 * advance;
+    let h = t.size as f64 * (1.0 + pitch * (lines.len().max(1) - 1) as f64);
     let dx = match t.halign {
         HAlign::Left => w / 2.0,
         HAlign::Center => 0.0,

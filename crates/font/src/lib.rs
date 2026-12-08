@@ -10,7 +10,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::tess::{Triangle, region_triangles};
+pub mod tess;
+
+use tess::{Triangle, region_triangles};
 
 /// JetBrains Mono Regular (also the UI's fallback font for arrows and key symbols).
 pub static REGULAR: &[u8] = include_bytes!("../fonts/JetBrainsMono-Regular.ttf");
@@ -66,6 +68,11 @@ pub fn line_spacing() -> f32 {
     let f = font(false);
     let face = &f.face;
     (face.ascender() as f32 - face.descender() as f32 + face.line_gap() as f32) / f.cap
+}
+
+/// How far a character advances the pen, in cap heights (the font is monospaced).
+pub fn advance() -> f32 {
+    glyph('M', false).advance
 }
 
 /// Depth of descenders below the baseline, in cap heights (positive).
@@ -357,5 +364,23 @@ mod tests {
         let l = bounds("L", &placement(1.0, HAlign::Left, VAlign::Bottom));
         let m = bounds("L", &Placement { mirror: true, ..placement(1.0, HAlign::Left, VAlign::Bottom) });
         assert!((l[0] + m[2]).abs() < 1e-4 && (l[2] + m[0]).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod metrics {
+    use super::*;
+
+    /// What is laid out without drawing (the box of a copper text for clearances, a
+    /// text's middle in an export) uses these: JetBrains Mono's numbers.
+    #[test]
+    fn metrics_are_the_fonts() {
+        let close = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        assert!(close(advance(), 600.0 / 730.0), "{}", advance());
+        assert!(close(line_spacing(), 1320.0 / 730.0), "{}", line_spacing());
+        assert!(close(descent(), 300.0 / 730.0), "{}", descent());
+        // Monospaced, both weights.
+        assert!(close(glyph('i', false).advance, glyph('W', true).advance));
+        assert!(close(text_width("abc", 2.0), 3.0 * 2.0 * advance()));
     }
 }

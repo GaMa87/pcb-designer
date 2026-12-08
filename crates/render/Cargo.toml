@@ -6,11 +6,10 @@ license.workspace = true
 description = "GPU canvas renderer for schematic and PCB views"
 
 [dependencies]
+font.workspace = true
 wgpu.workspace = true
 bytemuck.workspace = true
 pollster.workspace = true
 png.workspace = true
 rustc-hash.workspace = true
 smallvec.workspace = true
-i_triangle.workspace = true
-ttf-parser.workspace = true

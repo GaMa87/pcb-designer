@@ -8,6 +8,7 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+font = { path = "crates/font" }
 render = { path = "crates/render" }
 model = { path = "crates/model" }
 editor-core = { path = "crates/editor-core" }

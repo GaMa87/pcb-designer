@@ -7,7 +7,6 @@
 //! zooming only touches a single uniform.
 
 pub mod camera;
-pub mod font;
 pub mod gpu;
 pub mod offscreen;
 pub mod primitive;
@@ -15,5 +14,7 @@ pub mod scene;
 pub mod tess;
 
 pub use camera::Camera;
+/// The canvas font (its own crate: what needs glyphs without a GPU uses it directly).
+pub use font;
 pub use primitive::{Color, Instance};
 pub use scene::{ItemId, LayerDraw, LayerId, Scene, SceneUpload};

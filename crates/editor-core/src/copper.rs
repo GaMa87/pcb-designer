@@ -699,12 +699,6 @@ pub fn shape_geo(shape: &Shape) -> Vec<Geo> {
     }
 }
 
-/// Font metrics of the text renderer (`render::font`), in cap heights: a character's
-/// advance, the line pitch and the descender.
-pub const FONT_ADVANCE: f64 = 600.0 / 730.0;
-pub const FONT_LINE_SPACING: f64 = 1320.0 / 730.0;
-pub const FONT_DESCENT: f64 = 300.0 / 730.0;
-
 /// The box a text covers, placed (mirrored about its anchor first when `mirror`, as
 /// texts on the bottom read from below). `None` when empty.
 pub fn text_box(t: &Text, mirror: bool) -> Option<Geo> {
@@ -713,7 +707,9 @@ pub fn text_box(t: &Text, mirror: bool) -> Option<Geo> {
     }
     let h = t.size as f64;
     let lines: Vec<&str> = t.text.split('\n').collect();
-    let pitch = h * FONT_LINE_SPACING;
+    // The metrics of the font the text is drawn in, in cap heights.
+    let (advance, descent) = (font::advance() as f64, font::descent() as f64);
+    let pitch = h * font::line_spacing() as f64;
     let below = (lines.len() - 1) as f64 * pitch;
     let first = match t.valign {
         VAlign::Bottom => below,
@@ -722,14 +718,14 @@ pub fn text_box(t: &Text, mirror: bool) -> Option<Geo> {
     };
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for (row, line) in lines.iter().enumerate() {
-        let w = line.chars().count() as f64 * FONT_ADVANCE * h;
+        let w = line.chars().count() as f64 * advance * h;
         let x = match t.halign {
             HAlign::Left => 0.0,
             HAlign::Center => -w * 0.5,
             HAlign::Right => -w,
         };
         let y = first - row as f64 * pitch;
-        (x0, y0, x1, y1) = (x0.min(x), y0.min(y - FONT_DESCENT * h), x1.max(x + w), y1.max(y + h));
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y - descent * h), x1.max(x + w), y1.max(y + h));
     }
     if mirror {
         (x0, x1) = (-x1, -x0);
