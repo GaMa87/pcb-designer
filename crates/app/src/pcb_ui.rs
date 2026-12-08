@@ -133,13 +133,21 @@ fn layer_combo_width(
     salt: &str,
     layer: &mut LayerId,
     doc: &DocCore,
-    width: Option<f32>,
+    min_width: Option<f32>,
 ) -> egui::Response {
     let board = &doc.project().board;
     let name = |id: LayerId| board.layers.iter().find(|l| l.id == id).map_or(format!("{id:?}"), |l| l.name.clone());
     let mut combo = fields::combo_box(ui, salt).selected_text(name(*layer));
-    if let Some(w) = width {
-        combo = combo.width(w);
+    if let Some(w) = min_width {
+        // As wide as the widest layer name, so it keeps its size as the layer changes.
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let widest = board
+            .copper_layers()
+            .map(|l| ui.fonts_mut(|f| f.layout_no_wrap(l.name.clone(), font.clone(), egui::Color32::WHITE).size().x))
+            .fold(0.0, f32::max);
+        let s = ui.spacing();
+        let fit = widest + s.icon_width + s.item_spacing.x + 2.0 * s.button_padding.x;
+        combo = combo.width(w.max(fit.ceil()));
     }
     combo
         .show_ui(ui, |ui| {
