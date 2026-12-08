@@ -1248,11 +1248,6 @@ impl WindowCtx<'_> {
         self.lib_of_tab(self.win.focus.item()?).map(|l| l.key)
     }
 
-    /// The Gerber tab is open and has focus.
-    fn gerber_focused(&self) -> bool {
-        self.win.focus == Focus::Gerber && self.win.tree.tiles.find_pane(&Tab::Gerber).is_some()
-    }
-
     /// The library of the focused item tab (the Project Library's too).
     fn focused_lib_ref(&self) -> Option<LibraryRef<'_>> {
         self.lib_of_tab(self.win.focus.item()?)
@@ -3585,18 +3580,16 @@ impl WindowCtx<'_> {
             self.win.copy_out = Some(text);
             return self.set_status("Copied the measurement");
         }
-        if self.gerber_focused() || matches!(self.win.focus, Focus::Simulation(_)) {
-            return;
-        }
-        let result = if let Some(id) = self.win.focus.item() {
-            let before = self.tab_revision(id);
-            let r = self.lib_clipboard(id, action);
-            self.keep_if_edited(id, before);
-            r
-        } else if self.is_open(self.win.active) {
-            self.view_clipboard(action)
-        } else {
-            Ok(None)
+        let result = match self.focused_editor() {
+            Some(Editor::Item(id)) => {
+                let before = self.tab_revision(id);
+                let r = self.lib_clipboard(id, action);
+                self.keep_if_edited(id, before);
+                r
+            }
+            Some(Editor::View(_)) => self.view_clipboard(action),
+            // Nothing to cut or paste in the Gerber view and in plots.
+            Some(Editor::Gerber | Editor::Plot(_)) | None => Ok(None),
         };
         if let Ok(Some(m)) | Err(m) = result {
             self.set_status(m);
@@ -3606,20 +3599,20 @@ impl WindowCtx<'_> {
     /// The measurement of the Measure tool in the focused editor, if it shows one.
     fn measure_reading(&mut self) -> Option<String> {
         let text = |r: view::measure::Reading| r.text(units::fmt);
-        if self.gerber_focused() {
-            return self.win.gerber.measure.reading().filter(|_| self.win.gerber.measuring).map(text);
+        match self.focused_editor()? {
+            Editor::Gerber => self.win.gerber.measure.reading().filter(|_| self.win.gerber.measuring).map(text),
+            Editor::Item(_) => {
+                let t = self.focused_tab()?;
+                t.placer.measure.reading().filter(|_| t.placer.tool == Tool::Measure).map(text)
+            }
+            Editor::View(ViewId::Board) if self.win.pcb.tool() == PcbTool::Measure => {
+                if self.win.pcb.settings.clearance {
+                    return self.win.pcb.gap.as_ref().map(|g| view::measure::gap_text(g, units::fmt));
+                }
+                self.win.pcb.measure.reading().map(text)
+            }
+            Editor::View(_) | Editor::Plot(_) => None,
         }
-        if self.win.focus.item().is_some() {
-            let t = self.focused_tab()?;
-            return t.placer.measure.reading().filter(|_| t.placer.tool == Tool::Measure).map(text);
-        }
-        if self.win.active != ViewId::Board || self.win.pcb.tool() != PcbTool::Measure {
-            return None;
-        }
-        if self.win.pcb.settings.clearance {
-            return self.win.pcb.gap.as_ref().map(|g| view::measure::gap_text(g, units::fmt));
-        }
-        self.win.pcb.measure.reading().map(text)
     }
 
     /// The clip on the system clipboard.
