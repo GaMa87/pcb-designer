@@ -23,8 +23,9 @@ pub struct SimRunner {
     /// The stale simulations as last checked, and when (and at which revision) that was.
     stale: HashSet<Id>,
     stale_checked: Option<(Instant, u64)>,
-    /// ngspice as found (once; again when the settings change).
-    engine: Option<sim::Engine>,
+    /// ngspice as found (once; again when the settings change), with the settings it
+    /// was found with.
+    engine: Option<(sim::EngineSettings, sim::Engine)>,
     /// The tuner's slider values (its rows are the setup's).
     pub tuner: sim::tune::Tuner,
     /// A potentiometer's slider dragged on the schematic: the component and the
@@ -99,12 +100,15 @@ impl SimRunner {
 
     /// ngspice, found once (the library and the executable).
     pub fn engine(&mut self, settings: &sim::EngineSettings) -> &sim::Engine {
-        self.engine.get_or_insert_with(|| sim::Engine::find(settings))
+        if self.engine.as_ref().is_none_or(|(found_with, _)| found_with != settings) {
+            self.engine = Some((settings.clone(), sim::Engine::find(settings)));
+        }
+        &self.engine.as_ref().expect("found above").1
     }
 
     /// Why ngspice can't run (nothing found, a configured path that doesn't work).
     pub fn engine_error(&self) -> Option<String> {
-        let e = self.engine.as_ref()?;
+        let (_, e) = self.engine.as_ref()?;
         e.error.clone().or_else(|| {
             (e.library.is_none() && e.worker.is_none() && !e.browser).then(|| "ngspice is not available".to_string())
         })
@@ -144,7 +148,7 @@ impl SimRunner {
             return Err("No such analysis".into());
         };
         let overrides = self.overrides(project, a);
-        let backend = self.engine.as_ref().expect("found above").backend(a)?;
+        let backend = self.engine.as_ref().expect("found above").1.backend(a)?;
         if self.session.start_with(project, doc.connectivity(), a, &[], &overrides, backend) {
             Ok(())
         } else {

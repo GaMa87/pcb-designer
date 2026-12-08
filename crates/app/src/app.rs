@@ -627,6 +627,9 @@ struct AppState {
     window_pos: HashMap<egui::ViewportId, [f32; 2]>,
     /// Goes up when the settings are saved: the other windows redraw with them.
     settings_epoch: u64,
+    /// The window showing the settings: the main window of the project they were
+    /// opened from.
+    settings_in: egui::ViewportId,
 }
 
 /// A selection made in a view of one window, for the project's other windows.
@@ -924,6 +927,7 @@ impl PcbApp {
                 pointer_filters: HashMap::new(),
                 window_pos: HashMap::new(),
                 settings_epoch: 0,
+                settings_in: egui::ViewportId::ROOT,
             },
             projects: vec![ProjectState::new(1, egui::ViewportId::ROOT, doc, import_report)],
         };
@@ -993,7 +997,7 @@ impl PcbApp {
                 }
             } else if let Some(page) = name.strip_prefix("settings") {
                 let page = page.strip_prefix(':').and_then(SettingsPage::parse);
-                app.app.settings_win.show(page, &mut app.app.settings);
+                app.show_settings(page);
             } else {
                 app.show_by_name(name);
             }
@@ -2261,6 +2265,7 @@ impl WindowCtx<'_> {
 
     fn save_settings(&mut self) {
         self.app.settings_epoch += 1;
+        self.repaint_all_windows();
         // Scripted and screenshot runs leave the settings alone (`--panel` is for one run).
         if self.app.screenshot.is_some() || self.app.script.is_some() {
             return;
@@ -2292,6 +2297,7 @@ impl WindowCtx<'_> {
     fn restyle_editor(&mut self, editor: view::style::Editor) {
         self.restyle_window(editor);
         self.app.style_epoch += 1;
+        self.repaint_all_windows();
         self.win.styled = self.app.style_epoch;
     }
 
@@ -4119,7 +4125,7 @@ impl WindowCtx<'_> {
             Action::New => self.new_document(),
             Action::NewWindow => self.new_window(),
             Action::Open => self.open(),
-            Action::Settings => self.app.settings_win.show(None, &mut self.app.settings),
+            Action::Settings => self.show_settings(None),
             Action::ExportGerber => self.export_gerber(),
             Action::ExportSchematicPdf => self.export_schematic_pdf(),
             Action::RunSimulation => self.run_simulation(None),
@@ -4473,7 +4479,7 @@ impl WindowCtx<'_> {
                     self.win.dock.set_hidden(panel, true);
                 }
             }
-            Cmd::ShowShortcuts => self.app.settings_win.show(Some(SettingsPage::Keymap), &mut self.app.settings),
+            Cmd::ShowShortcuts => self.show_settings(Some(SettingsPage::Keymap)),
             Cmd::OpenDocs => ctx.open_url(egui::OpenUrl::new_tab(crate::about::DOCS_URL)),
             Cmd::About => self.win.about = Some(crate::about::About::default()),
         }
@@ -4486,6 +4492,31 @@ impl WindowCtx<'_> {
     }
 
     /// The Settings window (saved in the settings file).
+    /// Opens the settings at `page` (`None`: the last one) in this project's main
+    /// window (one window shows them), which comes to the front and is woken: asked for
+    /// in another window, it would wait for its next frame (a pointer moving in).
+    fn show_settings(&mut self, page: Option<SettingsPage>) {
+        self.app.settings_win.show(page, &mut self.app.settings);
+        let lead = self.proj.lead;
+        let ctx = &self.app.egui_ctx;
+        if lead != self.win.id {
+            ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Focus);
+        }
+        ctx.request_repaint_of(lead);
+        // From the window that showed them before.
+        ctx.request_repaint_of(self.app.settings_in);
+        self.app.settings_in = lead;
+    }
+
+    /// Every window draws again: something of the process changed (the settings, the
+    /// colours), which the other projects' windows don't watch for.
+    fn repaint_all_windows(&self) {
+        for id in self.app.window_pos.keys() {
+            self.app.egui_ctx.request_repaint_of(*id);
+        }
+    }
+
     fn settings_window(&mut self, ctx: &egui::Context) {
         if !self.app.settings_win.open {
             return;
@@ -5689,9 +5720,7 @@ impl WindowCtx<'_> {
                     Some(SimAct::Stop) => self.proj.session.sim.stop(),
                     Some(SimAct::ShowNetlist) => self.win.sim.show_window(false),
                     Some(SimAct::ShowLog) => self.win.sim.show_window(true),
-                    Some(SimAct::OpenSettings) => {
-                        self.app.settings_win.show(Some(SettingsPage::Simulation), &mut self.app.settings)
-                    }
+                    Some(SimAct::OpenSettings) => self.show_settings(Some(SettingsPage::Simulation)),
                     Some(SimAct::ShowMessages) => {
                         self.win.message_tab = messages::Category::Simulation;
                         self.win.messages_open = true;
@@ -7581,6 +7610,9 @@ impl PcbApp {
         if !open(&app.focused) {
             app.focused = egui::ViewportId::ROOT;
         }
+        if !open(&app.settings_in) {
+            app.settings_in = egui::ViewportId::ROOT;
+        }
     }
 
     /// The browser has one window (no Move tab to window), and what its windows hold
@@ -8537,7 +8569,7 @@ impl WindowCtx<'_> {
         self.sheet_picker_ui(&ctx);
         self.rename_ui(&ctx);
         let (lead, first) = (self.lead(), self.first());
-        if first {
+        if self.app.settings_in == self.win.id {
             self.settings_window(&ctx);
         }
         self.recovery_ui(&ctx);
@@ -8548,7 +8580,7 @@ impl WindowCtx<'_> {
             // front, or it is missed.
             let dialog = self.win.ask.is_some()
                 || self.win.name_prompt.is_some()
-                || (first && self.app.settings_win.open)
+                || (self.app.settings_in == self.win.id && self.app.settings_win.open)
                 || self.proj.import_report.is_some();
             if dialog && !self.win.dialog_shown && self.app.focused != self.win.id {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
@@ -8578,7 +8610,7 @@ impl WindowCtx<'_> {
             #[cfg(not(target_arch = "wasm32"))]
             Some(ImportAction::Lcsc(done)) => self.lcsc_done(done),
             Some(ImportAction::Settings) => {
-                self.app.settings_win.show(Some(SettingsPage::Libraries), &mut self.app.settings);
+                self.show_settings(Some(SettingsPage::Libraries));
             }
             None => {}
         }

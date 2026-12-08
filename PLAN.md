@@ -2087,8 +2087,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Two roles: the **lead** of a project (`WindowCtx::lead`, `ProjectState::lead`: its
   agents' calls, simulations, LCSC imports, recovery offers, unsaved-changes questions)
   and the process's **first** window (`WindowCtx::first`, the root viewport: KiCad
-  catalog results, the settings window, startup recovery offers, reopening, the dev
-  script). The first is always its project's lead. Ask which of the two a
+  catalog results, startup recovery offers, reopening, the dev script). The first is
+  always its project's lead. The settings window is in neither: it shows in the main
+  window of the project it was opened from (`AppState::settings_in`, set by
+  `show_settings`, which raises and wakes that window; the only way to open it).
+  What it changes reaches every project: the style and settings epochs repaint all
+  windows (`repaint_all_windows`; `wake_on_change` only wakes the project's own), and
+  each project's `SimRunner` finds ngspice again when the settings it was found with
+  differ. Ask which of the two a
   once-per-frame piece of work is before gating it.
 - The workspace file keeps the other windows in `Workspace::more`, each a `Workspace`
   of its own (tabs, cameras, panels, frame; no `tools`). `PcbApp::ui` brings
@@ -3272,8 +3278,8 @@ defers.
   - A tab dropped onto another window goes into a tab group, not a split; the target
     isn't raised while hovered.
   - Dialogs of a project (unsaved changes, where to open, the import report, recovery
-    offers for it) show in its main window and those of the process (settings,
-    startup recovery offers) in the first, wherever they were asked for; the window
+    offers for it, the settings) show in its main window, startup recovery offers in
+    the first, wherever they were asked for; the window
     comes to the front when one opens while another has the keyboard
     (`WindowState::dialog_shown`). Showing them where the command came from would be
     nicer. A native file dialog asked for by a window that isn't focused doesn't raise
