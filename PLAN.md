@@ -2507,6 +2507,12 @@ selections, tabs, panel state) or reach for egui.
   strip shows the icon, the project name and "— Edited". Height and button extent come
   from the `NSWindow` (32 pt on macOS 26). Drag → `StartDrag`; double-click follows
   `AppleActionOnDoubleClick`; no strip in full screen; `setDocumentEdited` for the dot.
+  Every window has it: the others get the same window style (`window_builder`). Only the
+  first has an `eframe::Frame` to take the `NSWindow` from; another window's is the
+  application's key window the first time its viewport is focused (checked against the
+  viewport's outer size, so a file dialog isn't taken for it), kept in a `MainThread`;
+  until then (a window restored from the workspace and not clicked yet) the strip uses
+  `Chrome::DEFAULT` and shows no dot.
   The window appearance follows the app theme. Gotcha: `theme::apply` pins egui's theme,
   or a window appearance change swaps our visuals for egui's defaults. Gotcha: winit
   delivers a click on an unfocused window as press, release, release; in one frame egui
@@ -3166,9 +3172,13 @@ defers.
   zooms today).
 - Native menus don't show shortcuts without ⌘ (they would steal typing).
 - Several windows of a project, the rest ("Windows of a project" has what is there):
-  - The others keep the system's title bar (the first has our own on macOS and
-    Windows: `title_bar.rs` and `win_title_bar.rs` use the root window's handle) and
-    open at a fixed size.
+  - On Windows the others keep the system's title bar with the egui menu bar under it
+    (macOS has our strip in every window). `win_title_bar.rs` needs the window's `HWND`
+    (only the first has an `eframe::Frame`; `GetActiveWindow` while the viewport is
+    focused would find it, as macOS's strip finds its `NSWindow`) and keeps the strip's
+    layout and button state in one global the subclass reads: it would become a map by
+    `HWND`. Can't be built on macOS (`ring` wants the Windows SDK headers); do it on
+    Windows. New windows open at a fixed size.
   - Dialogs of the project and the process (settings, unsaved changes, where to open,
     the import report, recovery) show in the first window, wherever they were asked
     for; it comes to the front when one opens while another window has the keyboard

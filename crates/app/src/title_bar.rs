@@ -4,14 +4,19 @@
 //! buttons stay on its left.
 //!
 //! The AppKit bits winit doesn't expose (title bar metrics, the "unsaved" dot, the
-//! title bar double-click setting) are read from the `NSWindow` here.
+//! title bar double-click setting) are read from the `NSWindow` here. The first window
+//! gets it from eframe's `Frame`; the others have none (deferred viewports), so theirs
+//! is the application's key window the first time they have the keyboard
+//! ([`TitleBar::window`]), and until then the strip uses [`Chrome::DEFAULT`].
 
 use egui::{Color32, Sense, TextureHandle, pos2, vec2};
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
+use objc2_app_kit::{NSApplication, NSView, NSWindow, NSWindowButton};
 use objc2_foundation::{NSString, NSUserDefaults};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+use crate::main_thread::MainThread;
 use crate::theme;
 
 /// Size of the icon in the strip (points).
@@ -60,31 +65,41 @@ fn ns_window(frame: &eframe::Frame) -> Option<Retained<NSWindow>> {
     view.window()
 }
 
-/// The window's title bar geometry, if there is a window.
-pub fn chrome(frame: &eframe::Frame) -> Option<Chrome> {
-    let window = ns_window(frame)?;
+/// The window that has the keyboard: the one drawn, while its viewport is focused. A
+/// window of another size (a file dialog that just took the keys) isn't it.
+fn key_window(ctx: &egui::Context) -> Option<Retained<NSWindow>> {
+    let (focused, size) = ctx.input(|i| (i.viewport().focused, i.viewport().outer_rect.map(|r| r.size())));
+    if focused != Some(true) {
+        return None;
+    }
+    let window = NSApplication::sharedApplication(MainThreadMarker::new()?).keyWindow()?;
+    let frame = window.frame().size;
+    let size = size?;
+    let same = (frame.width as f32 - size.x).abs() < 2.0 && (frame.height as f32 - size.y).abs() < 2.0;
+    same.then_some(window)
+}
+
+/// The window's title bar geometry.
+pub fn chrome(window: &NSWindow) -> Chrome {
     let height = (window.frame().size.height - window.contentLayoutRect().size.height).max(0.0) as f32;
     let buttons_right =
         window.standardWindowButton(NSWindowButton::ZoomButton).map_or(Chrome::DEFAULT.buttons_right, |b| {
             let f = b.frame();
             (f.origin.x + f.size.width) as f32
         });
-    Some(Chrome { height, buttons_right })
+    Chrome { height, buttons_right }
 }
 
 /// Shows (or clears) the dot in the close button for unsaved changes.
-pub fn set_document_edited(frame: &eframe::Frame, edited: bool) {
-    if let Some(window) = ns_window(frame)
-        && window.isDocumentEdited() != edited
-    {
+fn set_document_edited(window: &NSWindow, edited: bool) {
+    if window.isDocumentEdited() != edited {
         window.setDocumentEdited(edited);
     }
 }
 
-fn double_click(frame: &eframe::Frame) {
+fn double_click(window: &NSWindow) {
     let key = NSString::from_str("AppleActionOnDoubleClick");
     let value = NSUserDefaults::standardUserDefaults().stringForKey(&key).map(|s| s.to_string());
-    let Some(window) = ns_window(frame) else { return };
     match DoubleClick::from_setting(value.as_deref()) {
         DoubleClick::Zoom => window.zoom(None),
         DoubleClick::Minimize => window.miniaturize(None),
@@ -100,11 +115,36 @@ pub fn title_parts(name: &str, edited: bool) -> (String, Option<&'static str>) {
 #[derive(Default)]
 pub struct TitleBar {
     icon: Option<TextureHandle>,
+    /// The `NSWindow` of a window without a `Frame`, once found.
+    window: Option<MainThread<Retained<NSWindow>>>,
 }
 
 impl TitleBar {
-    /// Draws the strip as a top panel `chrome.height` high.
-    pub fn show(&mut self, ui: &mut egui::Ui, frame: &eframe::Frame, chrome: Chrome, name: &str, edited: bool) {
+    /// The window's `NSWindow`: the frame's (the first window), else the one found when
+    /// the window last had the keyboard; `None` until then.
+    fn window(&mut self, ctx: &egui::Context, frame: Option<&eframe::Frame>) -> Option<Retained<NSWindow>> {
+        if let Some(frame) = frame {
+            return ns_window(frame);
+        }
+        if self.window.is_none() {
+            self.window = key_window(ctx).map(MainThread::new);
+        }
+        self.window.as_deref().cloned()
+    }
+
+    /// Draws the strip as a top panel the title bar's height (`frame`: the first
+    /// window's), with the unsaved dot. False when there is no title bar to draw it in
+    /// (full screen).
+    pub fn show(&mut self, ui: &mut egui::Ui, frame: Option<&eframe::Frame>, name: &str, edited: bool) -> bool {
+        let window = self.window(ui.ctx(), frame);
+        let chrome = window.as_deref().map_or(Chrome::DEFAULT, chrome);
+        let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
+        if fullscreen || chrome.height <= 0.0 {
+            return false;
+        }
+        if let Some(w) = &window {
+            set_document_edited(w, edited);
+        }
         let icon = self.icon(ui.ctx()).id();
         egui::Panel::top("title bar")
             .frame(egui::Frame::NONE.fill(theme::window_bg()))
@@ -116,8 +156,10 @@ impl TitleBar {
                 if response.drag_started_by(egui::PointerButton::Primary) {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                if response.double_clicked() {
-                    double_click(frame);
+                if response.double_clicked()
+                    && let Some(w) = &window
+                {
+                    double_click(w);
                 }
 
                 let (name, edited) = title_parts(name, edited);
@@ -142,6 +184,7 @@ impl TitleBar {
                     painter.galley(pos2(x + name_w, text_y), e, theme::text_dim());
                 }
             });
+        true
     }
 
     fn icon(&mut self, ctx: &egui::Context) -> &TextureHandle {

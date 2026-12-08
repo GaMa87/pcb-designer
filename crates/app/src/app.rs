@@ -4176,17 +4176,10 @@ impl WindowCtx<'_> {
                     let menus = self.menus(true);
                     self.app.native_menu.sync(menus);
                 }
-                // Our own title strip, unless full screen hides the title bar.
-                let chrome = frame.map(|f| title_bar::chrome(f).unwrap_or(title_bar::Chrome::DEFAULT));
-                let fullscreen = ui.ctx().input(|i| i.viewport().fullscreen.unwrap_or(false));
-                if let (Some(frame), Some(chrome)) = (frame, chrome)
-                    && !fullscreen
-                    && chrome.height > 0.0
-                {
-                    let edited = self.doc().is_modified();
-                    title_bar::set_document_edited(frame, edited);
-                    let name = self.project_name();
-                    self.win.title_bar.show(ui, frame, chrome, &name, edited);
+                // Our own title strip in every window, unless full screen hides the title
+                // bar.
+                let (name, edited) = (self.project_name(), self.doc().is_modified());
+                if self.win.title_bar.show(ui, frame, &name, edited) {
                     return;
                 }
             }
@@ -7257,6 +7250,11 @@ fn window_builder(win: &WindowState) -> egui::ViewportBuilder {
         .with_maximized(at.is_some_and(|w| w.maximized));
     if let Some(pos) = at.and_then(|w| w.pos) {
         builder = builder.with_position(pos);
+    }
+    // macOS: the content under a transparent title bar, as the first window's
+    // (`desktop.rs`); `title_bar.rs` draws the strip.
+    if cfg!(target_os = "macos") {
+        builder = builder.with_fullsize_content_view(true).with_titlebar_shown(false).with_title_shown(false);
     }
     builder
 }
