@@ -3060,18 +3060,29 @@ defers.
     sets it each frame); make it an argument of the move. One route preview per core:
     a second window starting to route drops the first's.
 - Several projects in one process (one Dock icon, Cmd+` between project windows, as
-  today New window starts another process with its own icon). Builds on the entry above
-  (same viewports) and should come with it, so a project's tabs can also spread over
-  two screens (schematic on one, board on the other). Work: split `PcbApp` into shared
-  state (settings, keymap, libraries and catalogs, KiCad/LCSC import, agent server,
-  native menu) and per-project-window state (document, tiles, panes, panels, dialogs,
-  file dialogs, recovery slot, status); salt egui ids per window (fixed `Id::unique`
-  ids would share scroll and collapse state); the native menu follows the focused
-  window; the macOS and Windows title bars per viewport (they use the root window's
-  handle); MCP tools target the focused project or take a project parameter (headless
-  and docs too); quit and unsaved-changes prompts across windows; `--screenshot` /
-  `--script`. Loses the crash isolation of separate processes. Several days, mostly the
-  `PcbApp` split.
+  today New window starts another process with its own icon). What is there
+  ("Windows of a project"): the state split, the per-window context, ids per window,
+  the lead of a project told apart from the process's first window. What is left:
+  several `ProjectState`s, each with its windows; quit and unsaved-changes prompts
+  across projects; MCP tools target the focused project or take a project parameter
+  (headless and docs too); recovery slots and the settings' `last_project` per
+  project. Loses the crash isolation of separate processes.
+  **The root viewport** is the open question: eframe ends the app when it closes, and
+  it belongs to one project. Tried on macOS with a throwaway eframe app (root plus
+  immediate child viewports, 30 ms repaints):
+  - A hidden root (`ViewportCommand::Visible(false)`; the builder's `with_visible(false)`
+    is undone when eframe shows the window after its first frame): the children work,
+    but frames come at about 8 per second instead of 30, since a hidden window gets no
+    redraws from the system. Not usable as it is.
+  - A root kept visible but 1×1, undecorated and transparent (on screen or far off
+    it): full frame rate, children open and close, `Close` on the root ends the app.
+    It works, but it is a trick per platform: Wayland can't place windows, Windows
+    needs `with_taskbar(false)`, and the window may show in window lists.
+  - Not tried, no tricks: the root always shows a real window. When its project closes
+    while others are open, another project's lead window moves into the root (its
+    `WindowState` takes the root's place, the root OS window is moved to that window's
+    frame, the child viewport closes). Costs a visible swap, and the root has our own
+    title bar where the others have the system's.
 - Remove weird items in native macOS Edit menu: Autofill, Start dictation, Emoji and symbols?
   Is that even possible? It seems to be there in any app...
 - CJK text in the editor views: the canvas font (`render::font`, SDF) has Latin only, so
