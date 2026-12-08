@@ -3073,7 +3073,12 @@ defers.
   - A hidden root (`ViewportCommand::Visible(false)`; the builder's `with_visible(false)`
     is undone when eframe shows the window after its first frame): the children work,
     but frames come at about 8 per second instead of 30, since a hidden window gets no
-    redraws from the system. Not usable as it is.
+    redraws from the system. Not usable with immediate viewports. With **deferred**
+    viewports it is: a child under a hidden root ran at the full 32 frames per second
+    while the root idled at 3 (the same as under a visible root), because each child
+    is redrawn for its own window. So a hidden root is the clean answer, but only
+    together with deferred viewports, whose callbacks must be `Send + Sync + 'static`:
+    the session and each window's state behind `Arc<Mutex<…>>`.
   - A root kept visible but 1×1, undecorated and transparent (on screen or far off
     it): full frame rate, children open and close, `Close` on the root ends the app.
     It works, but it is a trick per platform: Wayland can't place windows, Windows
