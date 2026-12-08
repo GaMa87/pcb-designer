@@ -85,8 +85,9 @@ impl Layer {
     }
 }
 
-#[derive(Default)]
 pub struct Scene {
+    /// Tells scenes apart, for [`Scene::take_upload_for`].
+    instance: u64,
     layers: Vec<Layer>,
     /// Custom draw order of layers (empty: natural `0..layers.len()` order).
     draw_order: Vec<LayerId>,
@@ -135,6 +136,19 @@ impl SceneUpload {
                 }
             })
             .sum()
+    }
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        Scene {
+            instance: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            layers: Vec::new(),
+            draw_order: Vec::new(),
+            items: FxHashMap::default(),
+            scratch: Vec::new(),
+        }
     }
 }
 
@@ -348,6 +362,19 @@ impl Scene {
         layer.full = true;
     }
 
+    /// What brings the GPU copy of one consumer (a canvas) up to date. `fed` is which
+    /// scene that copy is of: a consumer that hasn't had this scene in full (a new
+    /// canvas, or one that showed another scene) gets all of it, even when another
+    /// consumer took the changes before. One scene goes to one consumer at a time: what
+    /// one takes, the others miss.
+    pub fn take_upload_for(&mut self, fed: &mut Option<u64>) -> SceneUpload {
+        if *fed != Some(self.instance) {
+            self.invalidate_gpu();
+            *fed = Some(self.instance);
+        }
+        self.take_upload()
+    }
+
     /// Collect everything that changed since the last call.
     pub fn take_upload(&mut self) -> SceneUpload {
         for id in 0..self.layers.len() {
@@ -437,6 +464,23 @@ mod tests {
             }
             other => panic!("expected partial upload, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_new_consumer_gets_the_whole_scene() {
+        let mut s = Scene::new();
+        let l = s.add_layer("a");
+        s.set_item(1, [(l, line(1.0))]);
+        let (mut a, mut b) = (None, None);
+        assert!(matches!(s.take_upload_for(&mut a).layers[0].data, LayerData::Full { .. }));
+        assert!(matches!(s.take_upload_for(&mut a).layers[0].data, LayerData::Unchanged));
+        // A canvas made later (the first moved to another window) starts from nothing.
+        assert!(matches!(s.take_upload_for(&mut b).layers[0].data, LayerData::Full { .. }));
+        // So does a canvas that showed another scene.
+        let mut other = Scene::new();
+        other.add_layer("a");
+        let _ = other.take_upload_for(&mut b);
+        assert!(matches!(s.take_upload_for(&mut b).layers[0].data, LayerData::Full { .. }));
     }
 
     #[test]

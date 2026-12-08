@@ -40,6 +40,10 @@ pub struct Canvas {
     pub editor: view::style::Editor,
     /// Uploads not yet consumed by the GPU (applied in order during `prepare`).
     pending: Arc<Mutex<Vec<SceneUpload>>>,
+    /// The scene its GPU copy is of ([`Scene::take_upload_for`]): a canvas moved to
+    /// another window, or made anew for a scene another canvas showed, starts with all
+    /// of it.
+    fed: Option<u64>,
     fit_requested: bool,
     pub cursor_world: Option<[f64; 2]>,
     viewport: [f64; 2],
@@ -105,6 +109,7 @@ impl Canvas {
             background,
             editor,
             pending: Default::default(),
+            fed: None,
             fit_requested: true,
             cursor_world: None,
             viewport: [1.0, 1.0],
@@ -211,7 +216,7 @@ impl Canvas {
     pub fn paint(&mut self, ui: &egui::Ui, rect: egui::Rect, scene: &mut Scene) {
         self.rect = rect;
         self.viewport = [rect.width() as f64, rect.height() as f64];
-        let upload = scene.take_upload();
+        let upload = scene.take_upload_for(&mut self.fed);
         if !upload.is_empty() {
             self.pending.lock().unwrap().push(upload);
         }

@@ -2127,8 +2127,12 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 - Ids: `crate::ids::unique` instead of `egui::Id::unique` (the window drawn is mixed
   in; `ids::set_window` at the start of each window's frame). Ids from a `Ui` need
   nothing: every viewport's root `Ui` has its own id, and panels hang off it.
-- The canvases need nothing: `CanvasResources` (one renderer, a GPU scene per canvas
-  id) are in egui-wgpu's callback resources, which all viewports share.
+- The canvases: `CanvasResources` (one renderer, a GPU scene per canvas id) are in
+  egui-wgpu's callback resources, which all viewports share. A scene uploads only its
+  changes, so a canvas has to have had all of it first: a moved tab's `Pane` takes its
+  canvas along and the window it left makes a new one for the same scene. A canvas
+  remembers which scene its GPU copy is of (`Canvas::fed`, `Scene::take_upload_for`)
+  and gets the whole scene when that changes.
 
 ## Session (`session`)
 
