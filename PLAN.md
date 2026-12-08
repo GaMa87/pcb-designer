@@ -2540,7 +2540,10 @@ selections, tabs, panel state) or reach for egui.
   tag with `CARGO_PKG_VERSION` (`is_newer`).
 - **macOS window** (`title_bar.rs`): transparent title bar with full-size content; our
   strip shows the icon, the project name and "— Edited". Height and button extent come
-  from the `NSWindow` (32 pt on macOS 26). Drag → `StartDrag`; double-click follows
+  from the `NSWindow` (32 pt on macOS 26). The system drags the window by its title bar
+  area, which the strip covers: no `StartDrag` (gotcha: with it two drags run, and the
+  window jumps away from the pointer when it moves to a screen of another scale; winit
+  starts its drag from `NSApp.currentEvent`, not the press). Double-click follows
   `AppleActionOnDoubleClick`; no strip in full screen; `setDocumentEdited` for the dot.
   Every window has it: the others get the same window style (`window_builder`). Only the
   first has an `eframe::Frame` to take the `NSWindow` from; another window's is the

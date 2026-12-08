@@ -152,10 +152,10 @@ impl TitleBar {
             .exact_size(chrome.height)
             .show(ui, |ui| {
                 let rect = ui.max_rect();
-                let response = ui.interact(rect, ui.scope_id().with("drag"), Sense::click_and_drag());
-                if response.drag_started_by(egui::PointerButton::Primary) {
-                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
+                // The system drags the window by its (transparent) title bar, which the
+                // strip covers exactly: no `StartDrag`, or two drags run and the window
+                // jumps when it moves to a screen of another scale.
+                let response = ui.interact(rect, ui.scope_id().with("drag"), Sense::click());
                 if response.double_clicked()
                     && let Some(w) = &window
                 {
