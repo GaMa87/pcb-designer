@@ -98,8 +98,11 @@ standalone, `gerber` sits on `editor-core` and `render` (under `view`), `sim` on
 ## Recipes
 
 - **Keyboard action:** in `app/src/keymap.rs`, update the `Action` enum, `Action::ALL`,
-  `label`, `context` and the default binding. Then handle it in `app.rs`; the matches
-  are exhaustive, so the compiler lists every site.
+  `label`, `context`, the default binding and `scope` (who carries it out; that match
+  is the exhaustive one, the compiler asks for it). Then handle it in `app.rs` where
+  its scope says: `global_action`, or the editor's handler (`view_action` with
+  `sch_action` / `pcb_action`, `lib_action`, `gerber_action`, `plot_action`), or
+  `project_action` for what the project does when the editor leaves it.
 - **MCP tool:** add a `#[tool]` in `mcp/src/server.rs`, plus a `Request` variant with
   arms in both `describe` and `respond` in `host.rs`. Test it in `mcp/tests/all`. Update
   the tool list in `docs/agents.md`.

@@ -109,6 +109,21 @@ pub enum Action {
     ShowSimPlot,
 }
 
+/// Who carries an action out ([`Action::scope`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// Shows or hides a panel.
+    Panel,
+    /// The app or the project as a whole, whatever has the keyboard: new, open, the
+    /// settings, the exports, simulation runs.
+    Global,
+    /// The clipboard of what has the keyboard.
+    Clipboard,
+    /// The editor that has the keyboard (a sheet, the board, a library item, the Gerber
+    /// view, a plot). What it leaves goes to the project: undo, save.
+    Editor,
+}
+
 /// Where an action's shortcut applies. Actions of different contexts may share a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Context {
@@ -301,6 +316,99 @@ impl Action {
             Action::StopSimulation => "Stop simulation",
             Action::ShowSimNetlist => "Show SPICE netlist and log",
             Action::ShowSimPlot => "Show simulation output",
+        }
+    }
+
+    /// Who carries the action out. Every action is sorted here (the one match over all
+    /// of them: the compiler asks for a new action's place); the handlers then name
+    /// only what they do.
+    pub fn scope(self) -> Scope {
+        match self {
+            Action::PanelProject
+            | Action::PanelMessages
+            | Action::PanelProperties
+            | Action::PanelToolSettings
+            | Action::PanelBoardSetup
+            | Action::PanelSchematicSetup
+            | Action::PanelNets
+            | Action::PanelParts
+            | Action::PanelActivity
+            | Action::PanelOverview
+            | Action::PanelSimulation
+            | Action::PanelFiles => Scope::Panel,
+            Action::New
+            | Action::NewWindow
+            | Action::MoveTabToWindow
+            | Action::Open
+            | Action::ExportGerber
+            | Action::ExportSchematicPdf
+            | Action::Settings
+            | Action::ToggleCrosshair
+            | Action::SchFindPart
+            | Action::PcbFindPart
+            | Action::RunSimulation
+            | Action::RunAllSimulations
+            | Action::StopSimulation
+            | Action::ShowSimNetlist
+            | Action::ShowSimPlot => Scope::Global,
+            Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => Scope::Clipboard,
+            Action::Save
+            | Action::SaveAs
+            | Action::Undo
+            | Action::Redo
+            | Action::SelectAll
+            | Action::Rotate
+            | Action::Rotate45
+            | Action::Mirror
+            | Action::Flip
+            | Action::Delete
+            | Action::Cancel
+            | Action::FitView
+            | Action::ToolSelect
+            | Action::ToolPin
+            | Action::ToolLine
+            | Action::ToolRect
+            | Action::ToolCircle
+            | Action::ToolArc
+            | Action::ToolPolygon
+            | Action::ToolText
+            | Action::ToolMeasure
+            | Action::SchWire
+            | Action::SchBus
+            | Action::SchBusEntry
+            | Action::SchLabel
+            | Action::SchText
+            | Action::SchLine
+            | Action::SchRect
+            | Action::SchCircle
+            | Action::SchArc
+            | Action::SchPolygon
+            | Action::SchPower
+            | Action::SchJunction
+            | Action::SchNoConnect
+            | Action::SchPowerFlag
+            | Action::SchProbe
+            | Action::Posture
+            | Action::NextCorners
+            | Action::RoundCorners
+            | Action::MoveToSheet
+            | Action::PcbRoute
+            | Action::PcbVia
+            | Action::PcbOutline
+            | Action::PcbZone
+            | Action::PcbKeepout
+            | Action::PcbCutout
+            | Action::ConvertToPolygon
+            | Action::CreateArray
+            | Action::MeasureClearance
+            | Action::PcbText
+            | Action::PcbLine
+            | Action::PcbRect
+            | Action::PcbCircle
+            | Action::PcbArc
+            | Action::PcbPolygon
+            | Action::PcbNextLayer
+            | Action::NextRouteMode => Scope::Editor,
         }
     }
 
@@ -699,6 +807,29 @@ mod tests {
         ];
         for a in Action::ALL.iter().filter(|a| !unbound.contains(a)) {
             assert!(!map.shortcuts(*a).is_empty(), "{a:?} has no default shortcut");
+        }
+    }
+
+    #[test]
+    fn every_action_has_someone_to_carry_it_out() {
+        for &a in Action::ALL {
+            let panel = crate::dock::Panel::of_action(a).is_some();
+            // The Tool settings panel is gone; its action stays for saved keymaps.
+            assert_eq!(a.scope() == Scope::Panel, panel || a == Action::PanelToolSettings, "{a:?}");
+            let clipboard = matches!(a, Action::Cut | Action::Copy | Action::Paste | Action::Duplicate);
+            assert_eq!(a.scope() == Scope::Clipboard, clipboard, "{a:?}");
+            // What only one kind of editor has is that editor's to do.
+            if a.context().is_some() && !matches!(a, Action::SchFindPart | Action::PcbFindPart) {
+                assert_eq!(a.scope(), Scope::Editor, "{a:?}");
+            }
+        }
+        // Saving and undo are the focused editor's first (a library's tab saves its
+        // library), the project's otherwise.
+        for a in [Action::Save, Action::SaveAs, Action::Undo, Action::Redo] {
+            assert_eq!(a.scope(), Scope::Editor);
+        }
+        for a in [Action::New, Action::Open, Action::Settings, Action::RunSimulation, Action::ExportGerber] {
+            assert_eq!(a.scope(), Scope::Global);
         }
     }
 

@@ -33,7 +33,7 @@ use crate::clipboard;
 use crate::dock::{Dock, DropZone, Group as DockGroup, Panel, Side, Unseen};
 use crate::icons::{self, Icon};
 use crate::item_tabs;
-use crate::keymap::{Action, Context, Keymap, Shortcut};
+use crate::keymap::{Action, Context, Keymap, Scope, Shortcut};
 use crate::kicad_import::{ImportAction, KicadImport, KicadUi, Origin};
 use crate::library::{self, ItemEditor, ItemTab, LibTabs, LibraryEditor, LibraryRef, Open, PROJECT_LIB};
 use crate::menu::{self, Cmd, Menu, MenuState};
@@ -447,6 +447,18 @@ enum Deferred {
     PickImage {
         board: bool,
     },
+}
+
+/// The editor an action goes to ([`WindowCtx::focused_editor`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Editor {
+    /// A sheet or the board.
+    View(ViewId),
+    /// A library item tab, by [`ItemTab::id`].
+    Item(u64),
+    Gerber,
+    /// A simulation's output tab.
+    Plot(Id),
 }
 
 /// Which editor takes keyboard shortcuts.
@@ -3869,185 +3881,157 @@ impl WindowCtx<'_> {
                 }));
             }
         }
-        if let Some(panel) = Panel::of_action(action) {
-            return self.win.dock.toggle(panel);
+        match action.scope() {
+            Scope::Panel => {
+                if let Some(panel) = Panel::of_action(action) {
+                    self.win.dock.toggle(panel);
+                }
+                return;
+            }
+            Scope::Global => return self.global_action(action),
+            Scope::Clipboard => return self.clipboard_action(action),
+            Scope::Editor => {}
         }
+        let handled = match self.focused_editor() {
+            Some(Editor::Item(id)) => {
+                let before = self.tab_revision(id);
+                let handled = self.lib_action(id, action);
+                if !matches!(action, Action::Undo | Action::Redo) {
+                    self.keep_if_edited(id, before);
+                }
+                handled
+            }
+            Some(Editor::Gerber) => self.gerber_action(action),
+            Some(Editor::Plot(a)) => self.plot_action(a, action),
+            Some(Editor::View(view)) => self.view_action(view, action),
+            None => false,
+        };
+        if !handled {
+            self.project_action(action);
+        }
+    }
+
+    /// The editor that has the keyboard and is there to take it: a closed view takes no
+    /// keys (the project still does: undo, save).
+    fn focused_editor(&self) -> Option<Editor> {
+        let open = |tab: Tab| self.win.tree.tiles.find_pane(&tab).is_some();
+        match self.win.focus {
+            Focus::Item(id) => Some(Editor::Item(id)),
+            Focus::Gerber if open(Tab::Gerber) => Some(Editor::Gerber),
+            Focus::Simulation(a) if open(Tab::Simulation(a)) => Some(Editor::Plot(a)),
+            // The view worked on, also when the tab that had the keys is gone.
+            _ => self.is_open(self.win.active).then_some(Editor::View(self.win.active)),
+        }
+    }
+
+    /// Actions of the app and the project as a whole ([`Scope::Global`]).
+    fn global_action(&mut self, action: Action) {
         match action {
-            Action::RunSimulation => return self.run_simulation(None),
-            Action::RunAllSimulations => return self.run_all_simulations(),
-            Action::StopSimulation => return self.proj.session.sim.stop(),
-            Action::ShowSimNetlist => return self.win.sim.show_window(false),
-            Action::ShowSimPlot => return self.show_sim_output(),
+            Action::New => self.new_document(),
+            Action::NewWindow => self.new_window(),
+            Action::Open => self.open(),
+            Action::Settings => self.app.settings_win.show(None, &mut self.app.settings),
+            Action::ExportGerber => self.export_gerber(),
+            Action::ExportSchematicPdf => self.export_schematic_pdf(),
+            Action::RunSimulation => self.run_simulation(None),
+            Action::RunAllSimulations => self.run_all_simulations(),
+            Action::StopSimulation => self.proj.session.sim.stop(),
+            Action::ShowSimNetlist => self.win.sim.show_window(false),
+            Action::ShowSimPlot => self.show_sim_output(),
             Action::ToggleCrosshair => {
                 self.app.settings.crosshair = !self.app.settings.crosshair;
                 canvas::set_crosshair(self.app.settings.crosshair);
-                return self.save_settings();
+                self.save_settings();
             }
+            Action::SchFindPart | Action::PcbFindPart => {
+                self.win.dock.show(Panel::Parts);
+                self.win.parts.focus_search();
+            }
+            // `MoveTabToWindow` is done before anything else (`run_action`).
             _ => {}
         }
-        if matches!(action, Action::SchFindPart | Action::PcbFindPart) {
-            self.win.dock.show(Panel::Parts);
-            return self.win.parts.focus_search();
-        }
-        if matches!(action, Action::Cut | Action::Copy | Action::Paste | Action::Duplicate) {
-            return self.clipboard_action(action);
-        }
-        if let Some(id) = self.win.focus.item() {
-            let before = self.tab_revision(id);
-            let handled = self.lib_action(id, action);
-            if !matches!(action, Action::Undo | Action::Redo) {
-                self.keep_if_edited(id, before);
-            }
-            if handled {
-                return;
-            }
-        }
-        let gerber = self.gerber_focused();
-        if gerber && self.gerber_action(action) {
-            return;
-        }
-        let plot = match self.win.focus {
-            Focus::Simulation(a) => self.win.tree.tiles.find_pane(&Tab::Simulation(a)).map(|_| a),
-            _ => None,
-        };
-        if let Some(a) = plot {
-            let state = self.win.sim.plot_state(a);
-            match action {
-                Action::FitView => return state.fit(),
-                Action::Cancel => return state.clear_cursors(),
-                _ => {}
-            }
-        }
-        let plot = plot.is_some();
-        // A closed view takes no keys (only the project-level actions below), nor does
-        // one without focus while the Gerber tab has it.
-        let view_keys = !gerber && !plot && (self.win.focus.item().is_some() || self.is_open(self.win.active));
-        if view_keys && self.context() == Context::Schematic && self.sch_action(action) {
-            return;
-        }
-        if view_keys && self.context() == Context::Board && self.pcb_action(action) {
-            return;
-        }
-        if view_keys
-            && action == Action::Delete
-            && self.win.active == ViewId::Board
-            && let Some((id, grip)) = self.win.panes.get(ViewId::Board).grip_hover
-            && matches!(grip, view::handles::Grip::Corner { .. })
-        {
-            return self.delete_corner(id, grip);
-        }
-        let key_action = match action {
-            Action::New => return self.new_document(),
-            Action::NewWindow => return self.new_window(),
-            // Done before anything else (above).
-            Action::MoveTabToWindow => return,
-            Action::Settings => {
-                self.app.settings_win.show(None, &mut self.app.settings);
-                return;
-            }
-            Action::Open => return self.open(),
+    }
+
+    /// What the project does with an action its focused editor left (or with no editor
+    /// to take it).
+    fn project_action(&mut self, action: Action) {
+        match action {
             Action::Save => {
                 self.save(false, None);
-                return;
             }
             Action::SaveAs => {
                 self.save(true, None);
-                return;
             }
-            Action::ExportGerber => return self.export_gerber(),
-            Action::ExportSchematicPdf => return self.export_schematic_pdf(),
-            Action::RoundCorners => return self.round_corners(),
-            Action::ConvertToPolygon => return self.convert_to_polygon(),
-            Action::MoveToSheet => return self.move_to_sheet(),
+            Action::Undo => self.undo(),
+            Action::Redo => self.redo(),
+            Action::RoundCorners => self.round_corners(),
+            Action::ConvertToPolygon => self.convert_to_polygon(),
+            Action::MoveToSheet => self.move_to_sheet(),
             Action::CreateArray => {
-                return self.set_status("Select one pad or pin in a footprint or symbol to make an array of");
+                self.set_status("Select one pad or pin in a footprint or symbol to make an array of");
             }
-            Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => return,
-            Action::Undo => return self.undo(),
-            Action::Redo => return self.redo(),
-            _ if !view_keys => return,
-            Action::FitView => return self.win.panes.get(self.win.active).canvas.request_fit(),
+            _ => {}
+        }
+    }
+
+    /// An action for a simulation's output tab. Returns whether it took it.
+    fn plot_action(&mut self, analysis: Id, action: Action) -> bool {
+        let state = self.win.sim.plot_state(analysis);
+        match action {
+            Action::FitView => state.fit(),
+            Action::Cancel => state.clear_cursors(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// An action for the sheet or board `view`: its tool first, then its selection.
+    /// Returns whether it took it.
+    fn view_action(&mut self, view: ViewId, action: Action) -> bool {
+        let taken = match view.kind() {
+            ViewKind::Schematic => self.sch_action(action),
+            ViewKind::Board => self.pcb_action(action),
+        };
+        if taken {
+            return true;
+        }
+        if action == Action::Delete
+            && view == ViewId::Board
+            && let Some((id, grip)) = self.win.panes.get(ViewId::Board).grip_hover
+            && matches!(grip, view::handles::Grip::Corner { .. })
+        {
+            self.delete_corner(id, grip);
+            return true;
+        }
+        let key_action = match action {
+            Action::FitView => {
+                self.win.panes.get(view).canvas.request_fit();
+                return true;
+            }
             Action::SelectAll => KeyAction::SelectAll,
             Action::Rotate => KeyAction::Rotate,
-            Action::Rotate45 if self.context() == Context::Board => KeyAction::Rotate45,
-            Action::Rotate45 => return self.set_status("The schematic turns in quarter turns (R)"),
+            Action::Rotate45 if view.kind() == ViewKind::Board => KeyAction::Rotate45,
+            Action::Rotate45 => {
+                self.set_status("The schematic turns in quarter turns (R)");
+                return true;
+            }
             Action::Mirror => KeyAction::Mirror,
             Action::Flip => KeyAction::Flip,
             Action::Delete => KeyAction::Delete,
             Action::Cancel => KeyAction::Escape,
-            Action::ToolSelect
-            | Action::ToolPin
-            | Action::ToolLine
-            | Action::ToolRect
-            | Action::ToolCircle
-            | Action::ToolArc
-            | Action::ToolPolygon
-            | Action::ToolText
-            | Action::ToolMeasure
-            | Action::SchWire
-            | Action::SchBus
-            | Action::SchBusEntry
-            | Action::SchLabel
-            | Action::SchText
-            | Action::SchLine
-            | Action::SchRect
-            | Action::SchCircle
-            | Action::SchArc
-            | Action::SchPolygon
-            | Action::SchPower
-            | Action::SchJunction
-            | Action::SchNoConnect
-            | Action::SchPowerFlag
-            | Action::SchProbe
-            | Action::Posture
-            | Action::NextCorners
-            | Action::PcbRoute
-            | Action::PcbVia
-            | Action::PcbOutline
-            | Action::PcbZone
-            | Action::PcbKeepout
-            | Action::PcbCutout
-            | Action::MeasureClearance
-            | Action::PcbText
-            | Action::PcbLine
-            | Action::PcbRect
-            | Action::PcbCircle
-            | Action::PcbArc
-            | Action::PcbPolygon
-            | Action::PcbNextLayer
-            | Action::NextRouteMode
-            | Action::PanelProject
-            | Action::PanelMessages
-            | Action::PanelProperties
-            | Action::PanelToolSettings
-            | Action::PanelBoardSetup
-            | Action::PanelSchematicSetup
-            | Action::PanelOverview
-            | Action::PanelNets
-            | Action::PanelParts
-            | Action::SchFindPart
-            | Action::PcbFindPart
-            | Action::PanelActivity
-            | Action::PanelSimulation
-            | Action::PanelFiles
-            | Action::RunSimulation
-            | Action::RunAllSimulations
-            | Action::StopSimulation
-            | Action::ShowSimNetlist
-            | Action::ShowSimPlot
-            | Action::ToggleCrosshair => return,
+            _ => return false,
         };
-        let view = self.win.active;
         if key_action == KeyAction::Delete {
             let sel = self.win.panes.selection(view);
             self.confirm_sheet_delete(&sel, move |a| {
                 let pane = a.win.panes.get(view);
                 pane.it.key(&mut a.win.views.target(&mut a.proj.session.project.doc, view), KeyAction::Delete);
             });
-            return;
+            return true;
         }
         let pane = self.win.panes.get(view);
         pane.it.key(&mut self.win.views.target(&mut self.proj.session.project.doc, view), key_action);
+        true
     }
 
     /// Ask before deleting sheets that have contents (they go along), then run `then`.
@@ -4077,21 +4061,9 @@ impl WindowCtx<'_> {
     /// actions.
     fn lib_action(&mut self, tab: u64, action: Action) -> bool {
         let Some(key) = self.lib_of_tab(tab).map(|l| l.key) else { return false };
-        match action {
-            Action::New
-            | Action::NewWindow
-            | Action::MoveTabToWindow
-            | Action::Open
-            | Action::Settings
-            | Action::ExportGerber
-            | Action::ExportSchematicPdf => {
-                return false;
-            }
-            Action::Save | Action::SaveAs => {
-                self.save_library(key, action == Action::SaveAs, None);
-                return true;
-            }
-            _ => {}
+        if matches!(action, Action::Save | Action::SaveAs) {
+            self.save_library(key, action == Action::SaveAs, None);
+            return true;
         }
         if let Some(ed) = self.editor(tab)
             && matches!(action, Action::Undo | Action::Redo)
@@ -4146,69 +4118,8 @@ impl WindowCtx<'_> {
             }
             Action::ToolText => tool_msg(&mut l, Tool::Text),
             Action::ToolMeasure => tool_msg(&mut l, Tool::Measure),
-            Action::Cut | Action::Copy | Action::Paste | Action::Duplicate => None,
-            Action::New
-            | Action::NewWindow
-            | Action::MoveTabToWindow
-            | Action::Open
-            | Action::Save
-            | Action::SaveAs
-            | Action::Settings
-            | Action::ExportGerber
-            | Action::ExportSchematicPdf => None,
-            Action::SchWire
-            | Action::SchBus
-            | Action::SchBusEntry
-            | Action::SchLabel
-            | Action::SchText
-            | Action::SchLine
-            | Action::SchRect
-            | Action::SchCircle
-            | Action::SchArc
-            | Action::SchPolygon
-            | Action::SchPower
-            | Action::SchJunction
-            | Action::SchNoConnect
-            | Action::SchPowerFlag
-            | Action::SchProbe
-            | Action::NextCorners
-            | Action::RoundCorners
-            | Action::MoveToSheet => None,
-            Action::PcbRoute
-            | Action::PcbVia
-            | Action::PcbOutline
-            | Action::PcbZone
-            | Action::PcbKeepout
-            | Action::PcbCutout
-            | Action::MeasureClearance
-            | Action::PcbText
-            | Action::PcbLine
-            | Action::PcbRect
-            | Action::PcbCircle
-            | Action::PcbArc
-            | Action::PcbPolygon
-            | Action::PcbNextLayer
-            | Action::NextRouteMode => None,
-            Action::PanelProject
-            | Action::PanelMessages
-            | Action::PanelProperties
-            | Action::PanelToolSettings
-            | Action::PanelBoardSetup
-            | Action::PanelSchematicSetup
-            | Action::PanelOverview
-            | Action::PanelNets
-            | Action::PanelParts
-            | Action::SchFindPart
-            | Action::PcbFindPart
-            | Action::PanelActivity
-            | Action::PanelSimulation
-            | Action::PanelFiles
-            | Action::RunSimulation
-            | Action::RunAllSimulations
-            | Action::StopSimulation
-            | Action::ShowSimNetlist
-            | Action::ShowSimPlot
-            | Action::ToggleCrosshair => None,
+            // The other editors' tools and keys do nothing here, and stop here.
+            _ => None,
         };
         if let Some(m) = msg {
             self.set_status(m);

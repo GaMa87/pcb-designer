@@ -1993,6 +1993,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   (closures; `run_action` for New, Open, Save of the project, Settings, the exports;
   `run_menu_cmd` for recent, examples, KiCad project import and export, Quit).
   `replace_document` closes the other windows (`close_windows`).
+- Actions (`WindowCtx::run_action`): `Action::scope` sorts every action once
+  (`Panel`, `Global`, `Clipboard`, `Editor`); it is the one exhaustive match, so the
+  handlers name only what they do. An `Editor` action goes to the editor with the
+  keyboard (`focused_editor`: `Editor::View`, `Item`, `Gerber`, `Plot`; a closed tab's
+  focus falls back to the view worked on), which says whether it took it; what it
+  leaves is the project's (`project_action`: undo, redo, save, and the selection
+  commands that say why they don't apply). A library's tab takes everything (other
+  editors' keys do nothing there) and saves its own library.
 - A window is made by `move_tab_to_window` (`Action::MoveTabToWindow`, no default key;
   View menu and the tab's context menu through `Deferred::Detach`): a `WindowState::new`
   with a tree of that one tab, the source's dock and tool settings. A view's `Pane`
