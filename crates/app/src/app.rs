@@ -7033,8 +7033,25 @@ impl WindowCtx<'_> {
         }
     }
 
+    /// One frame of a window. The window that leads its project also does what the
+    /// project and the process need once per frame (agents, connectivity, simulation
+    /// runs, background results): see the `lead` checks in the phases.
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.begin_frame(&ctx);
+        self.draw(ui, frame);
+        self.answer_agents(&ctx);
+        self.follow_project(&ctx);
+        self.run_simulations(&ctx);
+        self.dialogs(&ctx);
+        self.update_title(&ctx);
+        self.screenshot_tick(&ctx);
+    }
+
+    /// Before drawing: what arrived since the last frame (files chosen, keys, menu
+    /// commands, the clipboard).
+    fn begin_frame(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
         // What the last frame changed, stored (the browser has no quitting app).
         #[cfg(target_arch = "wasm32")]
         {
@@ -7079,7 +7096,11 @@ impl WindowCtx<'_> {
         }
         self.win.window_focused = focused;
         self.proj.outputs_outdated = self.proj.outputs.outdated(&self.proj.session.project.doc, self.busy());
+    }
 
+    /// The window: menu, status bar, panels and the tabs, then what they asked for.
+    fn draw(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
         let gap = theme::GAP;
         let bar = |m: egui::Margin| egui::Frame::NONE.fill(theme::window_bg()).inner_margin(m);
         self.main_menu(ui, frame, gap);
@@ -7149,7 +7170,7 @@ impl WindowCtx<'_> {
             }
         });
         self.follow_visible_tabs();
-        self.update_part_drag(ui.ctx());
+        self.update_part_drag(&ctx);
         // The status bar and the settings change the display unit.
         if units::unit() != self.app.settings.unit {
             self.app.settings.unit = units::unit();
@@ -7232,8 +7253,11 @@ impl WindowCtx<'_> {
         if let Some(key) = save_copy {
             self.save_library(key, true, None);
         }
+    }
 
-        // Agent requests are answered between user interactions.
+    /// Agent requests are answered between user interactions.
+    fn answer_agents(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
         if !self.busy() {
             let jobs = self.app.agent.process(
                 &ctx,
@@ -7258,7 +7282,11 @@ impl WindowCtx<'_> {
             self.sync_libraries();
         }
         self.app.agent.poll_answers(&ctx);
+    }
 
+    /// The project's derived state is brought up to date, and the window follows: its
+    /// views, selections and highlights, and tabs of what is gone.
+    fn follow_project(&mut self, ctx: &egui::Context) {
         // Junction dots and unconnected pins follow the schematic.
         // Drags in the Project Library's editors count: they change the project.
         // So does routing with shove: every step edits the board.
@@ -7284,6 +7312,10 @@ impl WindowCtx<'_> {
                 pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, pane.view));
             }
         }
+    }
+
+    /// The simulation runs: started, polled, queued, marked outdated.
+    fn run_simulations(&mut self, ctx: &egui::Context) {
         if let Some(name) = self.app.script.as_mut().and_then(Script::take_run) {
             let setup = &self.doc().project().schematic.simulation;
             // No name: the current simulation, else the first.
@@ -7321,6 +7353,11 @@ impl WindowCtx<'_> {
         if self.proj.session.sim.session.running().is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
+    }
+
+    /// Floating windows and dialogs.
+    fn dialogs(&mut self, ctx: &egui::Context) {
+        let ctx = ctx.clone();
         SimUi::of(&mut self.proj.session.sim, &mut self.win.sim).window_ui(&ctx, &self.proj.session.project.doc);
         self.update_dock(&ctx);
         self.name_prompt_ui(&ctx);
@@ -7353,8 +7390,6 @@ impl WindowCtx<'_> {
             }
             None => {}
         }
-        self.update_title(&ctx);
-        self.screenshot_tick(&ctx);
     }
 }
 
