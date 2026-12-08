@@ -521,6 +521,25 @@ impl BoardConnectivity {
         self.net_index.get(name).copied()
     }
 
+    /// The net zone `z` is on now ("": none): the one called `z.net` while there is one,
+    /// else its anchor pad's (the net was renamed in the schematic; the zone follows).
+    /// A name no net has and no anchor: that name (the design rule check says so).
+    pub fn zone_net<'a>(&'a self, z: &'a Zone) -> &'a str {
+        if z.net.is_empty() || self.net_index(&z.net).is_some() {
+            return &z.net;
+        }
+        let pad = z.anchor.map(|a| CopperItem::Pad { footprint: a.footprint, pad: a.pad });
+        pad.and_then(|p| self.net_of(p)).unwrap_or(&z.net)
+    }
+
+    /// A pad of net `name` for a zone to remember it by ([`Zone::anchor`]).
+    pub fn anchor_of(&self, name: &str) -> Option<PadRef> {
+        self.items_of_net(self.net_index(name)?).find_map(|c| match c.item {
+            CopperItem::Pad { footprint, pad } => Some(PadRef { footprint, pad }),
+            _ => None,
+        })
+    }
+
     /// Copper of a net.
     pub fn items_of_net(&self, net: u32) -> impl Iterator<Item = &Copper> {
         self.items.iter().filter(move |c| c.net == Some(net))

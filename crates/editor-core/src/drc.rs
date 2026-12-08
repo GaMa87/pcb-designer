@@ -454,8 +454,9 @@ pub fn run(project: &Project, copper: &BoardConnectivity) -> Vec<Violation> {
         }
     });
 
-    // Zones bind to a net by name; a renamed net leaves them on none.
-    for z in board.zones.iter().filter(|z| !z.net.is_empty() && copper.net_index(&z.net).is_none()) {
+    // Zones bind to a net by name, and follow a renamed one by a pad they remember
+    // (`zone_net`); without that, or with the pad gone too, they are on none.
+    for z in board.zones.iter().filter(|z| !z.net.is_empty() && copper.net_index(copper.zone_net(z)).is_none()) {
         out.push(Violation {
             kind: ViolationKind::ZoneNet,
             message: format!("Zone net {:?} has no pads on the board", z.net),

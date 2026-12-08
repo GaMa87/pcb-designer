@@ -492,6 +492,7 @@ impl DocCore {
             return Err(CommandError::Forbidden(why.clone()));
         }
         let command = self.with_class_sizes(command);
+        let command = self.with_zone_anchors(command);
         let changes = self.editor.execute_grouped(command, group)?;
         self.changed(changes.clone());
         Ok(changes)
@@ -513,11 +514,13 @@ impl DocCore {
         let steps = steps.into_iter().map(|step| {
             |project: &Project| {
                 let command = step(project)?;
-                if !wants_class_sizes(project, &command) {
+                let (sizes, anchors) = (wants_class_sizes(project, &command), sets_zone_net(&command));
+                if !sizes && !anchors {
                     return Ok(command);
                 }
                 let copper = BoardConnectivity::build(project, &Connectivity::build(project));
-                Ok(with_class_sizes(project, &copper, command))
+                let command = if sizes { with_class_sizes(project, &copper, command) } else { command };
+                Ok(with_zone_anchors(project, &copper, command))
             }
         });
         let batch = self.editor.execute_all(steps)?;
@@ -560,6 +563,15 @@ impl DocCore {
         }
         self.update_connectivity(false);
         with_class_sizes(self.editor.project(), &self.copper, command)
+    }
+
+    /// A zone inserted or updated remembers a pad of its net (see [`with_zone_anchors`]).
+    fn with_zone_anchors(&mut self, command: Command) -> Command {
+        if !sets_zone_net(&command) {
+            return command;
+        }
+        self.update_connectivity(false);
+        with_zone_anchors(self.editor.project(), &self.copper, command)
     }
 
     /// See [`Editor::set_library_name`].
@@ -659,6 +671,39 @@ fn with_class_sizes(project: &Project, copper: &BoardConnectivity, mut command: 
             }
         }
         _ => {}
+    }
+    command
+}
+
+/// Does `command` put a zone on a net (so that it wants an anchor)?
+fn sets_zone_net(command: &Command) -> bool {
+    let (Command::Insert { objects } | Command::Update { objects }) = command else { return false };
+    objects.iter().any(|o| matches!(o, model::Object::Zone(z) if !z.net.is_empty()))
+}
+
+/// `command` with its zones anchored: a zone binds to its net by name, and remembers a
+/// pad of that net ([`model::Zone::anchor`]) so that it follows when the net is renamed
+/// in the schematic. The command alone can't know the nets; `copper` is the board's as
+/// it is now.
+///
+/// * The net was just set (a new zone, or another name than before): a pad of it, or
+///   none when the board has no such net (the design rule check will say so).
+/// * The name is as before and still a net: a pad of it (again, should the old one
+///   have moved to another net).
+/// * The name is as before but no net is called that any more: the zone takes the name
+///   its pad's net has now.
+fn with_zone_anchors(project: &Project, copper: &BoardConnectivity, mut command: Command) -> Command {
+    let (Command::Insert { objects } | Command::Update { objects }) = &mut command else { return command };
+    for object in objects {
+        let model::Object::Zone(z) = object else { continue };
+        let kept = project.board.zones.get(z.id).is_some_and(|before| before.net == z.net);
+        if z.net.is_empty() {
+            z.anchor = None;
+        } else if copper.net_index(&z.net).is_some() || !kept {
+            z.anchor = copper.anchor_of(&z.net);
+        } else {
+            z.net = copper.zone_net(z).to_string();
+        }
     }
     command
 }

@@ -378,6 +378,7 @@ fn zone(item: &Node, layers: &Layers, ids: &mut Ids, out: &mut PcbImport, report
                 thermal_gap,
                 thermal_spoke,
                 islands,
+                anchor: None,
             });
         }
     }

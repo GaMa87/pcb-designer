@@ -217,7 +217,7 @@ pub fn name(project: &Project, copper: &BoardConnectivity, f: Feature) -> String
             format!("hole of pad {}.{name}", refdes(footprint))
         }
         Feature::Zone { id } => {
-            let net = project.board.zones.get(id).map_or("", |z| z.net.as_str());
+            let net = project.board.zones.get(id).map_or("", |z| copper.zone_net(z));
             if net.is_empty() { "zone (no net)".into() } else { format!("zone ({net})") }
         }
         _ => f

@@ -155,6 +155,10 @@ Properties, choose how pads of the zone's net connect (thermal reliefs, reliefs 
 through-hole pads only, solid, or not at all), override the clearance and thermal sizes,
 and choose which unconnected islands are removed (always, never, or below an area). An
 empty net makes isolated copper. Zones can have holes that only that zone leaves empty.
+A zone stays on its net when the net is renamed in the schematic (a label gets another
+name): it remembers one of the net's pads. Zones drawn with an earlier version get that
+the next time their net is set; until then a rename leaves them without a net, which
+the design rule check reports.
 
 The Keepout tool (**K**) draws an area, on all copper layers or one, that zone fills leave
 out. DRC reports tracks, vias, pads and, if enabled, footprint courtyards inside it.

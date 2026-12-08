@@ -336,6 +336,18 @@ pub struct Zone {
     /// Which fill pieces that reach no copper of the zone's net are removed.
     #[serde(default, skip_serializing_if = "is_default")]
     pub islands: IslandRemoval,
+    /// A pad of the zone's net, kept when the net is set: when no net is called `net`
+    /// any more (it was renamed in the schematic), the zone is on this pad's net.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<PadRef>,
+}
+
+/// A pad of a placed footprint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PadRef {
+    /// The footprint instance.
+    pub footprint: Id,
+    pub pad: Id,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -357,6 +369,7 @@ impl Zone {
             thermal_gap: None,
             thermal_spoke: None,
             islands: IslandRemoval::default(),
+            anchor: None,
         }
     }
 }

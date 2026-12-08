@@ -62,7 +62,7 @@ pub fn name(doc: &DocCore, id: ObjectId) -> String {
         ObjectId::Via(v) => [Some("Via".into()), copper_net(CopperItem::Via(v))].into_iter().flatten().collect(),
         ObjectId::Zone(z) => match p.board.zones.get(z) {
             Some(z) if z.net.is_empty() => vec!["Zone".into(), layer(z.layer)],
-            Some(z) => vec!["Zone".into(), z.net.clone(), layer(z.layer)],
+            Some(z) => vec!["Zone".into(), doc.copper().zone_net(z).to_string(), layer(z.layer)],
             None => vec!["Zone".into()],
         },
         ObjectId::Keepout(_) => vec!["Keepout".into()],

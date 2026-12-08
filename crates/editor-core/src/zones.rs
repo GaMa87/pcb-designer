@@ -266,11 +266,13 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
     for z in zones {
         // The zone's own clearance, else its net's class's; to other copper the larger of
         // that and the other net's class clearance.
-        let own = (!z.net.is_empty()).then_some(z.net.as_str());
+        // The net by its name, or what it is called now (`zone_net`).
+        let zone_net = copper.zone_net(z);
+        let own = (!zone_net.is_empty()).then_some(zone_net);
         let clearance = z.clearance.unwrap_or(rules.for_net(own).clearance);
         let to = |other: Option<u32>| clearance.max(clear.of(other));
         let bit = layer_bit(z.layer);
-        let net = if z.net.is_empty() { None } else { copper.net_index(&z.net) };
+        let net = if zone_net.is_empty() { None } else { copper.net_index(zone_net) };
         let (gap, spoke) = (z.thermal_gap.unwrap_or(rules.thermal_gap), z.thermal_spoke.unwrap_or(rules.thermal_spoke));
         let through_hole = |c: &crate::copper::Copper| match c.item {
             CopperItem::Pad { footprint, pad } => board
@@ -319,7 +321,7 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
                 _ => clip.extend(inflate(&c.geo, to(c.net))),
             }
         }
-        for f in fills.iter().filter(|f| f.layer == z.layer && f.net != z.net) {
+        for f in fills.iter().filter(|f| f.layer == z.layer && f.net != zone_net) {
             let other = (!f.net.is_empty()).then(|| copper.net_index(&f.net)).flatten();
             for shape in &f.shapes {
                 let (outer, holes) = shape.split_first().expect("shapes have an outline");
@@ -342,7 +344,7 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
             .map(|s| s.into_iter().map(|c| c.into_iter().map(unpt).collect()).collect::<Vec<Vec<Point>>>())
             .filter(|s| {
                 let keep_anyway = match z.islands {
-                    _ if z.net.is_empty() => true,
+                    _ if zone_net.is_empty() => true,
                     IslandRemoval::Always => false,
                     IslandRemoval::Never => true,
                     IslandRemoval::BelowArea(min) => shape_area(s) >= min as f64,
@@ -354,7 +356,7 @@ pub fn fill_zones(project: &Project, copper: &BoardConnectivity) -> Vec<ZoneFill
                 }
             })
             .collect();
-        fills.push(ZoneFill { zone: z.id, layer: z.layer, net: z.net.clone(), shapes });
+        fills.push(ZoneFill { zone: z.id, layer: z.layer, net: zone_net.to_string(), shapes });
     }
     fills
 }

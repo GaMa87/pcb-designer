@@ -554,15 +554,17 @@ impl Properties {
             }
             Object::Zone(mut z) => {
                 let rules = cx.doc.project().board.rules.clone();
+                // What the net is called now: the zone follows a renamed net.
+                let net_now = cx.doc.copper().zone_net(&z).to_string();
                 crate::fields::subject(
                     ui,
                     "Copper zone",
-                    if z.net.is_empty() { "no net" } else { &z.net },
+                    if net_now.is_empty() { "no net" } else { &net_now },
                     Some("An empty net makes isolated copper: it keeps the clearance to all pads and tracks."),
                 );
                 grid(ui, |ui| {
                     label(ui, "Net");
-                    if let Some(net) = self.text(ui, id, "net", &z.net) {
+                    if let Some(net) = self.text(ui, id, "net", &net_now) {
                         z.net = net;
                         self.update(cx, Object::Zone(z.clone()), false);
                     }

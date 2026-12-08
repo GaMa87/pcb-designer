@@ -698,10 +698,20 @@ things to do **later**.
   keepout is a rule for all zones on its layers (`layers` empty = all copper layers).
   `no_pour` is enforced by the fill; tracks, vias, pads and footprints (front courtyard
   bounding box, on the footprint's side) by DRC; tracks and vias also while routing.
-- Gotcha: a `Zone` binds to its net by *name* (`Zone.net`, sheet-qualified for local
-  labels: `/MID`), unlike everything else, whose nets come from pads. Renaming a label
-  or removing the net's last pad leaves the zone on no net (as in KiCad); DRC reports it
-  as `ZoneNet`.
+- A `Zone` binds to its net by *name* (`Zone.net`, sheet-qualified for local labels:
+  `/MID`), unlike everything else, whose nets come from pads; and it remembers a pad of
+  that net (`Zone::anchor`, a `PadRef`). The net a zone is on is
+  `BoardConnectivity::zone_net`: the one called `net` while there is one, else the
+  anchor pad's, so a zone follows a net renamed in the schematic (the name wins while
+  it exists: a pad rewired to another net doesn't take the zone along). Fills, the
+  clearance report, DRC and what is shown go by `zone_net`; the stored name is the old
+  one until the zone is edited next. The anchor is set by the document, not the
+  command (`DocCore::with_zone_anchors`, like the net class sizes: a command doesn't
+  know the nets): on `Insert` / `Update` of a zone whose net was just set or still
+  exists; a name no net has clears it. Zones saved before, and zones put in through a
+  bare `Editor`, have none: for them a rename leaves the zone on no net, which DRC
+  reports as `ZoneNet` (as it does when the anchor pad is gone too). Readers without
+  the copper at hand (the KiCad export) use the stored name.
 - **Mask and paste** (`fab`) are derived from pads, never stored: every pad opens the
   mask on its side (holes on both sides) grown by `DesignRules::mask_expansion`; SMD
   pads get paste grown by `paste_margin` (negative shrinks, as in KiCad). Per pad,

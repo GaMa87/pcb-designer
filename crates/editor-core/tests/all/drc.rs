@@ -171,3 +171,62 @@ fn zone_on_a_renamed_net_is_flagged() {
     assert_eq!(z[0].objects, vec![ObjectId::Zone(zone.id)]);
     assert!(z[0].message.contains("MID"));
 }
+
+/// A zone put on a net through the document remembers a pad of it, and follows when
+/// the net gets another name in the schematic.
+#[test]
+fn a_zone_follows_its_renamed_net() {
+    use editor_core::DocCore;
+    let (ed, _) = board();
+    let mut doc = DocCore::new(ed.into_project());
+    let wire = doc.project().schematic.wires.iter().next().unwrap().clone();
+    let label = |name: &str| Command::AddLabel {
+        sheet: None,
+        pos: wire.a,
+        name: name.into(),
+        kind: LabelKind::default(),
+        shape: LabelShape::default(),
+        style: None,
+        rotation: Angle::ZERO,
+    };
+    let changes = doc.execute(label("MID")).unwrap();
+    let label = changes.ids().find_map(|id| if let ObjectId::Label(l) = id { Some(l) } else { None }).unwrap();
+    let corners = vec![Point::mm(1.0, 1.0), Point::mm(29.0, 1.0), Point::mm(29.0, 19.0), Point::mm(1.0, 19.0)];
+    let zone = Zone::new(LayerId::BOTTOM_COPPER, "/MID", corners);
+    doc.execute(Command::Insert { objects: vec![Object::Zone(zone.clone())] }).unwrap();
+    let stored = |doc: &DocCore| doc.project().board.zones.get(zone.id).unwrap().clone();
+    let anchor = stored(&doc).anchor.expect("a pad of /MID");
+    assert_eq!(
+        doc.current_copper()
+            .net_of(editor_core::copper::CopperItem::Pad { footprint: anchor.footprint, pad: anchor.pad }),
+        Some("/MID")
+    );
+
+    // Renamed: the zone is on the net under its new name, filled and without a finding.
+    let mut l = doc.project().schematic.labels.get(label).unwrap().clone();
+    l.name = "MIDDLE".into();
+    doc.execute(Command::Update { objects: vec![Object::Label(l)] }).unwrap();
+    doc.update_connectivity(false);
+    let z = stored(&doc);
+    assert_eq!((z.net.as_str(), doc.copper().zone_net(&z)), ("/MID", "/MIDDLE"), "the stored name is the old one");
+    assert!(doc.copper().fills.iter().any(|f| f.zone == zone.id && f.net == "/MIDDLE"));
+    assert!(!kinds(&doc.run_drc().violations).contains(&K::ZoneNet));
+    // The next edit of the zone writes the name down.
+    let mut edited = z.clone();
+    edited.priority = 3;
+    doc.execute(Command::Update { objects: vec![Object::Zone(edited)] }).unwrap();
+    assert_eq!(stored(&doc).net, "/MIDDLE");
+
+    // A name the board has no net for: no pad to remember, and the check says so.
+    let mut wrong = stored(&doc);
+    wrong.net = "/NOPE".into();
+    doc.execute(Command::Update { objects: vec![Object::Zone(wrong)] }).unwrap();
+    assert_eq!(stored(&doc).anchor, None);
+    assert!(kinds(&doc.run_drc().violations).contains(&K::ZoneNet));
+    // Without a net: isolated copper, nothing to remember.
+    let mut none = stored(&doc);
+    none.net.clear();
+    doc.execute(Command::Update { objects: vec![Object::Zone(none)] }).unwrap();
+    assert_eq!(stored(&doc).anchor, None);
+    assert!(!kinds(&doc.run_drc().violations).contains(&K::ZoneNet));
+}
