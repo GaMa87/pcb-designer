@@ -2107,7 +2107,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   editors' keys do nothing there) and saves its own library.
 - Tabs move with `move_tab(tab, to)` (`Action::MoveTabToWindow`, no default key; View
   menu and the tab's context menu through `Deferred::MoveTab`). `take_tab` removes it
-  as a `MovedTab` (a view's `Pane`: camera, grid, selection; an item tab's `ItemTab`),
+  as a `MovedTab` with what is the tab's but kept per window (a view's `Pane`: camera,
+  grid, selection; an item tab's `ItemTab`; the `GerberPane`; a simulation's plot views),
   `put_tab` adds it next to the tab worked on. To a new window (`to: None`): a
   `new_window_state` with an empty tree, the source's tool settings and a
   `Dock::reduced` (only Properties, plus Parts for a view or Simulation for a

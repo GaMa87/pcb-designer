@@ -43,7 +43,7 @@ use crate::messages;
 use crate::nets_ui::{NetsAct, NetsPanel};
 use crate::outputs::{self, GerberAct, GerberPane, Outputs};
 use crate::pcb_ui;
-use crate::plot_ui::PlotAct;
+use crate::plot_ui::{PlotAct, PlotState};
 use crate::project_panel::{self, Group, NodeId, Owner, ProjectPanel, TreeNode};
 use crate::properties::Properties;
 use crate::sch_ui;
@@ -516,6 +516,10 @@ struct MovedTab {
     pane: Option<Pane>,
     /// An item tab, with its library's key.
     item: Option<(u64, ItemTab)>,
+    /// The Gerber tab's files, camera and tool (its canvas too: the GPU has its scene).
+    gerber: Option<Box<GerberPane>>,
+    /// A simulation's plot views: its plot, its spectrum's, and whether it shows one.
+    plots: Option<(Option<PlotState>, Option<PlotState>, bool)>,
 }
 
 /// `v` for the windows' callbacks to share.
@@ -7481,7 +7485,7 @@ impl WindowCtx<'_> {
     fn take_tab(&mut self, tab: Tab) -> Option<MovedTab> {
         let tile = self.win.tree.tiles.find_pane(&tab)?;
         self.commit_text_edit();
-        let mut moved = MovedTab { tab, pane: None, item: None };
+        let mut moved = MovedTab { tab, pane: None, item: None, gerber: None, plots: None };
         match tab {
             Tab::View(view) => {
                 // The pane goes along: its camera, grid and selection.
@@ -7505,9 +7509,12 @@ impl WindowCtx<'_> {
                 }
             }
             Tab::Gerber => {
+                moved.gerber = Some(Box::new(std::mem::take(&mut self.win.gerber)));
                 self.win.tree.remove_recursively(tile);
             }
             Tab::Simulation(a) => {
+                let sim = &mut self.win.sim;
+                moved.plots = Some((sim.plots.remove(&a), sim.spectra.remove(&a), sim.spectrum.remove(&a)));
                 self.win.tree.remove_recursively(tile);
                 if self.win.sim.preview == Some(a) {
                     self.win.sim.preview = None;
@@ -7521,9 +7528,24 @@ impl WindowCtx<'_> {
     /// Put a tab taken from another window (`take_tab`) into this one, in front and
     /// worked on: next to the tab worked on, or as the first.
     fn put_tab(&mut self, moved: MovedTab) {
-        let MovedTab { tab, pane, item } = moved;
+        let MovedTab { tab, pane, item, gerber, plots } = moved;
         if let Some(pane) = pane {
             self.win.panes.put(pane);
+        }
+        if let Some(gerber) = gerber {
+            self.win.gerber = *gerber;
+        }
+        if let (Tab::Simulation(a), Some((plot, spectrum, shown))) = (tab, plots) {
+            let sim = &mut self.win.sim;
+            if let Some(p) = plot {
+                sim.plots.insert(a, p);
+            }
+            if let Some(p) = spectrum {
+                sim.spectra.insert(a, p);
+            }
+            if shown {
+                sim.spectrum.insert(a);
+            }
         }
         if let Some((key, item_tab)) = item {
             if key == PROJECT_LIB {
