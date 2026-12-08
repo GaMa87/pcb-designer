@@ -7,7 +7,7 @@ use view::Document;
 
 fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
     let (tx, mut rx) = tokio::sync::oneshot::channel();
-    handle(Call { request, reply: tx }, host);
+    handle(Call::new(request, tx), host);
     match rx.try_recv().expect("answered at once")? {
         Reply::Json(v) => Ok(v),
         Reply::Png(_) => panic!("expected JSON"),
@@ -56,7 +56,7 @@ fn exports_into_the_project_folder() {
     // The export, read back and rendered (all files, or some).
     for layers in [None, Some(vec!["Top Copper".to_string(), "Plated Drill".into()])] {
         let (tx, mut rx) = tokio::sync::oneshot::channel();
-        handle(Call { request: Request::GerberScreenshot { layers, width: 200, height: 150 }, reply: tx }, &mut host);
+        handle(Call::new(Request::GerberScreenshot { layers, width: 200, height: 150 }, tx), &mut host);
         match rx.try_recv().unwrap() {
             Ok(Reply::Png(png)) => assert!(png.starts_with(b"\x89PNG")),
             Ok(Reply::Json(v)) => panic!("expected a PNG: {v}"),

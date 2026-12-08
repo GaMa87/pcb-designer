@@ -2261,6 +2261,16 @@ selections, tabs, panel state) or reach for egui.
   name a sheet an earlier command of the batch added. `screenshot`, `get_selection`
   and `set_selection` take a `sheet` (`ViewSpec::resolve`). `edit_library` takes the file format with merges by id or
   name, refuses edits that add new `Library::issues`, and reports pad coverage.
+- **Several projects in the app:** one server and one `Agent` (queue, activity log) for
+  the process. The app's server adds an optional `project` argument to every tool's
+  schema (`with_project_arg`, in our own `list_tools` / `get_tool` / `call_tool`, since
+  rmcp's `#[tool_handler]` only fills in the methods we don't write) and takes it out of
+  the arguments before the tool parses them (tools deny unknown fields), passing it on
+  in `Call::project` through a task-local. Each project's lead runs `Agent::process`
+  with its own session: `agent::route` sends a call to the project named (name, folder
+  path or folder name; ambiguous or unknown is an error listing the open ones), else to
+  `focused_project`; a call for another project stays queued and repaints that lead.
+  LCSC imports carry their project id back. Headless has no `project` argument.
 - Tools are listed in [docs/agents.md](docs/agents.md).
 
 ## App (`app`)

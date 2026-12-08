@@ -559,9 +559,12 @@ struct AppState {
     new_windows: Vec<(u64, WindowState)>,
     /// Projects opened this frame in a window of their own (`open_in_new_window`).
     new_projects: Vec<ProjectState>,
-    /// The open projects' folders (`None`: not saved yet) and their leads, as of the
-    /// last frame: a project open already comes to the front instead of opening twice.
-    open_projects: Vec<(Option<PathBuf>, egui::ViewportId)>,
+    /// The open projects as of the last frame: a project open already comes to the
+    /// front instead of opening twice, and agents' calls go to the one they name.
+    open_projects: Vec<crate::agent::OpenProject>,
+    /// The project of the window that had the keyboard last: agents' calls naming none
+    /// go to it.
+    focused_project: u64,
     /// Tabs moved to another existing window, which takes them in its next frame.
     moved_tabs: Vec<(egui::ViewportId, MovedTab)>,
     /// How many windows were made, for their ids.
@@ -877,6 +880,7 @@ impl PcbApp {
                 new_windows: Vec::new(),
                 new_projects: Vec::new(),
                 open_projects: Vec::new(),
+                focused_project: 0,
                 moved_tabs: Vec::new(),
                 window_count: 0,
                 project_count: 1,
@@ -1903,8 +1907,8 @@ impl WindowCtx<'_> {
         if mine {
             return Some(self.win.id);
         }
-        let others = self.app.open_projects.iter().filter(|(_, lead)| *lead != self.proj.lead);
-        others.filter(|(p, _)| p.as_deref().is_some_and(|p| canonical(p) == path)).map(|(_, lead)| *lead).next()
+        let others = self.app.open_projects.iter().filter(|p| p.lead != self.proj.lead);
+        others.filter(|p| p.folder.as_deref().is_some_and(|p| canonical(p) == path)).map(|p| p.lead).next()
     }
 
     /// Ask where to open `name`: runs `then(self, new_window)` unless cancelled. A blank
@@ -6150,7 +6154,7 @@ impl WindowCtx<'_> {
     /// first window's last (`PcbApp::ui` closes it once it's the only one).
     fn quit(&mut self) {
         self.app.quitting = true;
-        for &(_, lead) in &self.app.open_projects {
+        for lead in self.app.open_projects.iter().map(|p| p.lead) {
             if lead != egui::ViewportId::ROOT {
                 self.app.egui_ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Close);
             }
@@ -7540,7 +7544,15 @@ impl PcbApp {
             }
         }
         app.pointer_filters.retain(|id, _| open(id));
-        app.open_projects = projects.iter().map(|p| (p.session.project.doc.path.clone(), p.lead)).collect();
+        app.open_projects = projects
+            .iter()
+            .map(|p| crate::agent::OpenProject {
+                id: p.id,
+                name: p.session.project.doc.project().name.clone(),
+                folder: p.session.project.doc.path.clone(),
+                lead: p.lead,
+            })
+            .collect();
         // Offers for a project that closed go (its copy is offered at the next start).
         app.recover.retain(|(p, _)| p.is_none_or(|p| projects.iter().any(|q| q.id == p)));
         if !open(&app.focused) {
@@ -7975,6 +7987,7 @@ impl WindowCtx<'_> {
         }
         self.follow_project(&ctx);
         if self.lead() {
+            self.answer_agents(&ctx);
             self.run_simulations(&ctx);
         }
         self.dialogs(&ctx);
@@ -8070,6 +8083,7 @@ impl WindowCtx<'_> {
         }
         if focused {
             self.app.focused = self.win.id;
+            self.app.focused_project = self.proj.id;
         }
         self.track_window(&ctx);
         if self.first() {
@@ -8372,9 +8386,11 @@ impl WindowCtx<'_> {
     fn answer_agents(&mut self, ctx: &egui::Context) {
         let ctx = ctx.clone();
         if !self.busy() && self.proj.busy.iter().all(|w| *w == self.win.id) {
+            let open = self.app.open_projects.clone();
+            let projects = crate::agent::Projects { open: &open, default: self.app.focused_project, me: self.proj.id };
             let jobs = self.app.agent.process(
                 &ctx,
-                &mut self.proj.session,
+                (&mut self.proj.session, projects),
                 (&mut self.win.views, &mut self.win.panes),
                 &mut self.app.kicad_libs,
                 #[cfg(not(target_arch = "wasm32"))]
@@ -8514,7 +8530,9 @@ impl WindowCtx<'_> {
         }
         // An agent's LCSC import whose parts are fetched: inserted and answered.
         #[cfg(not(target_arch = "wasm32"))]
-        if first && let Some(done) = self.app.agent.lcsc_fetched(&ctx) {
+        if self.lead()
+            && let Some(done) = self.app.agent.lcsc_fetched(&ctx, self.proj.id)
+        {
             self.lcsc_done(done);
         }
         match KicadUi::of(&mut self.app.kicad_libs, &mut self.win.kicad).ui(&ctx, &libs) {

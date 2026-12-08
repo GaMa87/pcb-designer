@@ -346,3 +346,38 @@ fn the_headless_host_draws_views_only_for_screenshots() {
         assert!(host.views.is_drawn());
     }
 }
+
+/// The app's server takes a `project` argument on every tool, and passes it on with the
+/// call (the app routes it to that project's window).
+#[tokio::test(flavor = "multi_thread")]
+async fn calls_name_their_project() {
+    let (mut server, calls) = McpServer::start(0, Arc::new(|| {})).expect("server starts");
+    let app = std::thread::spawn(move || {
+        let mut host = HeadlessHost::new(Document::new(view::demo::demo_project()));
+        let mut projects = Vec::new();
+        while let Ok(call) = calls.recv() {
+            projects.push(call.project.clone());
+            handle(call, &mut host);
+        }
+        projects
+    });
+
+    let transport = StreamableHttpClientTransport::from_uri(server.url());
+    let client = ClientConfig::default().serve(transport).await.expect("client connects");
+    let tools = client.list_all_tools().await.unwrap();
+    for tool in &tools {
+        assert!(tool.input_schema["properties"].get("project").is_some(), "{} takes no project", tool.name);
+    }
+    for project in [json!({"project": "amp"}), json!({}), json!({"project": null})] {
+        let p = CallToolRequestParams::new("get_project").with_arguments(args(project));
+        let r = ok_json(client.call_tool(p).await.unwrap());
+        assert!(r["name"].is_string());
+    }
+    // The argument is taken out before the tool sees it: tools denying unknown fields work.
+    let p = CallToolRequestParams::new("get_component").with_arguments(args(json!({"project": "amp", "refdes": "R1"})));
+    ok_json(client.call_tool(p).await.unwrap());
+
+    client.cancel().await.unwrap();
+    server.stop();
+    assert_eq!(app.join().unwrap(), [Some("amp".into()), None, None, Some("amp".into())]);
+}

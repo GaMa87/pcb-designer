@@ -16,6 +16,94 @@ use crate::sim_ui::SimPanel;
 
 pub const DEFAULT_PORT: u16 = 7340;
 
+/// Which window answers a call (the main window of the project it is for).
+pub enum Route {
+    /// This one.
+    Here,
+    /// Another window: it is woken, the call waits for it.
+    Elsewhere(egui::ViewportId),
+    /// No open project is the one asked for: the error to answer.
+    Unknown(String),
+}
+
+/// A project open in the app, as agents name it.
+#[derive(Clone, Debug)]
+pub struct OpenProject {
+    pub id: u64,
+    pub name: String,
+    pub folder: Option<std::path::PathBuf>,
+    /// Its main window, which answers its calls.
+    pub lead: egui::ViewportId,
+}
+
+/// The open projects, as the main window of project `me` sees them: where its agent
+/// calls go ([`route`]).
+#[derive(Clone, Copy)]
+pub struct Projects<'a> {
+    pub open: &'a [OpenProject],
+    /// The project of the window used last: calls naming none go to it.
+    pub default: u64,
+    pub me: u64,
+}
+
+/// Where a call for project `wanted` (`None`: `default`, the project of the window used
+/// last) goes, as seen from the main window of project `me`.
+pub fn route(open: &[OpenProject], default: u64, me: u64, wanted: Option<&str>) -> Route {
+    let target = match wanted {
+        None => open.iter().find(|p| p.id == default).or(open.first()),
+        Some(wanted) => {
+            let canonical = |p: &std::path::Path| model::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+            let path = canonical(std::path::Path::new(wanted));
+            let named = |p: &&OpenProject| {
+                p.name.eq_ignore_ascii_case(wanted)
+                    || p.folder.as_deref().is_some_and(|f| {
+                        canonical(f) == path || f.file_name().is_some_and(|n| n.eq_ignore_ascii_case(wanted))
+                    })
+            };
+            let found: Vec<&OpenProject> = open.iter().filter(named).collect();
+            match found[..] {
+                [one] => Some(one),
+                [] => return Route::Unknown(format!("No open project \"{wanted}\"; open: {}", list(open))),
+                _ => {
+                    return Route::Unknown(format!(
+                        "Several open projects are \"{wanted}\": name one by its folder ({})",
+                        list(open)
+                    ));
+                }
+            }
+        }
+    };
+    match target {
+        Some(p) if p.id == me => Route::Here,
+        Some(p) => Route::Elsewhere(p.lead),
+        None => Route::Unknown("No project is open".into()),
+    }
+}
+
+/// The open projects for a message: "name (folder)", …
+fn list(open: &[OpenProject]) -> String {
+    let one = |p: &OpenProject| match &p.folder {
+        Some(f) => format!("{} ({})", p.name, f.display()),
+        None => format!("{} (not saved)", p.name),
+    };
+    open.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
+/// The open projects as `get_project` lists them, when there are several; `me`'s is the
+/// one answering.
+pub fn open_projects_json(open: &[OpenProject], me: u64) -> Option<Value> {
+    (open.len() > 1).then(|| {
+        let list = open.iter().map(|p| {
+            serde_json::json!({
+                "name": p.name,
+                "folder": p.folder.as_ref().map(|f| f.display().to_string()),
+                "this": p.id == me,
+            })
+        });
+        Value::Array(list.collect())
+    })
+}
+
 /// Requests the app answers itself after [`Agent::process`]: they open library tabs.
 pub enum Job {
     Kicad(KicadJob, Responder),
@@ -79,11 +167,14 @@ pub struct Agent {
     /// Agents' LCSC imports being fetched.
     #[cfg(not(target_arch = "wasm32"))]
     lcsc_imports: Vec<LcscJob>,
+    /// Calls that came in, waiting for the window of their project ([`Self::process`]).
+    queue: Vec<Call>,
 }
 
-/// An agent's LCSC import: the request, where the answer goes, the parts being fetched.
+/// An agent's LCSC import: the project it is for, the request, where the answer goes,
+/// the parts being fetched.
 #[cfg(not(target_arch = "wasm32"))]
-type LcscJob = (mcp::host::LcscImport, Responder, session::background::Job<easyeda::Imported>);
+type LcscJob = (u64, mcp::host::LcscImport, Responder, session::background::Job<easyeda::Imported>);
 
 impl Agent {
     pub fn new(port: u16) -> Self {
@@ -98,6 +189,7 @@ impl Agent {
             kicad_downloads: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
             lcsc_imports: Vec::new(),
+            queue: Vec::new(),
             next_seq: 0,
         }
     }
@@ -161,14 +253,15 @@ impl Agent {
         }
     }
 
-    /// An agent's LCSC import whose parts are fetched, for the app to insert and answer.
+    /// An agent's LCSC import for `project` whose parts are fetched, for the app to
+    /// insert and answer.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn lcsc_fetched(&mut self, ctx: &egui::Context) -> Option<crate::lcsc_import::Done> {
-        if !self.lcsc_imports.is_empty() {
+    pub fn lcsc_fetched(&mut self, ctx: &egui::Context, project: u64) -> Option<crate::lcsc_import::Done> {
+        if self.lcsc_imports.iter().any(|(p, ..)| *p == project) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
-        let i = self.lcsc_imports.iter().position(|(_, _, job)| job.is_finished())?;
-        let (request, reply, job) = self.lcsc_imports.remove(i);
+        let i = self.lcsc_imports.iter().position(|(p, _, _, job)| *p == project && job.is_finished())?;
+        let (_, request, reply, job) = self.lcsc_imports.remove(i);
         let failed = |_| easyeda::Imported { errors: vec!["the download failed".into()], ..Default::default() };
         Some(crate::lcsc_import::Done::Agent(request, job.join().unwrap_or_else(failed), reply))
     }
@@ -193,13 +286,29 @@ impl Agent {
     pub fn process(
         &mut self,
         ctx: &egui::Context,
-        session: &mut session::Session,
+        (session, projects): (&mut session::Session, Projects<'_>),
         window: (&mut view::ViewSet, &mut Panes),
         kicad: &mut session::KicadLibraries,
         #[cfg(not(target_arch = "wasm32"))] lcsc: &std::sync::Arc<session::lcsc::Lcsc>,
         sim: (&mut SimPanel, sim::EngineSettings),
     ) -> Vec<Job> {
+        let (project, open_projects) = (projects.me, open_projects_json(projects.open, projects.me));
         let Some((_, rx)) = &self.server else { return Vec::new() };
+        self.queue.extend(rx.try_iter());
+        let mut mine = Vec::new();
+        for call in std::mem::take(&mut self.queue) {
+            match route(projects.open, projects.default, projects.me, call.project.as_deref()) {
+                Route::Here => mine.push(call),
+                Route::Elsewhere(window) => {
+                    ctx.request_repaint_of(window);
+                    self.queue.push(call);
+                }
+                Route::Unknown(error) => {
+                    log::info!("MCP: {} ({error})", call.request.describe());
+                    let _ = call.reply.send(Err(error));
+                }
+            }
+        }
         let mut jobs = Vec::new();
         let (sim, engine) = sim;
         let (views, panes) = window;
@@ -221,8 +330,10 @@ impl Agent {
             jobs: &mut jobs,
             sim,
             engine,
+            project,
+            open_projects,
         };
-        while let Ok(mut call) = rx.try_recv() {
+        for mut call in mine {
             let (reply, relay) = Relay::new(call.reply);
             call.reply = reply;
             let description = call.request.describe();
@@ -285,11 +396,20 @@ struct AppHost<'a> {
     sim: &'a mut SimPanel,
     /// Where ngspice is and how to run it.
     engine: sim::EngineSettings,
+    /// The project answering (`ProjectState::id`): its LCSC imports come back to it.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    project: u64,
+    /// The open projects, when there are several (`get_project` lists them).
+    open_projects: Option<Value>,
 }
 
 impl Host for AppHost<'_> {
     fn session(&self) -> &session::Session {
         self.session
+    }
+
+    fn open_projects(&self) -> Option<Value> {
+        self.open_projects.clone()
     }
 
     fn styles(&self) -> view::style::Styles {
@@ -384,7 +504,7 @@ impl Host for AppHost<'_> {
         }
         // Fetched in the background, then inserted by the app (`Agent::lcsc_fetched`).
         let job = self.lcsc.import(request.codes.clone());
-        self.lcsc_imports.push((request, reply, job));
+        self.lcsc_imports.push((self.project, request, reply, job));
         self.ctx.request_repaint();
     }
 
@@ -412,6 +532,34 @@ impl Host for AppHost<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open() -> Vec<OpenProject> {
+        let p = |id: u64, name: &str, folder: Option<&str>| OpenProject {
+            id,
+            name: name.into(),
+            folder: folder.map(Into::into),
+            lead: egui::ViewportId::from_hash_of(id),
+        };
+        vec![
+            p(1, "Amplifier", Some("/tmp/no-such/amp")),
+            p(2, "Untitled", None),
+            p(3, "Amplifier", Some("/tmp/no-such/amp2")),
+        ]
+    }
+
+    #[test]
+    fn calls_go_to_the_project_named_else_the_one_used_last() {
+        let open = open();
+        assert!(matches!(route(&open, 2, 2, None), Route::Here));
+        assert!(matches!(route(&open, 2, 1, None), Route::Elsewhere(w) if w == open[1].lead));
+        assert!(matches!(route(&open, 1, 1, Some("untitled")), Route::Elsewhere(w) if w == open[1].lead));
+        assert!(matches!(route(&open, 1, 3, Some("/tmp/no-such/amp2")), Route::Here), "by folder");
+        assert!(matches!(route(&open, 1, 3, Some("amp2")), Route::Here), "by folder name");
+        let Route::Unknown(e) = route(&open, 1, 1, Some("Amplifier")) else { panic!("ambiguous") };
+        assert!(e.contains("Several"), "{e}");
+        let Route::Unknown(e) = route(&open, 1, 1, Some("Radio")) else { panic!("unknown") };
+        assert!(e.contains("Untitled (not saved)"), "{e}");
+    }
 
     #[test]
     fn a_taken_port_moves_the_server_to_the_next() {

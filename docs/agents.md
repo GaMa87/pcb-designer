@@ -22,8 +22,16 @@ The server is off by default.
 The server only listens on 127.0.0.1 and rejects requests from web pages (browser
 `Origin`) and foreign `Host` names. While it is enabled, any local program can edit the
 open project, so only turn it on when you need it. **Settings → Agent access** sets the
-port and whether it starts on launch. When another window of the app already uses the
+port and whether it starts on launch. When another instance of the app already uses the
 port, the server takes the next free one; Settings → Agent access shows which.
+
+### Several open projects
+
+One server serves all projects open in the app. A call goes to the project of the
+window you used last, unless it names one: every tool takes a `project` argument, the
+project's name or its folder (its full path, or just the folder's name).
+`get_project` lists the open projects under `open_projects` when there are several. The
+Agent activity panel lists the calls of all projects.
 
 ## Headless
 

@@ -12,7 +12,7 @@ use view::Document;
 
 fn call(host: &mut HeadlessHost, request: Request) -> Result<Reply, String> {
     let (tx, mut rx) = tokio::sync::oneshot::channel();
-    handle(Call { request, reply: tx }, host);
+    handle(Call::new(request, tx), host);
     rx.try_recv().expect("answered")
 }
 

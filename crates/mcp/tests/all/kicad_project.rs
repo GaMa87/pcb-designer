@@ -11,7 +11,7 @@ use view::Document;
 
 fn call(host: &mut HeadlessHost, request: Request) -> Result<serde_json::Value, String> {
     let (reply, rx) = tokio::sync::oneshot::channel();
-    handle(Call { request, reply }, host);
+    handle(Call::new(request, reply), host);
     rx.blocking_recv().unwrap().map(|r| match r {
         Reply::Json(v) => v,
         Reply::Png(_) => panic!("json expected"),

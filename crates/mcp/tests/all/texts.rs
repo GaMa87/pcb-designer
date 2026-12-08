@@ -9,7 +9,7 @@ use view::Document;
 
 fn ask(host: &mut HeadlessHost, request: Request) -> Result<Value, String> {
     let (tx, mut rx) = tokio::sync::oneshot::channel();
-    handle(Call { request, reply: tx }, host);
+    handle(Call::new(request, tx), host);
     match rx.try_recv().expect("answered at once")? {
         Reply::Json(v) => Ok(v),
         Reply::Png(_) => panic!("expected JSON"),

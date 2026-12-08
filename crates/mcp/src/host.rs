@@ -333,6 +333,16 @@ pub type Responder = oneshot::Sender<Result<Reply, String>>;
 pub struct Call {
     pub request: Request,
     pub reply: Responder,
+    /// The open project the call is for, as the agent named it (its name or folder):
+    /// the `project` argument every tool takes where several projects are open (the
+    /// app). `None`: the host's default.
+    pub project: Option<String>,
+}
+
+impl Call {
+    pub fn new(request: Request, reply: Responder) -> Self {
+        Call { request, reply, project: None }
+    }
 }
 
 /// What [`handle`] needs from the application: the session (the project and its
@@ -340,6 +350,11 @@ pub struct Call {
 /// a window, background work).
 pub trait Host {
     fn session(&self) -> &session::Session;
+    /// The projects open in the host when it has several (the app): what `get_project`
+    /// lists for the tools' `project` argument.
+    fn open_projects(&self) -> Option<Value> {
+        None
+    }
     /// The colours pictures are drawn in: the shell's settings.
     fn styles(&self) -> view::style::Styles {
         Default::default()
@@ -627,7 +642,7 @@ fn outcome_text(reply: &Reply) -> String {
 }
 
 pub fn handle(call: Call, host: &mut dyn Host) -> Outcome {
-    let Call { request, reply } = call;
+    let Call { request, reply, .. } = call;
     host.sync_libraries();
     let request = match request {
         Request::Screenshot { target: None, .. } => {
@@ -689,7 +704,13 @@ pub fn handle(call: Call, host: &mut dyn Host) -> Outcome {
 
 fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
     let json = match request {
-        Request::Project => project_summary(host.document()),
+        Request::Project => {
+            let mut summary = project_summary(host.document());
+            if let (Some(open), Value::Object(map)) = (host.open_projects(), &mut summary) {
+                map.insert("open_projects".into(), open);
+            }
+            summary
+        }
         Request::LibraryParts => {
             let refs = host.libraries();
             let libraries: Vec<Value> = refs.iter().copied().map(library_parts).collect();

@@ -32,7 +32,9 @@ use crate::simulation::{self, SimulateRequest};
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 const INSTRUCTIONS: &str = "\
-PCB Designer: inspect and edit the project open in the app. The user sees every change live.
+PCB Designer: inspect and edit the project open in the app. The user sees every change live. \
+When several projects are open, get_project lists them (open_projects) and every tool takes \
+`project` (a name or folder); without it, calls go to the project of the window used last.
 ";
 
 const HEADLESS_INSTRUCTIONS: &str = "\
@@ -512,7 +514,8 @@ impl PcbTools {
         // A simulation may run for its own limit, plus building its netlist.
         let limit = if matches!(request, Request::Simulate(_)) { simulation::TIMEOUT.as_secs() + 10 } else { 60 };
         let (tx, rx) = oneshot::channel();
-        if self.calls.send(Call { request, reply: tx }).is_err() {
+        let project = PROJECT.try_with(Clone::clone).ok().flatten();
+        if self.calls.send(Call { request, reply: tx, project }).is_err() {
             return Ok(error("the application is shutting down"));
         }
         (self.wake)();
@@ -1000,8 +1003,73 @@ impl PcbTools {
     }
 }
 
+tokio::task_local! {
+    /// The `project` argument of the tool call being made (`PcbTools::call_tool`).
+    static PROJECT: Option<String>;
+}
+
+/// The argument every tool takes in the app, where several projects can be open.
+const PROJECT_ARG: &str = "project";
+
+impl PcbTools {
+    /// `tool` with the `project` argument (not headless: one project there).
+    fn with_project_arg(&self, mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
+        if self.headless {
+            return tool;
+        }
+        let schema = Arc::make_mut(&mut tool.input_schema);
+        schema.entry("type").or_insert_with(|| "object".into());
+        let properties = schema.entry("properties").or_insert_with(|| serde_json::json!({}));
+        if let Some(properties) = properties.as_object_mut() {
+            properties.insert(
+                PROJECT_ARG.into(),
+                serde_json::json!({
+                    "type": ["string", "null"],
+                    "description": "The open project to work on: its name or folder (get_project lists them). \
+                        Default: the project of the window used last."
+                }),
+            );
+        }
+        tool
+    }
+}
+
 #[tool_handler]
 impl ServerHandler for PcbTools {
+    // As `tool_handler` makes them, with the `project` argument added to every tool: taken
+    // out of the arguments before the tool sees them and passed on with the call.
+    async fn call_tool(
+        &self,
+        mut request: rmcp::model::CallToolRequestParams,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+        let project = request.arguments.as_mut().and_then(|a| a.remove(PROJECT_ARG));
+        let project = project.and_then(|p| p.as_str().map(str::to_string)).filter(|p| !p.is_empty());
+        let tcc = rmcp::handler::server::tool::ToolCallContext::new(self, request, context);
+        PROJECT.scope(project, self.tool_router.call(tcc)).await
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<rmcp::model::PaginatedRequestParams>,
+        context: rmcp::service::RequestContext<rmcp::RoleServer>,
+    ) -> Result<rmcp::model::ListToolsResult, ErrorData> {
+        let supports_cache_hints =
+            context.protocol_version().is_some_and(|version| version >= rmcp::model::ProtocolVersion::V_2026_07_28);
+        Ok(rmcp::model::ListToolsResult {
+            result_type: Some(rmcp::model::ResultType::COMPLETE),
+            tools: self.tool_router.list_all().into_iter().map(|t| self.with_project_arg(t)).collect(),
+            meta: None,
+            next_cursor: None,
+            ttl_ms: supports_cache_hints.then_some(0),
+            cache_scope: supports_cache_hints.then_some(rmcp::model::CacheScope::Public),
+        })
+    }
+
+    fn get_tool(&self, name: &str) -> Option<rmcp::model::Tool> {
+        self.tool_router.get(name).cloned().map(|t| self.with_project_arg(t))
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("pcb-designer", env!("CARGO_PKG_VERSION")))
