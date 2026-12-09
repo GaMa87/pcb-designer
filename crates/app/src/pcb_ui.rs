@@ -179,6 +179,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
     let mut help: Option<String> = None;
     let rules = doc.project().board.rules.clone();
     let laid_width = pcb.track_width(doc);
+    let placing = pcb.placing();
     let s = &mut pcb.settings;
     match tool {
         PcbTool::Select => {}
@@ -320,9 +321,11 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
         PcbTool::Image => {
             grid(ui, "pcb_tool", |ui| {
                 label(ui, "Layer");
-                graphic_layer_combo(ui, "pcb_image_layer", &mut s.image_layer, &doc.project().board);
+                // The settings and the image apart (`s` borrows the placer).
+                let board = &doc.project().board;
+                graphic_layer_combo(ui, "pcb_image_layer", &mut pcb.settings.image_layer, board);
                 ui.end_row();
-                if let Some(image) = &mut pcb.image {
+                if let Some(image) = pcb.image_mut() {
                     crate::sch_ui::image_rows(ui, image);
                 }
             });
@@ -350,7 +353,7 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
             ));
         }
         PcbTool::Place => {
-            let Some(part) = pcb.placing.and_then(|p| doc.project().library.parts.get(p)) else { return };
+            let Some(part) = placing.and_then(|p| doc.project().library.parts.get(p)) else { return };
             grid(ui, "pcb_tool", |ui| {
                 row(ui, "Part", part.name.clone());
                 label(ui, "Rotation");

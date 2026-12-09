@@ -282,21 +282,21 @@ fn measure_between_pads_snaps_and_leaves_the_board_unchanged() {
     let mut t = PcbPlacer::default();
     t.set_tool(PcbTool::Measure);
     assert!(!click_near(&mut t, &mut doc, a));
-    assert_eq!(t.measure.target, Some(a), "snapped to the pad centre");
+    assert_eq!(t.measure().unwrap().target, Some(a), "snapped to the pad centre");
     assert!(!click_near(&mut t, &mut doc, b));
-    assert!(t.measure.is_pinned());
-    assert_eq!(t.measure.segment(), Some((a, b)));
-    assert_eq!(t.measure.reading().unwrap().length, (b - a).length());
+    assert!(t.measure().unwrap().is_pinned());
+    assert_eq!(t.measure().unwrap().segment(), Some((a, b)));
+    assert_eq!(t.measure().unwrap().reading().unwrap().length, (b - a).length());
     // Alt: the grid point, not the pad.
     t.keys.grid_only = true;
     let grid = a + Point::new(100_000, 0);
     t.hover(&mut doc, Some((a + Point::new(70_000, 0), grid)), mm(0.3));
-    assert_eq!(t.measure.target, None);
+    assert_eq!(t.measure().unwrap().target, None);
     assert_eq!(t.position(), Some(grid));
     t.keys.grid_only = false;
     // Esc clears, a second Esc leaves the tool; the board never changed.
     assert!(!t.escape());
-    assert_eq!(t.measure.segment(), None);
+    assert_eq!(t.measure().unwrap().segment(), None);
     assert!(t.escape());
     assert_eq!(doc.revision, revision);
 }

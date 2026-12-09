@@ -2987,7 +2987,7 @@ impl WindowCtx<'_> {
                     self.set_status(format!("{name}: {}", art.warnings.join("; ")));
                 }
                 if board && self.win.pcb.tool() == PcbTool::Image {
-                    self.win.pcb.image = Some(placing);
+                    self.win.pcb.set_image(placing);
                 } else if !board && self.win.sch.tool() == SchTool::Image {
                     self.win.sch.image = Some(placing);
                 }
@@ -3001,7 +3001,7 @@ impl WindowCtx<'_> {
 
     /// Back to Select from an Image tool that has no image.
     fn image_tool_done(&mut self, board: bool) {
-        if board && self.win.pcb.tool() == PcbTool::Image && self.win.pcb.image.is_none() {
+        if board && self.win.pcb.tool() == PcbTool::Image && self.win.pcb.image().is_none() {
             self.set_pcb_tool(PcbTool::Select);
         } else if !board && self.win.sch.tool() == SchTool::Image && self.win.sch.image.is_none() {
             self.set_sch_tool(SchTool::Select);
@@ -3869,9 +3869,9 @@ impl WindowCtx<'_> {
             }
             Editor::View(ViewId::Board) if self.win.pcb.tool() == PcbTool::Measure => {
                 if self.win.pcb.settings.clearance {
-                    return self.win.pcb.gap.as_ref().map(|g| view::measure::gap_text(g, units::fmt));
+                    return self.win.pcb.gap().map(|g| view::measure::gap_text(g, units::fmt));
                 }
-                self.win.pcb.measure.reading().map(text)
+                self.win.pcb.measure()?.reading().map(text)
             }
             Editor::View(_) | Editor::Plot(_) => None,
         }
@@ -7143,14 +7143,16 @@ impl<'a> TreeBehavior<'a> {
         }
         if kind == ViewKind::Board && self.pcb.tool() == PcbTool::Measure {
             let canvas = &self.panes.get(view).canvas;
-            if self.pcb.settings.clearance {
+            if self.pcb.settings.clearance
+                && let Some(clearance) = self.pcb.clearance()
+            {
                 let (project, copper) = (doc.project(), doc.copper());
                 let shapes = |f| editor_core::clearance::geometry(project, copper, f);
-                let picked: Vec<_> = self.pcb.clearance.picked().flat_map(shapes).collect();
-                let hover: Vec<_> = self.pcb.clearance.hover.into_iter().flat_map(shapes).collect();
-                canvas::draw_clearance(ui, canvas, response.rect, &picked, &hover, self.pcb.gap.as_ref());
-            } else {
-                canvas::draw_measure(ui, canvas, response.rect, &self.pcb.measure);
+                let picked: Vec<_> = clearance.picked().flat_map(shapes).collect();
+                let hover: Vec<_> = clearance.hover.into_iter().flat_map(shapes).collect();
+                canvas::draw_clearance(ui, canvas, response.rect, &picked, &hover, self.pcb.gap());
+            } else if let Some(measure) = self.pcb.measure() {
+                canvas::draw_measure(ui, canvas, response.rect, measure);
             }
         }
         if kind == ViewKind::Board
