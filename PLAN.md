@@ -703,7 +703,17 @@ things to do **later**.
   `PcbPlacer::track_width`); setting a width (wheel, field) turns it off. The tool settings' Width
   field drags in the same steps (`units::drag_steps` over `width_position`, whole numbers
   being the steps: `max_decimals(0)` rounds drags but not typed values).
-- **Route tool and the router**: in Shove and Walk around (`PcbPlacer::routed`, Shift
+- **Board tools** (`view::pcb_tools`): `PcbPlacer` holds the active tool as one value
+  (`State`: Route, Via, Outline, Area for zones / keepouts / cutouts, Measure, Text,
+  Draw, Place, Image), each with its state and code in a module (`route.rs`,
+  `area.rs`, `measuring.rs`, `placing.rs`); `set_tool` replaces it, so nothing of one
+  tool outlives it (Place and Image keep what they place when set again). What the
+  tools share stays on the placer and is lent to them as `Ctx` (the settings, the
+  posture, where a click was refused, `force`): `hover`, `click`, `escape` and `ghosts`
+  dispatch to the tool. The board snap cache for Measure and Draw is the placer's.
+  Tool-specific state reaches the app through accessors (`measure()`, `gap()`,
+  `placing()`, `image_mut()` …).
+- **Route tool and the router**: in Shove and Walk around (`route::Route::routed`, Shift
   forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
   and a click adds up to there and goes on. Shove's pushes are real edits, a *route
@@ -3352,12 +3362,15 @@ defers.
     (`view.rs`: `draw_object`, `hits`, `Area::of`, `outline_segments`; `handles.rs`;
     `describe.rs`; `multi.rs`): made exhaustive, the compiler lists the sites for a new
     kind.
-  - A `Tool` trait in `view` with a state struct per tool, in place of `SchPlacer`,
-    `PcbPlacer` and the item `Placer` (16 methods of the same names with different
-    signatures; `PcbPlacer` is one struct with every tool's state, `click_at` one
-    150-line match); Text, Image, Draw and Measure once, by target. The app's
-    `view_ui` then has one canvas driver. The largest and riskiest item: the tools'
-    tests pin today's API.
+  - One canvas driver for the three placers (`SchPlacer`, `PcbPlacer`, the item
+    `Placer`): a common trait with one `hover(doc, Pointer)` (raw and grid point,
+    tolerance, snap keys; the item editor's snapping moves from the app into its
+    placer) and one `click(doc) -> Clicked`, so `view_ui` and `library.rs` share it.
+    The board tools have a state per tool already ("Board tools"); `SchPlacer`'s state
+    is small enough without (its tools are mostly one command per click). Then maybe
+    Text, Image, Draw and Measure once, by target (the state machines, `Drawing`,
+    `Measure`, `ImagePlacing`, are shared already; what repeats is turning their
+    result into the editor's object and ghost).
   - One request path from the panels to the app: about 17 small enums (`Action`,
     `menu::Cmd`, `Deferred`, `Chosen`, `agent::Job`, `project_panel::Act`, `PartsAct`,
     `NetsAct`, `SimAct`, `PlotAct`, `GerberAct`, `messages::Show`, `ImportAction`, …),
