@@ -58,6 +58,9 @@ pub struct SchTarget<'a> {
     pub doc: &'a mut DocCore,
     pub views: &'a mut ViewSet,
     pub view: ViewId,
+    /// A text was being typed when the press came (the Text tool shows no ghost then,
+    /// and the press only finishes it).
+    pub typing: bool,
 }
 
 impl CanvasTool for SchPlacer {
@@ -74,14 +77,13 @@ impl CanvasTool for SchPlacer {
                 p.grid
             }
         });
-        self.aim = at;
-        // No "Text" ghost over the text being typed.
-        let typing = self.tool() == SchTool::Text && t.views.text_edit().is_some();
+        // No "Text" ghost over the text being typed, and a press only finishes it.
+        let typing = t.typing && self.tool() == SchTool::Text;
         self.hover(t.doc, at.filter(|_| !typing));
     }
 
     fn press(&mut self, t: &mut SchTarget<'_>, _again: bool) -> Result<Clicked, String> {
-        let Some(p) = self.aim else { return Ok(Clicked::default()) };
+        let Some(p) = self.position() else { return Ok(Clicked::default()) };
         let placed = self.click(t.doc, p)?;
         Ok(Clicked { text: placed.text })
     }
@@ -90,7 +92,8 @@ impl CanvasTool for SchPlacer {
 /// The board tools' target: the document, and whether a text is being typed.
 pub struct PcbTarget<'a> {
     pub doc: &'a mut DocCore,
-    /// A text is being typed (the Text tool shows no ghost then).
+    /// A text was being typed when the press came (the Text tool shows no ghost then,
+    /// and the press only finishes it).
     pub typing: bool,
 }
 
@@ -103,7 +106,7 @@ impl CanvasTool for PcbPlacer {
             self.steer(p.raw, p.pixel);
             self.keys = p.keys;
         }
-        // No "Text" ghost over the text being typed.
+        // No "Text" ghost over the text being typed, and a press only finishes it.
         let typing = t.typing && self.tool() == PcbTool::Text;
         self.hover(t.doc, p.filter(|_| !typing).map(|p| (p.raw, p.grid)), tol);
     }

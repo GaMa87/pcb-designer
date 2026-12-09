@@ -147,7 +147,8 @@ Double-click a text to edit it in place: free texts, labels, sheet names and ref
 value texts. Arrows, Home/End, ⌥ (Ctrl) for words, ⌘ for lines, ⇧ to select, ⌘A, the
 clipboard, and clicks, drags and double-clicks on the text work as in a text field.
 Shift+Enter starts a new line in a free text, Enter finishes as one undo step, Esc
-cancels, and clicking elsewhere or switching tools finishes too. An emptied free text is
+cancels, and clicking elsewhere or switching tools finishes too (with the Text tool, the
+click after that places the next text). An emptied free text is
 deleted; labels and references can't be empty, and a reference already used is refused.
 Properties edits free texts in a multi-line field. Footprint texts stay upright, in the
 Gerber files too.

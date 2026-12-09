@@ -6846,6 +6846,9 @@ impl<'a> TreeBehavior<'a> {
             Point::mm(x, y)
         });
         let editing_here = views.text_edit().is_some_and(|(v, _)| v == view);
+        // A press while a text is typed only finishes it (committed below), with the
+        // Text tool too: the next press places a new one.
+        let typing = views.text_edit().is_some();
         let (pressed, down, shift) =
             ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.modifiers.shift));
         let mut on_edit = false;
@@ -6890,7 +6893,7 @@ impl<'a> TreeBehavior<'a> {
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
                 let it = &pane.it;
-                let mut target = view::canvas_tool::SchTarget { doc, views, view };
+                let mut target = view::canvas_tool::SchTarget { doc, views, view, typing };
                 let snap = (|p| it.snap(p), it.keys);
                 let press = place_click && !on_edit;
                 let clicked = canvas::drive_tool(
@@ -6922,7 +6925,7 @@ impl<'a> TreeBehavior<'a> {
                 pane.canvas.flash(format!("Width {}", units::fmt(w)));
             }
             let it = &pane.it;
-            let mut target = view::canvas_tool::PcbTarget { doc, typing: views.text_edit().is_some() };
+            let mut target = view::canvas_tool::PcbTarget { doc, typing };
             let snap = (|p| it.snap(p), it.keys);
             let press = place_click && !on_edit;
             let clicked = canvas::drive_tool(

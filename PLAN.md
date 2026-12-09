@@ -307,8 +307,11 @@ things to do **later**.
   `doc.execute(f(doc.project()))` borrows.
 - The placing tools don't start the in-place edit of a text they place (that is a
   view's): `sch_tools::Placed::text` and `PcbPlacer::take_new_text` hand a `NewText` to
-  the shell, which calls `ViewSet::begin_new_text`; the shell also passes no cursor to
-  `hover` while a text is typed with the Text tool (no ghost over it).
+  the shell, which calls `ViewSet::begin_new_text`.
+- A press while a text is typed only finishes it, in every editor and with the Text tool
+  too (the next press places a new text). The shell commits the edit on that press
+  before the tool sees it, so it notes `typing` first and passes it in the target
+  (`SchTarget` / `PcbTarget::typing`): the Text tool then neither ghosts nor places.
 
 - Sync (`sync.rs`): a component is on the board exactly when its variant has a footprint.
   It checks changed components *and* the components of changed parts (a part edit can
@@ -718,13 +721,11 @@ things to do **later**.
   and grid point, nm per screen point, snap keys: each steers and snaps its own way,
   the schematic to connections, the board to copper and points, items to their
   points) and `press(target, again) -> Clicked` (a text to type). The target is what
-  the tool works on (`SchTarget` with the view set for snapping, `PcbTarget` with
-  whether a text is typed, `ItemTarget`). The app drives all three with
+  the tool works on (`SchTarget` with the view set for snapping, `PcbTarget`,
+  `ItemTarget`; the first two say whether a text was being typed). The app drives all three with
   `canvas::drive_tool` (pointer, double-click detection, press); what is particular
   stays around it (the probe tool, the Route tool's width wheel, the preview). The
-  placers' own `hover` / `click` / `snap` remain, for their tests. A schematic press
-  goes where the pointer snapped even while a text is typed (`SchPlacer::aim`); the
-  board's doesn't (no cursor then), as before.
+  placers' own `hover` / `click` / `snap` remain, for their tests.
 - **Route tool and the router**: in Shove and Walk around (`route::Route::routed`, Shift
   forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
