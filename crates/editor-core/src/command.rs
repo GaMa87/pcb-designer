@@ -19,6 +19,16 @@ pub struct TrackPath {
     pub path: Vec<Point>,
 }
 
+/// A chain of schematic wires or bus wires and the path it is to follow
+/// ([`Command::SetWirePaths`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct WirePath {
+    /// The wires or bus wires in order along the chain (all of the same kind and sheet).
+    pub wires: Vec<ObjectId>,
+    /// Its new corners, from end to end.
+    pub path: Vec<Point>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
@@ -220,6 +230,12 @@ pub enum Command {
     /// deleted. Layer, width and lock stay the first track's.
     SetTrackPaths {
         paths: Vec<TrackPath>,
+    },
+    /// Lay chains of schematic wires or bus wires along new paths: each path's segments,
+    /// in order along the chain, become the segments of `path`. Ids are kept in order;
+    /// extra segments are added on the same sheet, left-over segments are deleted.
+    SetWirePaths {
+        paths: Vec<WirePath>,
     },
     /// Cut `outline` out of a zone or keepout (`id`). Inside it, it becomes a hole (merged
     /// with holes it overlaps); across the edge, it trims the outline. Refused if it
@@ -456,6 +472,7 @@ impl Command {
             Command::SetComponent { .. } => "Edit component".into(),
             Command::AddTrack { .. } => "Add track".into(),
             Command::SetTrackPaths { paths } => format!("Reroute {} track chain(s)", paths.len()),
+            Command::SetWirePaths { paths } => format!("Straighten {} wire chain(s)", paths.len()),
             Command::AddVia { .. } => "Add via".into(),
             Command::RoundCorners { .. } => "Round corners".into(),
             Command::AddCutout { .. } => "Add cutout".into(),
@@ -813,6 +830,76 @@ impl Command {
                     }
                     for &id in tracks.iter().skip(path.len() - 1) {
                         tx.remove(ObjectId::Track(id))?;
+                    }
+                }
+                Ok(())
+            }
+            Command::SetWirePaths { paths } => {
+                for WirePath { wires, path } in paths {
+                    let path: Vec<Point> = path.iter().copied().fold(Vec::new(), |mut v, p| {
+                        if v.last() != Some(&p) {
+                            v.push(p);
+                        }
+                        v
+                    });
+                    if path.len() < 2 {
+                        return Err(CommandError::Invalid("a wire path needs two distinct points".into()));
+                    }
+                    let Some(&first) = wires.first() else {
+                        return Err(CommandError::Invalid("a wire path needs wires".into()));
+                    };
+                    let (is_bus, sheet) = match first {
+                        ObjectId::Wire(id) => {
+                            (false, tx.project().schematic.wires.get(id).ok_or(CommandError::NotFound(first))?.sheet)
+                        }
+                        ObjectId::BusWire(id) => {
+                            (true, tx.project().schematic.bus_wires.get(id).ok_or(CommandError::NotFound(first))?.sheet)
+                        }
+                        _ => return Err(CommandError::Invalid("SetWirePaths takes wires or bus wires".into())),
+                    };
+                    for (i, w) in path.windows(2).enumerate() {
+                        match wires.get(i) {
+                            Some(&id) => match (is_bus, id) {
+                                (false, ObjectId::Wire(wid)) => {
+                                    let mut wire = tx
+                                        .project()
+                                        .schematic
+                                        .wires
+                                        .get(wid)
+                                        .cloned()
+                                        .ok_or(CommandError::NotFound(id))?;
+                                    (wire.a, wire.b) = (w[0], w[1]);
+                                    tx.replace(Object::Wire(wire))?;
+                                }
+                                (true, ObjectId::BusWire(bid)) => {
+                                    let mut bus = tx
+                                        .project()
+                                        .schematic
+                                        .bus_wires
+                                        .get(bid)
+                                        .cloned()
+                                        .ok_or(CommandError::NotFound(id))?;
+                                    (bus.a, bus.b) = (w[0], w[1]);
+                                    tx.replace(Object::BusWire(bus))?;
+                                }
+                                _ => {
+                                    return Err(CommandError::Invalid(
+                                        "every wire in a path must be the same kind".into(),
+                                    ));
+                                }
+                            },
+                            None => {
+                                let obj = if is_bus {
+                                    Object::BusWire(BusWire { id: Id::new(), sheet, a: w[0], b: w[1] })
+                                } else {
+                                    Object::Wire(Wire { id: Id::new(), sheet, a: w[0], b: w[1] })
+                                };
+                                tx.insert(obj)?;
+                            }
+                        }
+                    }
+                    for &id in wires.iter().skip(path.len() - 1) {
+                        tx.remove(id)?;
                     }
                 }
                 Ok(())

@@ -55,7 +55,9 @@ Typical workflow:
    footprints and part, render_library_item to check them, save_library, then import_parts.
 3. execute commands (place_part, add_wire, add_label, add_track, move, rotate, ...). Several \
    commands in one call form a single undo step and are applied all-or-nothing. route lays a \
-   track like the GUI's router (pushing other nets' tracks aside).
+   track like the GUI's router (pushing other nets' tracks aside); straighten cleans up existing \
+   board tracks or schematic wires/buses (removing stubs/loops, unwinding kinks, aligning angles \
+   and chamfering 90° board corners).
 4. screenshot the schematic or board to check the result visually.
 
 Sheets: the schematic is a tree of sheets (get_project lists their paths, e.g. /Power). \
@@ -293,6 +295,39 @@ pub struct RouteParams {
     /// shove (default): push other nets' tracks aside, going round pads, vias, locked
     /// tracks, arcs and keepouts; walkaround: go round everything; highlight: as given.
     pub mode: Option<editor_core::router::RouteMode>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct StraightenParams {
+    /// Wire, bus wire or track ids (each expands to its whole chain). Omit to straighten
+    /// every wire/track in `view` (or inside `rect`).
+    #[serde(default)]
+    pub ids: Option<Vec<ObjectId>>,
+    /// View to straighten when `ids` is omitted: "board" (all unlocked straight tracks)
+    /// or "schematic" (all wires and bus wires on `sheet`, default the root sheet).
+    #[serde(default)]
+    pub view: Option<ViewName>,
+    /// Schematic sheet (id, name or path) when `view` is "schematic". Default: root sheet.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// Optional world rectangle (nm) limiting which tracks/wires in `view` are
+    /// straightened (like dragging a box with the Straighten tool).
+    #[serde(default)]
+    pub rect: Option<model::Rect>,
+    /// With `rect`, include tracks/wires touching the box, not only fully inside it
+    /// (default false).
+    #[serde(default)]
+    pub crossing: Option<bool>,
+    /// Remove dead-end branch stubs (default true). Set false to keep intentional stubs
+    /// (e.g. reaching into a copper zone).
+    #[serde(default)]
+    pub remove_stubs: Option<bool>,
+    /// Remove redundant parallel bypass tracks or wires (default true).
+    #[serde(default)]
+    pub remove_loops: Option<bool>,
+    /// Chamfer 90° board corners to 45° where clearances allow (default true; board only).
+    #[serde(default)]
+    pub chamfer_corners: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -723,6 +758,34 @@ impl PcbTools {
     async fn route(&self, Parameters(p): Parameters<RouteParams>) -> Result<CallToolResult, ErrorData> {
         let mode = p.mode.unwrap_or_default();
         self.call(Request::Route { layer: p.layer, points: p.points, width: p.width, mode }).await
+    }
+
+    #[tool(description = "Straighten and clean up existing PCB track chains or schematic \
+        wire/bus chains, as the GUI's Straighten tool does: unwinds knots and staircases, aligns \
+        off-angle segments (45°/90° on the board, 90° on the 1.27 mm grid in the schematic), \
+        snaps off-centre pad/via entries, chamfers 90° board corners to 45° while matching \
+        parallel bus spacing and clearances (unless chamfer_corners is false), and trims \
+        dangling dead-end branch stubs (unless remove_stubs is false) and redundant parallel \
+        bypass loops (unless remove_loops is false). Pass specific `ids` (each expands to its \
+        whole chain), or `view` (\"board\" or \"schematic\", with optional `sheet`, `rect` and \
+        `crossing`) to clean up a region or whole view in one undo step. Returns counts of \
+        rerouted chains, trimmed stub/loop ids, and the object changes.")]
+    async fn straighten(&self, Parameters(p): Parameters<StraightenParams>) -> Result<CallToolResult, ErrorData> {
+        let defaults = editor_core::straighten::StraightenOptions::default();
+        let options = editor_core::straighten::StraightenOptions {
+            remove_stubs: p.remove_stubs.unwrap_or(defaults.remove_stubs),
+            remove_loops: p.remove_loops.unwrap_or(defaults.remove_loops),
+            chamfer_corners: p.chamfer_corners.unwrap_or(defaults.chamfer_corners),
+        };
+        let view = p.view.map(|v| v.spec(p.sheet));
+        self.call(Request::Straighten {
+            ids: p.ids,
+            view,
+            rect: p.rect,
+            crossing: p.crossing.unwrap_or(false),
+            options,
+        })
+        .await
     }
 
     #[tool(description = "Measure the gap between two things on the board: a pad {type: pad, \

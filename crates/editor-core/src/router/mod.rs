@@ -238,6 +238,21 @@ pub fn walkaround(
     lay(project, copper, layer, width, net, points, false, &[])
 }
 
+/// [`walkaround`], ignoring copper for which `skip` returns true (used by local knot
+/// unwinding in [`crate::straighten`] to ignore the chain's own tracks).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn walkaround_skip(
+    project: &Project,
+    copper: &BoardConnectivity,
+    layer: LayerId,
+    width: Coord,
+    net: Option<&str>,
+    points: &[Point],
+    skip: &dyn Fn(&Copper) -> bool,
+) -> Routed {
+    lay_with_skip(project, copper, layer, width, net, points, skip)
+}
+
 /// Can the router push this copper aside (a straight, unlocked track; an unlocked via)?
 fn movable(project: &Project, c: &Copper) -> bool {
     match c.item {
@@ -260,12 +275,25 @@ fn lay(
     fixed_only: bool,
     hug: &[CopperItem],
 ) -> Routed {
+    let skip = |c: &Copper| fixed_only && movable(project, c) && !hug.contains(&c.item);
+    lay_with_skip(project, copper, layer, width, net, points, &skip)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lay_with_skip(
+    project: &Project,
+    copper: &BoardConnectivity,
+    layer: LayerId,
+    width: Coord,
+    net: Option<&str>,
+    points: &[Point],
+    skip: &dyn Fn(&Copper) -> bool,
+) -> Routed {
     let (Some(&start), Some(&target)) = (points.first(), points.last()) else {
         return Routed { points: Vec::new(), reached: false, blocked: None, shoved: Default::default() };
     };
     let ends = [(layer, start), (layer, target)];
-    let skip = |c: &Copper| fixed_only && movable(project, c) && !hug.contains(&c.item);
-    let obstacles = Obstacles::new(project, copper, layer, width, net, &ends, &skip);
+    let obstacles = Obstacles::new(project, copper, layer, width, net, &ends, skip);
 
     // Hulls of what's near the leg; more if the walk goes further.
     let mut region = bounds(points).grow(DETOUR);
@@ -288,9 +316,9 @@ fn lay(
     for w in walks {
         // Without the outline's steps where nothing needs them. A leg the walk left as it
         // is keeps its corners (the Route tool's corner style, 90° ones included).
-        let clear = &mut |way: &[Point]| check(project, copper, layer, width, net, start, way, &skip).is_none();
+        let clear = &mut |way: &[Point]| check(project, copper, layer, width, net, start, way, skip).is_none();
         let path = if w.path == asked { w.path } else { smooth::smooth(w.path, clear) };
-        let (path, ok) = checked(project, copper, layer, width, net, start, path, &skip);
+        let (path, ok) = checked(project, copper, layer, width, net, start, path, skip);
         let reached = w.reached && ok;
         let better = match &best {
             None => true,
@@ -309,7 +337,7 @@ fn lay(
         }
     }
     let (points_out, reached) = best.expect("two walks");
-    let blocked = (!reached).then(|| check(project, copper, layer, width, net, start, points, &skip)).flatten();
+    let blocked = (!reached).then(|| check(project, copper, layer, width, net, start, points, skip)).flatten();
     Routed { points: points_out, reached, blocked, shoved: Default::default() }
 }
 
@@ -383,6 +411,13 @@ impl<'a> Obstacles<'a> {
             }
             let clearance = self.net_clearance.max(self.clearances.of(c.net));
             out.extend(Hull::around(&c.geo, clearance + self.half + SLACK));
+        }
+        let hole_clearance = self.net_clearance.max(self.clearances.default);
+        let hole_region = region.grow(hole_clearance + self.half + SLACK);
+        for hole in &self.copper.npth_holes {
+            if hole.bounds().intersects(&hole_region) {
+                out.extend(Hull::around(hole, hole_clearance + self.half + SLACK));
+            }
         }
         let board = &self.project.board;
         for k in board.keepouts.iter() {

@@ -42,6 +42,7 @@ icons! {
     Place => "place",
     Route => "route",
     Via => "via",
+    Straighten => "tabler/wand",
     Outline => "outline",
     Zone => "zone",
     Keepout => "keepout",

@@ -281,6 +281,9 @@ pub struct BoardConnectivity {
     pub shorts: Vec<(Vec<String>, Point)>,
     /// Filled copper of the zones.
     pub fills: Vec<crate::zones::ZoneFill>,
+    /// Non-plated drill holes (mounting holes, alignment pegs, mechanical slots), which
+    /// have no copper layers but pass through every copper layer.
+    pub npth_holes: Vec<Geo>,
     index: HashMap<CopperItem, usize>,
     net_index: HashMap<String, u32>,
     /// Bounding boxes of `items`, built on the first [`BoardConnectivity::query`].
@@ -343,7 +346,12 @@ impl BoardConnectivity {
             let refdes = component.map_or("?", |c| c.refdes.as_str());
             let t = f.transform();
             for pad in fp.pads.iter() {
-                let Some(layers) = pad_layers(board, f, pad) else { continue };
+                let Some(layers) = pad_layers(board, f, pad) else {
+                    if let Some(h) = crate::fab::pad_hole(pad, &t) {
+                        bc.npth_holes.push(Geo::Capsule { a: h.a, b: h.b, r: h.diameter / 2 });
+                    }
+                    continue;
+                };
                 let center = t.point(pad.pos);
                 // Pads without a pin (and all pads of board parts) get a net of their own.
                 let net = match pad_net.get(&(f.component, pad.name.as_str())) {

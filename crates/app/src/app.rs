@@ -3597,6 +3597,7 @@ impl WindowCtx<'_> {
             pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, view));
         }
         self.win.sch.set_tool(tool);
+        self.win.panes.get(view).it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, view));
     }
 
     /// Cross-probing: the schematic's and the board's selections are kept in sync. When a
@@ -3698,6 +3699,7 @@ impl WindowCtx<'_> {
             Action::SchWire => SchTool::Wire,
             Action::SchBus => SchTool::Bus,
             Action::SchBusEntry => SchTool::BusEntry,
+            Action::ToolStraighten => SchTool::Straighten,
             Action::SchLabel => SchTool::Label,
             Action::SchText => SchTool::Text,
             Action::SchLine => SchTool::Draw(Draw::Line),
@@ -3733,7 +3735,16 @@ impl WindowCtx<'_> {
                 return true;
             }
             Action::Cancel => {
-                self.win.sch.escape();
+                if self.win.sch.escape() {
+                    self.set_sch_tool(SchTool::Select);
+                } else {
+                    let view = self.sheet_view();
+                    self.win
+                        .panes
+                        .get(view)
+                        .it
+                        .refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, view));
+                }
                 return true;
             }
             _ => return false,
@@ -3750,6 +3761,11 @@ impl WindowCtx<'_> {
             pane.it.refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, ViewId::Board));
         }
         self.win.pcb.set_tool(tool);
+        self.win
+            .panes
+            .get(ViewId::Board)
+            .it
+            .refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, ViewId::Board));
     }
 
     /// Board tool shortcuts. Returns true if handled.
@@ -3757,6 +3773,7 @@ impl WindowCtx<'_> {
         let tool = match action {
             Action::PcbRoute => PcbTool::Route,
             Action::PcbVia => PcbTool::Via,
+            Action::ToolStraighten => PcbTool::Straighten,
             Action::PcbOutline => PcbTool::Outline,
             Action::PcbZone => PcbTool::Zone,
             Action::PcbKeepout => PcbTool::Keepout,
@@ -3807,7 +3824,15 @@ impl WindowCtx<'_> {
                 return true;
             }
             Action::Cancel if self.win.pcb.is_placing() => {
-                self.win.pcb.escape();
+                if self.win.pcb.escape() {
+                    self.set_pcb_tool(PcbTool::Select);
+                } else {
+                    self.win
+                        .panes
+                        .get(ViewId::Board)
+                        .it
+                        .refresh(&mut self.win.views.target(&mut self.proj.session.project.doc, ViewId::Board));
+                }
                 return true;
             }
             Action::Rotate | Action::Rotate45
@@ -4020,6 +4045,34 @@ impl WindowCtx<'_> {
         }
     }
 
+    fn straighten_selected(&mut self) {
+        let view = self.win.active;
+        let ids: Vec<ObjectId> = self
+            .win
+            .panes
+            .selection(view)
+            .iter()
+            .copied()
+            .filter(|id| matches!(id, ObjectId::Wire(_) | ObjectId::BusWire(_) | ObjectId::Track(_)))
+            .collect();
+        if ids.is_empty() {
+            return self.set_status("Select a wire, bus or track to straighten".to_string());
+        }
+        let options = match view.kind() {
+            ViewKind::Board => self.win.pcb.settings.straighten,
+            ViewKind::Schematic => self.win.sch.settings.straighten,
+        };
+        match self.proj.session.project.doc.straighten_with(&ids, options) {
+            Ok(outcome) if outcome.changed() => {
+                let doc = &mut self.proj.session.project.doc;
+                self.win.panes.get(view).it.refresh(&mut self.win.views.target(doc, view));
+                self.set_status(straighten_status(&outcome));
+            }
+            Ok(_) => self.set_status("Already straight (or no clear improvement)".to_string()),
+            Err(e) => self.set_status(e),
+        }
+    }
+
     /// Keys, typing and the clipboard go to the text being edited in place.
     fn text_edit_input(&mut self, ctx: &egui::Context) {
         use view::text_edit::{EditKey, Mods};
@@ -4218,6 +4271,7 @@ impl WindowCtx<'_> {
             Action::Undo => self.undo(),
             Action::Redo => self.redo(),
             Action::RoundCorners => self.round_corners(),
+            Action::Straighten => self.straighten_selected(),
             Action::ConvertToPolygon => self.convert_to_polygon(),
             Action::MoveToSheet => self.move_to_sheet(),
             Action::CreateArray => {
@@ -6707,6 +6761,81 @@ fn probe_ui(
     sim.state.hover = Some(target);
 }
 
+/// Short status-bar summary of what a straightening pass changed.
+fn straighten_status(outcome: &editor_core::StraightenOutcome) -> String {
+    let mut parts = Vec::new();
+    let rerouted = outcome.rerouted_tracks + outcome.rerouted_wires;
+    if rerouted > 0 {
+        let noun = if outcome.rerouted_tracks > 0 { "track" } else { "wire" };
+        parts.push(format!("Straightened {rerouted} {noun}{}", if rerouted == 1 { "" } else { "s" }));
+    }
+    if !outcome.trimmed.is_empty() {
+        let n = outcome.trimmed.len();
+        parts.push(format!("removed {n} stub/loop segment{}", if n == 1 { "" } else { "s" }));
+    }
+    if parts.is_empty() { "Already straight (or no clear improvement)".to_string() } else { parts.join(", ") }
+}
+
+/// The Straighten tool on a schematic sheet or board: hovering highlights the chain under
+/// the pointer, a single click straightens it, and dragging a box straightens every chain
+/// inside (Alt: touching).
+#[allow(clippy::too_many_arguments)]
+fn straighten_ui(
+    ui: &egui::Ui,
+    doc: &mut editor_core::DocCore,
+    views: &mut view::ViewSet,
+    pane: &Pane,
+    tool: &mut view::straighten_tool::StraightenTool,
+    options: editor_core::straighten::StraightenOptions,
+    status: &mut Option<(String, Instant)>,
+    view: ViewId,
+    response: &egui::Response,
+    on_edit: bool,
+) {
+    let engaged = tool.is_engaged();
+    let hovering = tool.is_hovering();
+    // Enter takes the reviewed proposal of a drag box (unless a field has the keyboard).
+    if tool.review().is_some()
+        && !on_edit
+        && ui.memory(|m| m.focused().is_none())
+        && ui.input(|i| i.key_pressed(egui::Key::Enter))
+    {
+        match tool.confirm(doc, views, view, options) {
+            Ok(Some(outcome)) => *status = Some((straighten_status(&outcome), Instant::now())),
+            Ok(None) => {}
+            Err(e) => *status = Some((e, Instant::now())),
+        }
+    }
+    if let Some(input) = canvas::pointer_input(ui, response, &pane.canvas, engaged, hovering)
+        && !on_edit
+    {
+        match tool.pointer(doc, views, view, &input, options) {
+            Ok(Some(outcome)) => *status = Some((straighten_status(&outcome), Instant::now())),
+            Ok(None) => {}
+            Err(e) => *status = Some((e, Instant::now())),
+        }
+    }
+    if response.hovered() {
+        let cursor = if tool.box_rect().is_none() && tool.is_hovering() {
+            egui::CursorIcon::PointingHand
+        } else {
+            egui::CursorIcon::Crosshair
+        };
+        ui.ctx().set_cursor_icon(cursor);
+    }
+    if let Some((r, crossing)) = tool.box_rect() {
+        canvas::draw_box(ui, &pane.canvas, response.rect, r, crossing);
+    }
+    canvas::draw_straighten_preview(ui, &pane.canvas, response.rect, tool.preview());
+    if let Some((taken, all)) = tool.review() {
+        canvas::draw_review_hint(
+            ui,
+            response.rect,
+            &format!("Enter: straighten {taken} of {all} · click a run to leave it out or take it in · Esc: cancel"),
+        );
+    }
+}
+
 impl<'a> TreeBehavior<'a> {
     fn view_ui(&mut self, ui: &mut egui::Ui, view: ViewId) {
         let kind = view.kind();
@@ -6890,6 +7019,21 @@ impl<'a> TreeBehavior<'a> {
             if tools_here {
                 probe_ui(ui, doc, views, pane, &mut self.sim, self.status, view, &response, on_edit);
             }
+        } else if sheet.is_some() && self.sch.tool() == SchTool::Straighten {
+            if tools_here {
+                straighten_ui(
+                    ui,
+                    doc,
+                    views,
+                    pane,
+                    &mut self.sch.straighten,
+                    self.sch.settings.straighten,
+                    self.status,
+                    view,
+                    &response,
+                    on_edit,
+                );
+            }
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
                 let it = &pane.it;
@@ -6918,6 +7062,11 @@ impl<'a> TreeBehavior<'a> {
             }
             if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+        } else if kind == ViewKind::Board && self.pcb.tool() == PcbTool::Straighten {
+            let options = self.pcb.settings.straighten;
+            if let Some(tool) = self.pcb.straighten() {
+                straighten_ui(ui, doc, views, pane, tool, options, self.status, view, &response, on_edit);
             }
         } else if kind == ViewKind::Board && self.pcb.is_placing() {
             let steps = pane.canvas.take_command_wheel();
@@ -7054,8 +7203,13 @@ impl<'a> TreeBehavior<'a> {
                     .selection
                     .iter()
                     .any(|&id| doc.project().get(id).is_some_and(|o| view::handles::rect_to_polygon(&o).is_some()));
+            let connection = pane
+                .it
+                .selection
+                .iter()
+                .any(|id| matches!(id, ObjectId::Wire(_) | ObjectId::BusWire(_) | ObjectId::Track(_)));
             let kind = if sheet.is_some() { menu::CanvasKind::Schematic } else { menu::CanvasKind::Board };
-            let entries = menu::canvas_menu(self.keymap, kind, selected, movable, rect, false);
+            let entries = menu::canvas_menu(self.keymap, kind, selected, movable, rect, false, connection);
             // One part (or its text) selected on a sheet.
             let component = match pane.it.selection.as_slice() {
                 [id @ (ObjectId::Symbol(_) | ObjectId::SymbolField(_))] if sheet.is_some() => {

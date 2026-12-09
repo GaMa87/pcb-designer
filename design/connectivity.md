@@ -253,6 +253,71 @@
   the edge, then pushes; the tool adds it and the pushes in one undo group.
   `shove_shapes` is the engine with any head copper (shapes on layer masks, a net, the
   islands it belongs to).
+- **Straightening** (`straighten`, `view::straighten_tool`): local cleanup of existing
+  chains via the **Straighten** tool (`PcbTool::Straighten`, state `State::Straighten`, and `SchTool::Straighten`; the app drives the pointer, `straighten_ui`, since the tool reads the views;
+  hotkey `Shift+S`, icon `Icon::Straighten` / `tabler/wand.svg`): hovering or dragging a
+  box computes a cached live ghost preview (`StraightenPreview`, capped at 128 seed
+  segments for 60 fps on huge boards) rendered by `canvas::draw_straighten_preview`
+  (proposed paths in accent blue with bend dots, stubs/loops to delete in dashed warning
+  red with `×`; already-clean runs stay quiet). Single-click straightens the hovered run;
+  releasing a box (Alt: touching) enters a **review** (`State::Review`): the proposal stays
+  drawn, a click toggles the group under the pointer (`group_at`: its objects or its
+  proposed path) quiet/taken, Enter (`confirm`, from `straighten_ui`) applies the rest in
+  one undo step via `DocCore::straighten_except` (filters the plan by the skipped
+  groups' objects), Esc or a press on nothing drops it, a changed the core's `revision` too.
+  Groups (`StraightenTool::group`) are union-find over the plan's paths and removals
+  sharing a track/wire end, so a stub's removal and the run it hangs on are taken or
+  left together (filtering them apart could leave a stub detached). Nothing to review
+  (no changes) or over `MAX_PREVIEW_SEEDS` seeds: the box applies on release as before.
+  Esc cancels an active box or review first, then returns to Select. Also reachable via
+  `Edit → Straighten connection` (`Action::Straighten`) and the MCP `straighten` tool
+  (`ids`, or `view`/`sheet` with optional `rect`/`crossing` and options).
+  `StraightenOptions` (remembered in `PcbSettings`/`SchSettings` and shown in Properties)
+  toggles `remove_stubs` (dead-end branch stubs at true T-junctions; automatically
+  protects stubs reaching from outside a same-net copper zone into that zone),
+  `remove_loops` (redundant parallel bypass loops) and `chamfer_corners` (board 90° → 45°
+  chamfering; also skips single clean 90° corners in `track_shortcuts` when off). Pass 0
+  peels stubs/loops one at a time shortest-first and merges newly exposed degree-2 chains
+  after each peel so forked dead-end twigs collapse cleanly and exposed corners chamfer
+  in the same pass. `DocCore::straighten_with` returns `StraightenOutcome`.
+  - Board (`plan_tracks` / `straighten_tracks`): pass 0 trims dangling branch stubs (a
+    chain with a track T-junction at one end and open space at the other) and redundant
+    parallel bypass loops (where an alternate same-layer track path within 8 hops and
+    `<= 1.05×` length already connects the endpoints); remaining chains run shortest-first
+    (inside-out for concentric buses) across up to 2 passes so outer tracks see inner
+    tracks' new 45° bevels regardless of selection order, checking `PlacedChain` geometry
+    instead of stale `copper` tracks. For each unlocked straight `line::Line`, snaps
+    off-center pad/via endpoints to the pad/via centre when clean, unwinds self-crossings
+    and acute hairpins (falling back to `router::walkaround_skip` when a knot wraps around
+    an obstacle), shortens staircases/detours (also generating stub-preserving 3-segment
+    candidates for SMD pads and bare T-junctions; requiring a `max(2× clearance, 3/4×
+    width)` comfort margin around non-endpoint pads, vias and holes whenever the original
+    route already kept more room, and preferring the wider-clearance side among
+    equal-length shortcuts), aligns off-angle segments to 0°/45°/90° (sliding vertices
+    along neighbour octilinear rays or falling back to a 2-segment dog-leg), and chamfers
+    90° corners at 45° (IPC-2221): sweeps outward from the corner to find the first
+    obstacle (hole, pad, via, keepout or track). When that obstacle is a parallel 45°
+    track running alongside the straight legs, preserves the exact same centreline spacing
+    through the 45° section; otherwise places the bevel midway between the 90° corner and
+    the obstacle (`k_max / 2`, down to `width / 4` min 10 µm), or takes the full leg when
+    clear; preserves orthogonal exit stubs past rectangular/oval SMD pad edges when room
+    exists (IPC-2221/DFM) and never introduces an acute (< 90°) acid-trap angle against
+    other tracks meeting a bare track-to-track T-junction endpoint (keeping a `width +
+    clearance` straight stub into the junction, without blocking daisy-chained pads or
+    vias). Every step passes
+    `route_check::check_with` (including `BoardConnectivity::npth_holes`), avoids pulling
+    across non-endpoint pads/vias even on the same net, and is committed atomically with
+    any `Command::Delete` via `execute_then` (one undo step, one `segment_tidy` pass).
+  - Schematic (`plan_wires` / `straighten_wires`): strictly orthogonal (0°/90°); trims
+    dangling wire/bus branch stubs and redundant wire bypass loops (same bounded alternate
+    path check). Chains stop at pins, sheet pins, bus entries, branches, tees, labels,
+    power flags, no-connects and junctions (segments with one strictly inside are pinned)
+    so nothing attached detaches. Refuses any touch to other anchors/wire ends, inner
+    vertices on other wires, collinear overlaps and wire–bus touches; scores candidates to
+    avoid symbol/sheet bodies, bad or non-axial pin exits (generating 2.54 mm axial exit
+    stubs), crossings, corners, off-grid corners (snapping generated Z/U-bends to the
+    1.27 mm grid), length and deviation; committed atomically with any `Command::Delete`
+    via `execute_then` (tidied once by `segment_tidy`).
 - **Hug and push** (`router::shove`): a failed shove returns `shove::Stuck { clash, hug
   }`, `hug` being the copper of what the head pushed directly at the root of the stuck
   cascade (`Engine::root` walks `pushed_by` up from the failing pusher; the head's own

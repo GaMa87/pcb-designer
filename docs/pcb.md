@@ -80,9 +80,12 @@ steps are 0.05 mm below 0.5 mm, 0.1 mm up to 2 mm and 0.25 mm above, from the bo
 minimum track width up to 10 mm. Dragging the Width field in the tool settings takes the
 same steps; typing a width there takes any value. Under the field, **Use net class width**
 (on by default) gives each track its net's class width instead, and the field shows the
-width being laid; changing the width with the wheel turns it off. **Edit → Round track
-corners** rounds the corners between the selected tracks with the Route tool's corner
-radius.
+width being laid; changing the width with the wheel turns it off. The **Straighten** tool
+(**⇧S**; or **Edit → Straighten connection** on a selection) cleans up existing tracks on a
+single click or across a dragged box (which you review and confirm with Enter, leaving out runs you don't want), with options in Properties to toggle dangling stub
+removal, redundant loop removal and 45° corner chamfering while keeping orthogonal SMD pad
+exits, parallel bus spacing and clearances intact. **Edit → Round track corners** rounds
+the corners between the selected tracks with the Route tool's corner radius.
 
 ### Net classes
 

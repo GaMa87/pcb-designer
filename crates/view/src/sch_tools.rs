@@ -3,11 +3,13 @@
 //! toolkit.
 
 use editor_core::connectivity::{Connectivity, on_segment_inside};
+use editor_core::straighten::StraightenOptions;
 use editor_core::{Command, bus};
 use model::*;
 
 use crate::bend::{self, Bend, Corners, Posture};
 use crate::drawing::{Draw, Drawing, Style};
+use crate::straighten_tool::StraightenTool;
 use crate::tools::{LineStyle, increment_name};
 use crate::view::View;
 use editor_core::DocCore;
@@ -18,6 +20,8 @@ pub enum SchTool {
     Wire,
     Bus,
     BusEntry,
+    /// Straighten and clean up existing wires and buses (click a wire or drag a box).
+    Straighten,
     Label,
     Power,
     Junction,
@@ -48,6 +52,7 @@ impl SchTool {
         SchTool::Wire,
         SchTool::Bus,
         SchTool::BusEntry,
+        SchTool::Straighten,
         SchTool::Power,
         SchTool::Label,
         SchTool::NoConnect,
@@ -63,6 +68,7 @@ impl SchTool {
             SchTool::Wire => "Wire",
             SchTool::Bus => "Bus",
             SchTool::BusEntry => "Bus entry",
+            SchTool::Straighten => "Straighten",
             SchTool::Label => "Label",
             SchTool::Power => "Power",
             SchTool::Junction => "Junction",
@@ -88,6 +94,9 @@ impl SchTool {
                 "Click to start · click corners · ends on a bus · / corner direction · Shift+Space style · Esc done (asks for a name)"
             }
             SchTool::BusEntry => "Click on a bus to place an entry · R rotate · X mirror · Esc done",
+            SchTool::Straighten => {
+                "Click a wire or bus to straighten · drag a box for several (Alt: touching), then Enter · Esc done"
+            }
             SchTool::Label | SchTool::Power => "Click to place · R rotate · Esc done",
             SchTool::Junction => "Click to place a junction · Esc done",
             SchTool::NoConnect => "Click a pin end to mark it unconnected on purpose · Esc done",
@@ -152,6 +161,8 @@ pub struct SchSettings {
     pub fill: bool,
     /// Corner radius of new rectangles (0: square corners).
     pub rect_radius: Coord,
+    /// Options of the Straighten tool (stubs, loops).
+    pub straighten: StraightenOptions,
 }
 
 impl Default for SchSettings {
@@ -173,6 +184,7 @@ impl Default for SchSettings {
             line: LineStyle::default(),
             fill: false,
             rect_radius: 0,
+            straighten: StraightenOptions::default(),
         }
     }
 }
@@ -396,6 +408,8 @@ pub struct SchPlacer {
     drawing: Drawing,
     /// The image placed by [`SchTool::Image`] (`None` while the app asks for the file).
     pub image: Option<crate::image_tool::ImagePlacing>,
+    /// Active click-and-box state of [`SchTool::Straighten`].
+    pub straighten: StraightenTool,
 }
 
 impl Default for SchPlacer {
@@ -415,6 +429,7 @@ impl Default for SchPlacer {
             posture: Posture::default(),
             image: None,
             drawing: Drawing::default(),
+            straighten: StraightenTool::default(),
         }
     }
 }
@@ -507,14 +522,17 @@ impl SchPlacer {
         self.tool != SchTool::Select
     }
 
-    /// A wire or drawing is half-done.
+    /// A wire, drawing or straighten drag box is half-done.
     pub fn in_progress(&self) -> bool {
-        self.start.is_some() || self.drawing.in_progress()
+        self.start.is_some()
+            || self.drawing.in_progress()
+            || (self.tool == SchTool::Straighten && self.straighten.is_engaged())
     }
 
     pub fn set_tool(&mut self, tool: SchTool) {
         self.end_chain();
         self.drawing.clear();
+        self.straighten.reset();
         self.tool = tool;
         self.on_target = false;
         if tool != SchTool::Place {
@@ -644,6 +662,9 @@ impl SchPlacer {
     /// Escape: end the wire or drawing being drawn, or leave the tool. Returns true if the
     /// tool was left.
     pub fn escape(&mut self) -> bool {
+        if self.tool == SchTool::Straighten && self.straighten.cancel() {
+            return false;
+        }
         if self.drawing.in_progress() {
             self.drawing.clear();
             return false;
@@ -703,7 +724,7 @@ impl SchPlacer {
         let s = &self.settings;
         let mut placed = Placed::default();
         let command = match self.tool {
-            SchTool::Select | SchTool::Probe => return Ok(placed),
+            SchTool::Select | SchTool::Probe | SchTool::Straighten => return Ok(placed),
             SchTool::Wire => {
                 let Some(start) = self.start else {
                     self.start = Some(p);
@@ -899,7 +920,7 @@ impl SchPlacer {
     /// Where the next click goes (snapped: the part being placed, a wire's next point, a
     /// label), for the position readout; `None` for the Select tool.
     pub fn position(&self) -> Option<Point> {
-        (self.tool != SchTool::Select).then_some(self.cursor).flatten()
+        (!matches!(self.tool, SchTool::Select | SchTool::Straighten)).then_some(self.cursor).flatten()
     }
 
     /// What to preview at the cursor.
@@ -907,7 +928,7 @@ impl SchPlacer {
         let Some(p) = self.cursor else { return Vec::new() };
         let s = &self.settings;
         match self.tool {
-            SchTool::Select | SchTool::Probe => Vec::new(),
+            SchTool::Select | SchTool::Probe | SchTool::Straighten => Vec::new(),
             SchTool::Wire | SchTool::Bus => {
                 let mut g = Vec::new();
                 if let Some(start) = self.start {
