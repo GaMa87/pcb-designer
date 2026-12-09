@@ -9,6 +9,7 @@ pub mod kicad_libs;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lcsc;
 pub mod libraries;
+pub mod plot_layout;
 pub mod sim_runner;
 
 pub use interactions::Interactions;

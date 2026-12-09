@@ -895,13 +895,15 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
                 host.sim_result(a.id).ok_or_else(|| format!("{} has no results yet: run it with simulate", a.name))?;
             let conn = doc.connectivity();
             let signals = sim::plot::signals(a, &done.result, conn).0;
+            let logic = sim::plot::logic_flags(a);
             let (w, h) = (width.clamp(64, 4096), height.clamp(64, 4096));
             let editor = view::style::Editor::Simulation;
             let style = host.styles().of(editor);
             let (scene, camera) =
-                crate::simulation::plot_scene(doc.project(), done, &signals, conn, spectrum, w, h, &style).ok_or_else(
-                    || format!("{} is an operating point: it has no plot; simulate answers its values", a.name),
-                )?;
+                crate::simulation::plot_scene(doc.project(), done, &signals, &logic, conn, spectrum, w, h, &style)
+                    .ok_or_else(|| {
+                        format!("{} is an operating point: it has no plot; simulate answers its values", a.name)
+                    })?;
             return host.render_scene(&scene, editor, Some(camera), w, h).map(Reply::Png);
         }
         Request::Execute { commands } => execute_json(host.document_mut(), commands)?,

@@ -4109,6 +4109,7 @@ dependencies = [
  "kicad",
  "log",
  "model",
+ "render",
  "rustc-hash 2.1.3",
  "serde_json",
  "sim",

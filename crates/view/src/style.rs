@@ -83,7 +83,10 @@ pub struct Palette {
     pub sim_voltage: Color,
     pub sim_current: Color,
     pub sim_value_bg: Color,
-    /// The waveform plot: its chart's background, grid and frame, tick labels.
+    /// The waveform plot: its chart's background, grid and frame, tick labels. The
+    /// background is white in the light theme, where the window's mid grey would hide the
+    /// grid and leave the lighter trace colours at 1.5:1 contrast (white: 2.2:1 at worst,
+    /// the readout table names every trace).
     pub plot_bg: Color,
     pub plot_grid: Color,
     pub plot_text: Color,

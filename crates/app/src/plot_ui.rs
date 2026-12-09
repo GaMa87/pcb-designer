@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use egui::{Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 use model::*;
+use session::plot_layout as layout;
 use sim::plot::{self, Axis, PlotData, Scale, Signal};
 use view::DocCore;
 use view::sim_overlay::ProbeTarget;
@@ -164,15 +165,9 @@ const HANDLE: f32 = 8.0;
 const MIN_PLOT: f32 = 120.0;
 const MIN_TABLE: f32 = 40.0;
 
-/// Space for the axes' labels.
-const LEFT: f32 = 64.0;
-const RIGHT: f32 = 64.0;
-const BOTTOM: f32 = 36.0;
-const TOP: f32 = 10.0;
-
 pub fn ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore, analysis: Id, keymap: &Keymap) -> Option<PlotAct> {
     // The tab has the canvas background, like the schematic; the chart sets itself off
-    // from it (see `chart_bg`).
+    // from it (the palette's `plot_bg`).
     ui.painter().rect_filled(ui.max_rect(), 0.0, theme::color(theme::chrome_style().pal().background));
     if let Some((csv, Some(path))) = panel.state.csv_dialog.poll()
         && let Err(e) = model::fs::write(&path, csv)
@@ -383,28 +378,17 @@ fn plot_ui(ui: &mut Ui, panel: &mut SimUi, doc: &DocCore, analysis: Analysis, ke
         .clamp(MIN_TABLE, (avail - MIN_PLOT - HANDLE).max(MIN_TABLE));
     let plot_h = (avail - table_h - HANDLE).max(MIN_PLOT);
     let (outer, response) = ui.allocate_exact_size(vec2(ui.available_width(), plot_h), Sense::click_and_drag());
-    let right = if !data.axis_unit(Axis::Right2).is_empty() {
-        2.0 * RIGHT
-    } else if !data.axis_unit(Axis::Right).is_empty() {
-        RIGHT
-    } else {
-        16.0
-    };
-    let rect = Rect::from_min_max(
-        pos2(outer.left() + LEFT, outer.top() + TOP),
-        pos2(outer.right() - right, outer.bottom() - BOTTOM),
-    );
-    if rect.width() < 40.0 || rect.height() < 40.0 {
-        return act;
-    }
+    let font = FontId::proportional(11.0);
+    let width = |s: &str| ui.fonts_mut(|f| f.layout_no_wrap(s.to_string(), font.clone(), Color32::WHITE).size().x);
+    let Some(frame) = layout::Frame::new(to_layout(outer), &data, &state.hidden, width) else { return act };
+    let (rect, analog) = (to_egui(frame.chart), to_egui(frame.analog));
     if response.clicked() || response.drag_started() || response.secondary_clicked() {
         act = Some(PlotAct::Focus(analysis.id));
     }
-    let (analog, lanes) = lanes(&data, &state.hidden, rect);
     plot_view(ui, state, &data, rect, analog, &response, log_x);
     // After the pointer: a double-click may just have cleared the view for a fit.
     let scales = state.scales(&data, log_x);
-    draw(ui, state, &data, scales, (rect, analog, &lanes), outer, &response, dim);
+    draw(ui, state, &data, scales, &frame, &response, dim);
     // Right-click (a right drag pans).
     response.context_menu(|ui| {
         let mut clear = egui::Button::new("Clear cursors");
@@ -504,43 +488,6 @@ fn hint_with_run(ui: &mut Ui, text: &str) -> bool {
         .clicked();
     ui.advance_cursor_after_rect(rect);
     run
-}
-
-/// Fits the view where needed, and applies the pointer to it.
-/// A logic lane's height (with voltage traces above; alone they share the height, up to
-/// [`LANE_MAX`]), and the gap above the lanes.
-const LANE_H: f32 = 26.0;
-const LANE_MAX: f32 = 48.0;
-const LANE_GAP: f32 = 6.0;
-
-/// The plot area split into the voltage traces' part and a lane per logic trace shown
-/// (by trace index): the lanes at the bottom (at most 60 % of the height), or the
-/// whole area when there are only logic traces.
-fn lanes(data: &PlotData, hidden: &HashSet<String>, rect: Rect) -> (Rect, Vec<(usize, Rect)>) {
-    let shown = |t: &&plot::Trace| !hidden.contains(&t.label);
-    let logic: Vec<usize> =
-        data.traces.iter().enumerate().filter(|(_, t)| t.logic.is_some() && shown(t)).map(|(i, _)| i).collect();
-    if logic.is_empty() {
-        return (rect, Vec::new());
-    }
-    let analog = data.traces.iter().filter(shown).any(|t| t.logic.is_none());
-    let n = logic.len() as f32;
-    let h = if analog { LANE_H.min(rect.height() * 0.6 / n) } else { (rect.height() / n).min(LANE_MAX) };
-    let top = if analog { rect.bottom() - h * n } else { rect.top() };
-    let rows = logic
-        .into_iter()
-        .enumerate()
-        .map(|(k, i)| {
-            let y = top + k as f32 * h;
-            (i, Rect::from_min_max(pos2(rect.left(), y), pos2(rect.right(), y + h)))
-        })
-        .collect();
-    let area = if analog {
-        Rect::from_min_max(rect.min, pos2(rect.right(), top - LANE_GAP))
-    } else {
-        Rect::from_min_max(rect.min, pos2(rect.right(), rect.top()))
-    };
-    (area, rows)
 }
 
 /// The pointer on the plot. `analog`: the voltage traces' part of `rect` (y zooms there).
@@ -654,92 +601,31 @@ fn plot_view(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw(
     ui: &Ui,
     state: &mut PlotState,
     data: &PlotData,
     scales: (Scale, [Scale; 3]),
-    areas: (Rect, Rect, &[(usize, Rect)]),
-    outer: Rect,
+    frame: &layout::Frame,
     response: &egui::Response,
     dim: bool,
 ) {
-    let painter = ui.painter_at(outer);
-    let (x, ys) = scales;
-    // The whole plot, the voltage traces' part of it and the logic lanes.
-    let (rect, analog, lanes) = areas;
-    painter.rect_filled(rect, 4.0, chart_bg());
-    let grid = theme::color(theme::chrome_style().pal().plot_grid);
+    let painter = ui.painter_at(to_egui(frame.outer));
+    let (x, _) = scales;
+    let rect = to_egui(frame.chart);
     let text = theme::color(theme::chrome_style().pal().plot_text);
-    let font = FontId::proportional(11.0);
-    let px = |v: f64| rect.left() + x.frac(v) as f32 * rect.width();
-    let py = |s: &Scale, v: f64| analog.bottom() - s.frac(v) as f32 * analog.height();
 
-    // Grid and tick labels.
-    for (v, label) in x.labelled_ticks(((rect.width() / 90.0) as usize).max(2), data.x_unit) {
-        let p = px(v);
-        painter.vline(p, rect.y_range(), Stroke::new(1.0, grid));
-        painter.text(pos2(p, rect.bottom() + 4.0), Align2::CENTER_TOP, label, font.clone(), text);
-    }
-    painter.text(pos2(rect.center().x, outer.bottom() - 2.0), Align2::CENTER_BOTTOM, &data.x_label, font.clone(), text);
-    for (i, axis) in Axis::ALL.into_iter().enumerate() {
-        let unit = data.axis_unit(axis);
-        if unit.is_empty() {
-            continue;
-        }
-        let s = &ys[i];
-        if analog.height() < 1.0 {
-            continue;
-        }
-        for (v, label) in s.labelled_ticks(((analog.height() / 40.0) as usize).max(2), unit) {
-            let p = py(s, v);
-            if i == 0 {
-                painter.hline(rect.x_range(), p, Stroke::new(1.0, grid));
-                painter.text(pos2(rect.left() - 6.0, p), Align2::RIGHT_CENTER, label.clone(), font.clone(), text);
-            } else {
-                let out = if axis == Axis::Right2 { RIGHT } else { 0.0 };
-                painter.text(pos2(rect.right() + 6.0 + out, p), Align2::LEFT_CENTER, label.clone(), font.clone(), text);
-            }
-        }
-    }
-    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, grid), egui::StrokeKind::Inside);
-
-    // Traces, decimated per pixel column (cached until the view, size or data change).
+    // Traces decimated per pixel column (cached until the view, size or data change).
     let columns = rect.width().ceil() as usize;
     let key = (x.lo.to_bits(), x.hi.to_bits(), std::ptr::from_ref(data) as u64, columns, x.log, dim);
     if state.decimated.as_ref().is_none_or(|d| d.0 != key) {
-        let col = |v: f64| (x.frac(v) * columns as f64).floor() as i64;
-        let pts = data.traces.iter().map(|t| plot::decimate(&data.x, &t.y, x.lo, x.hi, columns, col)).collect();
-        state.decimated = Some((key, pts));
+        state.decimated = Some((key, layout::decimate(data, &x, columns)));
     }
-    let clip = painter.with_clip_rect(analog);
-    let visible = plot::visible(&data.x, x.lo, x.hi).len();
-    let dots = visible > 0 && rect.width() / visible as f32 > 8.0;
-    for (t, pts) in data.traces.iter().zip(&state.decimated.as_ref().unwrap().1) {
-        if state.hidden.contains(&t.label) || t.logic.is_some() {
-            continue;
-        }
-        let s = &ys[t.axis.index()];
-        let (mut color, dashed) = trace_style(data, t);
-        if dim {
-            color = color.gamma_multiply(0.35);
-        }
-        let points: Vec<Pos2> = pts.iter().map(|p| pos2(px(p[0]), py(s, p[1]))).collect();
-        let stroke = Stroke::new(1.5, color);
-        if dashed {
-            clip.extend(egui::Shape::dashed_line(&points, stroke, 6.0, 4.0));
-        } else {
-            clip.add(egui::Shape::line(points.clone(), stroke));
-        }
-        if dots {
-            for p in &points {
-                clip.circle_filled(*p, 2.5, color);
-            }
-        }
-    }
-
-    draw_lanes(&painter, data, x, rect, lanes, dim);
+    let style = theme::chrome_style();
+    let look = layout::Look { style: &style, dim, hidden: &state.hidden };
+    let marks = layout::marks(data, frame, scales, &state.decimated.as_ref().unwrap().1, &look);
+    paint(&painter, &marks);
+    let px = |v: f64| frame.px(&x, v);
 
     // Cursors.
     for (k, c) in state.cursors.iter().enumerate() {
@@ -828,64 +714,65 @@ fn value_text(t: &plot::Trace, y: f64) -> String {
     }
 }
 
-/// The logic traces, each in its lane: the high and low levels joined by vertical
-/// edges, high filled lightly; where it switches more than once per pixel, a solid bar.
-/// The trace's label sits left of its lane.
-fn draw_lanes(painter: &egui::Painter, data: &PlotData, x: Scale, rect: Rect, lanes: &[(usize, Rect)], dim: bool) {
-    let grid = theme::color(theme::chrome_style().pal().plot_grid);
+/// Paints the plot's marks.
+fn paint(painter: &egui::Painter, marks: &[layout::Mark]) {
+    use render::font::{HAlign, VAlign};
+    use session::plot_layout::Mark;
     let font = FontId::proportional(11.0);
-    let px = |v: f64| rect.left() + x.frac(v) as f32 * rect.width();
-    for (i, lane) in lanes {
-        let t = &data.traces[*i];
-        let Some(threshold) = t.logic else { continue };
-        let (mut color, _) = trace_style(data, t);
-        if dim {
-            color = color.gamma_multiply(0.35);
-        }
-        painter.hline(rect.x_range(), lane.top(), Stroke::new(1.0, grid));
-        painter.text(pos2(rect.left() - 6.0, lane.center().y), Align2::RIGHT_CENTER, &t.label, font.clone(), color);
-        let pad = (lane.height() * 0.18).clamp(3.0, 8.0);
-        let (high_y, low_y) = (lane.top() + pad, lane.bottom() - pad);
-        let clip = painter.with_clip_rect(*lane);
-        let mut points: Vec<Pos2> = Vec::new();
-        // The pixel column of the last bar drawn for a burst of edges.
-        let mut busy: Option<f32> = None;
-        for (a, b, high) in plot::logic_runs(&data.x, &t.y, x.lo, x.hi, threshold) {
-            let (pa, pb) = (px(a), px(b));
-            let y = if high { high_y } else { low_y };
-            if pb - pa < 1.0 {
-                let column = pa.floor();
-                if busy != Some(column) {
-                    busy = Some(column);
-                    points.extend([pos2(column, low_y), pos2(column, high_y)]);
+    let pos = |p: [f32; 2]| pos2(p[0], p[1]);
+    for m in marks {
+        match m {
+            Mark::Line { points, width, color, dashed } => {
+                let points: Vec<Pos2> = points.iter().map(|&p| pos(p)).collect();
+                let stroke = Stroke::new(*width, theme::color(*color));
+                if *dashed {
+                    painter.extend(egui::Shape::dashed_line(&points, stroke, 6.0, 4.0));
+                } else {
+                    painter.add(egui::Shape::line(points, stroke));
                 }
-                continue;
             }
-            busy = None;
-            if high {
-                let fill = Rect::from_min_max(pos2(pa, high_y), pos2(pb, low_y));
-                clip.rect_filled(fill, 0.0, color.gamma_multiply(0.15));
+            Mark::Rect { rect, radius, fill, stroke } => {
+                if let Some(c) = fill {
+                    painter.rect_filled(to_egui(*rect), *radius, theme::color(*c));
+                }
+                if let Some((w, c)) = stroke {
+                    let stroke = Stroke::new(*w, theme::color(*c));
+                    painter.rect_stroke(to_egui(*rect), *radius, stroke, egui::StrokeKind::Inside);
+                }
             }
-            points.extend([pos2(pa, y), pos2(pb, y)]);
+            Mark::Dot { at, radius, color } => {
+                painter.circle_filled(pos(*at), *radius, theme::color(*color));
+            }
+            Mark::Text { text, at, h, v, color } => {
+                let h = match h {
+                    HAlign::Left => egui::Align::Min,
+                    HAlign::Center => egui::Align::Center,
+                    HAlign::Right => egui::Align::Max,
+                };
+                let v = match v {
+                    VAlign::Top => egui::Align::Min,
+                    VAlign::Center => egui::Align::Center,
+                    VAlign::Bottom => egui::Align::Max,
+                };
+                painter.text(pos(*at), Align2([h, v]), text, font.clone(), theme::color(*color));
+            }
         }
-        clip.add(egui::Shape::line(points, Stroke::new(1.5, color)));
     }
 }
 
-/// The chart's background: the window background in the dark theme; white in the light
-/// one, where the window background is a mid grey that hides the grid and leaves the
-/// lighter trace colours at 1.5:1 contrast (white: 2.2:1 at worst, the readout table
-/// names every trace).
-fn chart_bg() -> Color32 {
-    theme::color(theme::chrome_style().pal().plot_bg)
+fn to_egui(r: layout::Rect) -> Rect {
+    Rect::from_min_max(pos2(r.min[0], r.min[1]), pos2(r.max[0], r.max[1]))
+}
+
+fn to_layout(r: Rect) -> layout::Rect {
+    layout::Rect::new([r.min.x, r.min.y], [r.max.x, r.max.y])
 }
 
 /// A trace's colour and whether it's dashed (phases, and signals past the palette's 8
 /// colours). A sweep's steps fade towards the chart's background ([`PlotData::color`]).
 fn trace_style(data: &PlotData, t: &plot::Trace) -> (Color32, bool) {
-    let (index, fade) = data.color(t);
-    let color = theme::color(theme::chrome_style().trace_color(index));
-    (color.lerp_to_gamma(chart_bg(), fade), t.dashed || index >= 8)
+    let (color, dashed) = layout::trace_style(data, t, &theme::chrome_style());
+    (theme::color(color), dashed)
 }
 
 /// A trace's colour: a short thick line, dashed like the trace.
@@ -1257,7 +1144,9 @@ mod tests {
             let rect = outer.shrink(40.0);
             plot_view(ui, state, data, rect, rect, &response, false);
             let scales = state.scales(data, false);
-            draw(ui, state, data, scales, (rect, rect, &[]), outer, &response, false);
+            let (o, r) = (to_layout(outer), to_layout(rect));
+            let frame = layout::Frame { outer: o, chart: r, analog: r, lanes: Vec::new() };
+            draw(ui, state, data, scales, &frame, &response, false);
         });
         // No renderer takes the font textures.
         out.textures_delta.clear();

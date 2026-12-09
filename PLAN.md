@@ -1155,8 +1155,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   looked for once (when the panel shows or on Run; `SimPanel::engine`) and again when
   a setting changes; the Settings page caches its own lookup per `EngineSettings` and
   shows what's in use (and the executable sweeps use).
-- **Plot** (`sim::plot`, headless; drawn by `app/src/plot_ui.rs` in `Tab::Simulation(id)`,
-  under `push_id(id)` so tabs side by side keep their widget state apart):
+- **Plot** (`sim::plot`, headless; laid out by `session::plot_layout`, painted by
+  `app/src/plot_ui.rs` in `Tab::Simulation(id)`, under `push_id(id)` so tabs side by
+  side keep their widget state apart, and by MCP's `plot_scene`):
   `signals` = the analysis' probes, or without any the named nets (at most 8, not
   saved). `Signal` is `Voltage`, `Diff`, `Current` or `Power`; `plot::vector` and
   `signal_label` read any of them from a result. `data` makes the traces: AC is dB left
@@ -1166,8 +1167,8 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   out. **Logic traces**: `Probe::Voltage::logic` (to ground only); `set_logic` marks
   those traces with their threshold (`Trace::logic`, `logic_threshold`: halfway between
   the trace's own min and max over the run, so any supply works; not in AC or
-  spectra), and they leave the axes (`axis_unit`, `fit_y` skip them). The widget's
-  `lanes` splits the plot rect: voltage traces above (y zooms, ticks and the box zoom's
+  spectra), and they leave the axes (`axis_unit`, `fit_y` skip them). The layout's
+  `Frame` splits the chart: voltage traces above (y zooms, ticks and the box zoom's
   y use that part), a lane per shown logic trace at the bottom (26 px, at most 60 %;
   alone they fill it, up to 48 px each). `logic_runs` gives a lane's levels with
   interpolated edges over the visible range; runs under a pixel wide become one bar
@@ -1180,7 +1181,14 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   two decimals for the step, then the step's (at most three prefixes finer), so a 10 µs
   window at 2.5 ms reads "2500 µs … 2510 µs", not "2.5 ms" everywhere. Log axes and
   dB/° label each tick alone.
-  MCP's plot screenshots (`plot_scene`) still draw logic traces as voltages. `Scale`
+  **One layout** (`session::plot_layout`): `Frame::new` places the chart (margins for
+  the axes in use; the left one grows to fit the lane labels, measured by the
+  painter's own `text_width`), `marks` gives the background, grid, ticks, traces
+  (clipped to the analog part, `clip_polyline`) and lanes as `Mark`s, y down. The app
+  paints them with egui and adds what is interactive (cursors, hover readout, the box);
+  MCP flips y into a scene and adds a legend above (the app's table is its legend), so
+  an agent's picture has the same axes and lanes. `plot_scene` needs the analysis'
+  `logic_flags`. `Scale`
   (linear or log) does fractions, zoom around a point, pan and a minimum width (flat
   traces still get an axis). `linear_ticks` divides rather than multiplies for negative
   exponents (3 · 0.2 ≠ 0.6) and keeps ticks at the range ends (0.7 / 0.1 = 6.999…).
@@ -3250,7 +3258,7 @@ defers.
   Extra; a known fundamental (the source's) instead of the measured one; spectrum window
   choices (flat top for levels) and averaging; harmonic markers on the spectrum.
 - Logic lanes: buses (several logic traces as one lane with a hex value), a threshold
-  per probe instead of halfway, the lanes in MCP's plot screenshots.
+  per probe instead of halfway.
 - Digital nets: today the 74HC models bridge to analog at every pin, so every net is
   analog. Nets between digital pins could stay XSPICE digital nodes (faster for big
   logic): sort nets into digital and analog, insert bridges where they meet, and read
@@ -3385,12 +3393,9 @@ defers.
     per frame. `Deferred` exists because `TreeBehavior` borrows the window's fields one
     by one while the tab tree is drawn; with the window's state in one struct it can
     borrow that and the project, and most of its variants can go.
-  - The simulation plot is laid out twice: for egui in `app/src/plot_ui.rs` and as a
-    scene in `mcp/src/simulation.rs` (`plot_scene`), which has two of the three y axes
-    (a trace on the third is drawn against the wrong scale in an agent's picture) and
-    no logic lanes. One layout (ticks, lanes, axes, legend) in `session`, painted by
-    both; the schematic's value overlay (`SimUi::values_overlay`) can move with it, so
-    that headless screenshots show simulation values.
+  - The schematic's simulation value overlay (`SimUi::values_overlay`) is the app's
+    only: laid out in `session` like the plot (`plot_layout`), headless screenshots
+    could show simulation values too.
   - Settings replaced whole: `SetDesignRules`, `SetErcSettings`, `SetDrcSettings`,
     `SetStackup` send the blob (the simulation setup, exclusions and a net's class
     have granular commands). A `SetSeverity {check, rule, severity}` and net class

@@ -9,6 +9,7 @@ use model::{Analysis, AnalysisKind, Id, Probe, Project, TuneParam, si};
 use render::font::{self, HAlign, VAlign};
 use render::{Camera, Color, Instance, Scene};
 use serde_json::{Value, json};
+use session::plot_layout::{self as layout, Mark};
 use sim::plot::{self, Axis, PlotData, Scale, Signal};
 use sim::tune::Overrides;
 use sim::{Finished, Level, Netlist, Outcome, Session};
@@ -443,12 +444,13 @@ pub fn netlist_reply(project: &Project, conn: &Connectivity, analysis: &Analysis
 
 /// The plot of a finished run as a scene in pixels (y up, origin at the lower left)
 /// and the camera that shows exactly `width` × `height`: the whole run, the given
-/// signals (AC with phase).
+/// signals (AC with phase), those `logic` says (by signal index) as logic lanes.
 #[allow(clippy::too_many_arguments)]
 pub fn plot_scene(
     project: &Project,
     done: &Finished,
     signals: &[Signal],
+    logic: &[bool],
     conn: &Connectivity,
     spectrum: bool,
     width: u32,
@@ -456,6 +458,7 @@ pub fn plot_scene(
     style: &view::style::Style,
 ) -> Option<(Scene, Camera)> {
     let mut data = plot::data_steps(&sim::tune::steps(project, done), signals, true, conn)?;
+    plot::set_logic(&mut data, signals, logic);
     data.sort_by_name();
     if spectrum {
         let (lo, hi) = (*data.x.first()?, *data.x.last()?);
@@ -463,10 +466,12 @@ pub fn plot_scene(
     }
     let pal = style.pal();
     let (w, h) = (width as f32, height as f32);
+    // The layout is y down; the scene y up.
+    let flip = |p: [f32; 2]| [p[0], h - p[1]];
     let mut prims: Vec<Instance> = Vec::new();
     let text = |prims: &mut Vec<Instance>, s: &str, at: [f32; 2], ha: HAlign, va: VAlign, color: Color| {
         let p = font::Placement {
-            origin: at,
+            origin: flip(at),
             height: 8.0,
             rotation: 0.0,
             halign: ha,
@@ -477,67 +482,47 @@ pub fn plot_scene(
         font::text_triangles(s, &p, |([a, b, c], e)| prims.push(Instance::triangle(a, b, c, e, color)));
     };
     prims.push(Instance::rect([w / 2.0, h / 2.0], [w, h], 0.0, 0.0, pal.background));
-    let right = !data.axis_unit(Axis::Right).is_empty();
-    let legend_h = 18.0;
-    let (l, r, b, t) = (72.0, if right { w - 64.0 } else { w - 20.0 }, 44.0, h - 16.0 - legend_h);
-    let (cw, ch) = (r - l, t - b);
-    prims.push(Instance::rect([(l + r) / 2.0, (b + t) / 2.0], [cw, ch], 4.0, 0.0, pal.plot_bg));
+    // The legend above the plot.
+    let legend_h = 22.0;
+    let none = Default::default();
+    let outer = layout::Rect::new([8.0, legend_h], [w, h]);
+    let frame = layout::Frame::new(outer, &data, &none, |s| font::text_width(s, 8.0))?;
     let (lo, hi) = (data.x.first().copied().unwrap_or(0.0), data.x.last().copied().unwrap_or(1.0));
     let x = Scale::new(lo, hi, data.log_x);
-    let none = Default::default();
-    let ys = [Axis::Left, Axis::Right].map(|a| {
+    let ys = Axis::ALL.map(|a| {
         let (lo, hi) = plot::fit_y(&data, a, lo, hi, &none).unwrap_or((-1.0, 1.0));
         Scale::new(lo, hi, false)
     });
-    let px = |v: f64| l + x.frac(v) as f32 * cw;
-    let py = |s: &Scale, v: f64| b + s.frac(v) as f32 * ch;
-    for (v, label) in x.labelled_ticks(((cw / 90.0) as usize).max(2), data.x_unit) {
-        let p = px(v);
-        prims.push(Instance::line([p, b], [p, t], 1.0, pal.plot_grid));
-        text(&mut prims, &label, [p, b - 6.0], HAlign::Center, VAlign::Top, pal.plot_text);
-    }
-    text(&mut prims, &data.x_label, [(l + r) / 2.0, 6.0], HAlign::Center, VAlign::Bottom, pal.plot_text);
-    for (i, axis) in [Axis::Left, Axis::Right].into_iter().enumerate() {
-        let unit = data.axis_unit(axis);
-        if unit.is_empty() {
-            continue;
-        }
-        for (v, label) in ys[i].labelled_ticks(((ch / 40.0) as usize).max(2), unit) {
-            let p = py(&ys[i], v);
-            if i == 0 {
-                prims.push(Instance::line([l, p], [r, p], 1.0, pal.plot_grid));
-                text(&mut prims, &label, [l - 6.0, p], HAlign::Right, VAlign::Center, pal.plot_text);
-            } else {
-                text(&mut prims, &label, [r + 6.0, p], HAlign::Left, VAlign::Center, pal.plot_text);
+    let decimated = layout::decimate(&data, &x, frame.chart.width().ceil() as usize);
+    let look = layout::Look { style, dim: false, hidden: &none };
+    for mark in layout::marks(&data, &frame, (x, ys), &decimated, &look) {
+        match mark {
+            Mark::Line { points, width, color, dashed } => {
+                let points: Vec<[f32; 2]> = points.into_iter().map(flip).collect();
+                polyline(&mut prims, &points, width, color, dashed);
             }
+            Mark::Rect { rect, radius, fill, stroke } => {
+                let [cx, cy] = flip(rect.center());
+                if let Some(c) = fill {
+                    prims.push(Instance::rect([cx, cy], [rect.width(), rect.height()], radius, 0.0, c));
+                }
+                if let Some((width, c)) = stroke {
+                    let ([l, t], [r, b]) = (flip(rect.min), flip(rect.max));
+                    for (a, b2) in [([l, b], [r, b]), ([r, b], [r, t]), ([r, t], [l, t]), ([l, t], [l, b])] {
+                        prims.push(Instance::line(a, b2, width, c));
+                    }
+                }
+            }
+            Mark::Dot { at, radius, color } => prims.push(Instance::circle(flip(at), radius, color)),
+            Mark::Text { text: s, at, h: ha, v: va, color } => text(&mut prims, &s, at, ha, va, color),
         }
     }
-    for (a, b2) in [([l, b], [r, b]), ([r, b], [r, t]), ([r, t], [l, t]), ([l, t], [l, b])] {
-        prims.push(Instance::line(a, b2, 1.0, pal.plot_grid));
-    }
-    // Traces, decimated per pixel column.
-    let columns = cw.ceil() as usize;
-    // A trace's colour: a sweep's steps fade towards the chart.
-    let style = |tr: &plot::Trace| {
-        let (index, fade) = data.color(tr);
-        let (c, bg) = (style.trace_color(index).0, pal.plot_bg.0);
-        let mix = |k: usize| (c[k] as f32 + (bg[k] as f32 - c[k] as f32) * fade).round() as u8;
-        (Color([mix(0), mix(1), mix(2), c[3]]), tr.dashed || index >= 8)
-    };
+    // The legend: each trace's colour and name.
+    let mut lx = frame.chart.min[0];
+    let ly = legend_h / 2.0 + 2.0;
     for tr in &data.traces {
-        let s = &ys[if tr.axis == Axis::Left { 0 } else { 1 }];
-        let (color, dashed) = style(tr);
-        let pts = plot::decimate(&data.x, &tr.y, lo, hi, columns, |v| (x.frac(v) * columns as f64).floor() as i64);
-        let pts: Vec<[f32; 2]> =
-            pts.iter().filter(|p| p[1].is_finite()).map(|p| [px(p[0]), py(s, p[1]).clamp(b, t)]).collect();
-        polyline(&mut prims, &pts, 1.5, color, dashed);
-    }
-    // The legend above the chart.
-    let mut lx = l;
-    let ly = t + legend_h / 2.0 + 4.0;
-    for tr in &data.traces {
-        let (color, dashed) = style(tr);
-        polyline(&mut prims, &[[lx, ly], [lx + 16.0, ly]], 3.0, color, dashed);
+        let (color, dashed) = layout::trace_style(&data, tr, style);
+        polyline(&mut prims, &[flip([lx, ly]), flip([lx + 16.0, ly])], 3.0, color, dashed);
         text(&mut prims, &tr.label, [lx + 22.0, ly], HAlign::Left, VAlign::Center, pal.plot_text);
         lx += 22.0 + font::text_width(&tr.label, 8.0) + 18.0;
     }

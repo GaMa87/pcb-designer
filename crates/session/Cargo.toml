@@ -9,6 +9,7 @@ web-time.workspace = true
 model.workspace = true
 editor-core.workspace = true
 view.workspace = true
+render.workspace = true
 sim.workspace = true
 kicad.workspace = true
 easyeda.workspace = true
