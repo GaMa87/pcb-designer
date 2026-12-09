@@ -2088,9 +2088,9 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   agents' calls, simulations, LCSC imports, recovery offers, unsaved-changes questions)
   and the process's **first** window (`WindowCtx::first`, the root viewport: KiCad
   catalog results, startup recovery offers, reopening, the dev script). The first is
-  always its project's lead. The settings window is in neither: it shows in the main
-  window of the project it was opened from (`AppState::settings_in`, set by
-  `show_settings`, which raises and wakes that window; the only way to open it).
+  always its project's lead. The settings window is in neither: it shows in the window
+  it was opened from (`AppState::settings_in`, set by `show_settings`, the only way to
+  open it; `dialog_window` picks).
   What it changes reaches every project: the style and settings epochs repaint all
   windows (`repaint_all_windows`; `wake_on_change` only wakes the project's own), and
   each project's `SimRunner` finds ngspice again when the settings it was found with
@@ -2102,13 +2102,28 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
   and can't reach the other windows; `restore_workspace` opens them again
   (`restore_window` on a `WindowCtx` of the new window, `WindowState::opens_at` for its
   frame; not in scripted runs). A window whose tabs are all gone isn't opened. Only the
-  lead writes the file: `save_workspace` in another window asks it (`lead_cmds`), else
+  lead writes the file: `save_workspace` in another window asks it (`for_lead`), else
   that window's frame and panels would become the lead's and the others be lost.
-- What is about the project as a whole is the lead's to carry out, because its dialogs
-  and the workspace are there: another window queues it in `AppState::lead_cmds`
-  (closures; `run_action` for New, Open, Save of the project, Settings, the exports;
-  `run_menu_cmd` for recent, examples, KiCad project import and export, Quit).
-  `replace_document` closes the other windows (`close_windows`).
+- What is about the project as a whole is the lead's to carry out, because the
+  workspace and the close flow are there: another window queues it with `for_lead`
+  (closures in `ProjectState::window_cmds`, run in that window's `begin_frame`;
+  `run_action` for New, Open, Save of the project, the exports; `run_menu_cmd` for
+  recent, examples, KiCad project import and export). `replace_document` closes the
+  other windows (`close_windows`). `follow_windows` sends commands for a window that
+  closed to the lead.
+- What the user sees of that work shows where they are: `dialog_window` is the
+  project's window with the keyboard (`AppState::focused`), else the lead.
+  - The project's question (`ProjectState::ask`: save, confirm, where to open) and the
+    import report show in `dialogs_in`, picked by `place_dialogs` when the first of
+    them opens and kept while one is open (the lead's if that window closes). An
+    answer runs in the window that asked (`Ask::from`, `answer_ask`, through
+    `for_window`), so the callbacks keep running in the lead. `ask_close` pins the
+    question to the window closing (its close button may be clicked without focusing
+    it). A window's own prompts (a bus's name, the sheet picker) stay in it.
+  - `set_status` writes into `dialog_window`'s status bar (`for_window` when that is
+    another window).
+  - The window showing a dialog comes to the front when it isn't focused
+    (`WindowState::dialog_shown`: only when one newly opens).
 - Actions (`WindowCtx::run_action`): `Action::scope` sorts every action once
   (`Panel`, `Global`, `Clipboard`, `Editor`); it is the one exhaustive match, so the
   handlers name only what they do. An `Editor` action goes to the editor with the
@@ -3277,13 +3292,8 @@ defers.
     frame of its own (Move tab to new window; a tear-off is placed at the drop).
   - A tab dropped onto another window goes into a tab group, not a split; the target
     isn't raised while hovered.
-  - Dialogs of a project (unsaved changes, where to open, the import report, recovery
-    offers for it, the settings) show in its main window, startup recovery offers in
-    the first, wherever they were asked for; the window
-    comes to the front when one opens while another has the keyboard
-    (`WindowState::dialog_shown`). Showing them where the command came from would be
-    nicer. A native file dialog asked for by a window that isn't focused doesn't raise
-    it.
+  - Recovery offers for a project show in its main window and startup ones in the
+    first, not where the user is. Native file dialogs aren't attached to a window.
   - Agents see the selection and cameras of their project's main window (`AppHost`),
     not of the window used last. The Agent activity panel doesn't say which project a
     call was for.

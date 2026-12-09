@@ -364,6 +364,13 @@ type Then = Box<dyn FnOnce(&mut WindowCtx<'_>) + Send>;
 /// Runs when a modal [`crate::ask::Prompt`] is answered.
 type OnAsk = Box<dyn FnOnce(&mut WindowCtx<'_>, crate::ask::Answer) + Send>;
 
+/// A question about a project ([`ProjectState::ask`]).
+struct Ask {
+    /// The window that asked: the answer runs there.
+    from: egui::ViewportId,
+    prompt: crate::ask::Prompt<OnAsk>,
+}
+
 /// Result of a save attempt: saved synchronously, opened a Save As file dialog (which
 /// runs `then` when answered), or failed / blocked by another open file dialog.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -652,9 +659,16 @@ struct ProjectState {
     window_count: u64,
     /// The project was replaced: its windows other than the lead close.
     close_windows: bool,
-    /// Commands another window of the project got that are the lead's to carry out:
-    /// what replaces or saves the project, the settings, quitting.
-    lead_cmds: Vec<Then>,
+    /// Commands for a window of the project, run in its next frame ([`WindowCtx::for_window`]):
+    /// what another window got that is the lead's to carry out (what replaces or saves
+    /// the project, quitting), a dialog's answer for the window that asked, a message.
+    window_cmds: Vec<(egui::ViewportId, Then)>,
+    /// The open question about the project (save, confirm, where to open): shown in
+    /// `dialogs_in`, answered in the window that asked.
+    ask: Option<Ask>,
+    /// The window showing the project's dialogs (`ask`, `import_report`): the one with
+    /// the keyboard when the first of them opened, else the lead ([`WindowCtx::dialog_window`]).
+    dialogs_in: egui::ViewportId,
     /// The selection made last, in whichever window: the others show its counterparts
     /// too (a part selected on the schematic in one window, its footprint in another).
     selected: Option<Selected>,
@@ -746,8 +760,6 @@ struct WindowState {
     allow_close: bool,
     /// In-progress window close sequence (asking about unsaved project/libraries).
     closing: Option<CloseFlow>,
-    /// Open modal question dialog (save, confirm, where to open).
-    ask: Option<crate::ask::Prompt<OnAsk>>,
     /// The Nets panel's state.
     nets: NetsPanel,
     sim: SimPanel,
@@ -1073,7 +1085,9 @@ impl ProjectState {
             lead,
             window_count: 1,
             close_windows: false,
-            lead_cmds: Vec::new(),
+            window_cmds: Vec::new(),
+            ask: None,
+            dialogs_in: lead,
             selected: None,
             busy: HashSet::new(),
             placed: HashMap::new(),
@@ -1137,7 +1151,6 @@ impl WindowState {
             title: String::new(),
             allow_close: false,
             closing: None,
-            ask: None,
             nets: NetsPanel::default(),
             sim: SimPanel::default(),
             parts: Default::default(),
@@ -1283,8 +1296,16 @@ impl WindowCtx<'_> {
         Ok(before.difference(&nets(doc)).count())
     }
 
+    /// A message in the status bar of the project's window with the keyboard (else
+    /// the lead's): work done here for another window reports there.
     fn set_status(&mut self, msg: impl Into<String>) {
-        self.win.status = Some((msg.into(), Instant::now()));
+        let status = Some((msg.into(), Instant::now()));
+        let to = self.dialog_window();
+        if to == self.win.id {
+            self.win.status = status;
+        } else {
+            self.for_window(to, Box::new(move |a| a.win.status = status));
+        }
     }
 
     fn busy(&self) -> bool {
@@ -1826,11 +1847,44 @@ impl WindowCtx<'_> {
 
     /// Show a modal question dialog, cancelling any open one first so its callback can
     /// clean up (e.g. an agent reply or close flow).
+    /// It shows in the project's window with the keyboard (else its lead) and is
+    /// answered here.
     fn show_ask(&mut self, prompt: crate::ask::Prompt<OnAsk>) {
-        if let Some(prev) = self.win.ask.take() {
-            (prev.into_callback())(self, crate::ask::Answer::Cancel);
+        if let Some(prev) = self.proj.ask.take() {
+            self.answer_ask(prev, crate::ask::Answer::Cancel);
         }
-        self.win.ask = Some(prompt);
+        self.place_dialogs();
+        self.proj.ask = Some(Ask { from: self.win.id, prompt });
+    }
+
+    /// Runs `ask`'s callback with `answer` in the window that asked.
+    fn answer_ask(&mut self, ask: Ask, answer: crate::ask::Answer) {
+        let callback = ask.prompt.into_callback();
+        if ask.from == self.win.id {
+            callback(self, answer);
+        } else {
+            self.for_window(ask.from, Box::new(move |a| callback(a, answer)));
+        }
+    }
+
+    /// The window for a dialog or message of the project: the project's window with
+    /// the keyboard, else its lead.
+    fn dialog_window(&self) -> egui::ViewportId {
+        let focused = self.app.focused;
+        if focused == self.win.id || self.proj.windows.iter().any(|(id, _)| *id == focused) {
+            focused
+        } else {
+            self.proj.lead
+        }
+    }
+
+    /// A project dialog opens: unless one shows already, they show in the window
+    /// [`Self::dialog_window`] picks (and stay there while open).
+    fn place_dialogs(&mut self) {
+        if self.proj.ask.is_none() && self.proj.import_report.is_none() {
+            self.proj.dialogs_in = self.dialog_window();
+            self.app.egui_ctx.request_repaint_of(self.proj.dialogs_in);
+        }
     }
 
     fn ask_confirm(
@@ -2060,7 +2114,7 @@ impl WindowCtx<'_> {
         match result {
             Ok(export) => {
                 self.set_status(format!("Exported {}", dir.join(main).display()));
-                self.proj.import_report = Some(ImportReport {
+                self.show_report(ImportReport {
                     title: "Exported to KiCad".into(),
                     summary: Some(format!("{} files written to {}.", export.files.len(), dir.display())),
                     errors: Vec::new(),
@@ -2070,7 +2124,7 @@ impl WindowCtx<'_> {
             }
             Err(e) => {
                 self.set_status(format!("KiCad export failed: {e}"));
-                self.proj.import_report = Some(ImportReport {
+                self.show_report(ImportReport {
                     title: "KiCad export failed".into(),
                     summary: None,
                     errors: vec![e],
@@ -2085,7 +2139,7 @@ impl WindowCtx<'_> {
     fn open_import(&mut self, path: &std::path::Path, import: kicad::ProjectImport) {
         self.replace_document(DocCore::new(import.project));
         self.set_status(format!("Imported {} (not saved yet)", path.display()));
-        self.proj.import_report = Some(ImportReport::new(path, import.report));
+        self.show_report(ImportReport::new(path, import.report));
     }
 
     /// An agent's project import: replaces the project unless the user cancels.
@@ -2111,6 +2165,12 @@ impl WindowCtx<'_> {
                 }
             }),
         ));
+    }
+
+    /// Shows `report` (an import's) in the project's dialog window.
+    fn show_report(&mut self, report: ImportReport) {
+        self.place_dialogs();
+        self.proj.import_report = Some(report);
     }
 
     /// The report of the last KiCad project or parts import.
@@ -3238,7 +3298,7 @@ impl WindowCtx<'_> {
                     "LCSC" => self.win.kicad.lcsc.finish(),
                     _ => self.win.kicad.finish(),
                 }
-                self.proj.import_report = Some(ImportReport::parts(source, &imported, &name, added, replaced));
+                self.show_report(ImportReport::parts(source, &imported, &name, added, replaced));
                 self.set_status(format!("Imported from {source} into {name}"));
                 let first = (imported.parts.first().map(|p| Open::Part(p.id)))
                     .or(imported.symbols.first().map(|s| Open::Item(Item::Symbol(s.id))))
@@ -3248,7 +3308,7 @@ impl WindowCtx<'_> {
                     None => self.show_library_node(key),
                 }
             }
-            Err(e) => self.proj.import_report = Some(ImportReport::failed(source, e)),
+            Err(e) => self.show_report(ImportReport::failed(source, e)),
         }
     }
 
@@ -4495,7 +4555,7 @@ impl WindowCtx<'_> {
     /// in another window, it would wait for its next frame (a pointer moving in).
     fn show_settings(&mut self, page: Option<SettingsPage>) {
         self.app.settings_win.show(page, &mut self.app.settings);
-        let lead = self.proj.lead;
+        let lead = self.dialog_window();
         let ctx = &self.app.egui_ctx;
         if lead != self.win.id {
             ctx.send_viewport_cmd_to(lead, egui::ViewportCommand::Minimized(false));
@@ -6190,7 +6250,7 @@ impl WindowCtx<'_> {
         if !ctx.input(|i| i.focused) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
-        if self.win.closing.is_some() && (self.win.ask.is_some() || self.win.file_dialog.is_open()) {
+        if self.win.closing.is_some() && (self.proj.ask.is_some() || self.win.file_dialog.is_open()) {
             return false;
         }
         self.ask_close();
@@ -6261,7 +6321,9 @@ impl WindowCtx<'_> {
             ),
         };
         self.win.closing = Some(CloseFlow { to_save: Default::default() });
+        // In the window closing, wherever the keyboard is.
         self.show_ask(prompt);
+        self.proj.dialogs_in = self.win.id;
     }
 
     /// Advance an in-progress window close: save the next item the user chose (through
@@ -6292,9 +6354,12 @@ impl WindowCtx<'_> {
     }
 
     fn ask_ui(&mut self, ctx: &egui::Context) {
-        let Some(answer) = self.win.ask.as_mut().and_then(|p| p.ui(ctx)) else { return };
-        let prompt = self.win.ask.take().unwrap();
-        (prompt.into_callback())(self, answer);
+        if self.proj.dialogs_in != self.win.id {
+            return;
+        }
+        let Some(answer) = self.proj.ask.as_mut().and_then(|a| a.prompt.ui(ctx)) else { return };
+        let ask = self.proj.ask.take().expect("answered above");
+        self.answer_ask(ask, answer);
     }
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
@@ -7592,6 +7657,20 @@ impl PcbApp {
                 app.egui_ctx.request_repaint_of(*to);
             }
         }
+        // So do commands for such a window, and the project's dialogs shown there (the
+        // swap gives the lead another id too).
+        for proj in projects.iter_mut() {
+            for (to, _) in &mut proj.window_cmds {
+                if !open(to) {
+                    *to = proj.lead;
+                    app.egui_ctx.request_repaint_of(*to);
+                }
+            }
+            if !open(&proj.dialogs_in) {
+                proj.dialogs_in = proj.lead;
+                app.egui_ctx.request_repaint_of(proj.lead);
+            }
+        }
         app.pointer_filters.retain(|id, _| open(id));
         app.window_pos.retain(|id, _| open(id));
         app.open_projects = projects
@@ -8079,11 +8158,17 @@ impl WindowCtx<'_> {
         self.win.id == egui::ViewportId::ROOT
     }
 
-    /// `cmd` is the lead's to carry out (what replaces or saves the project, the
-    /// settings, quitting): it runs in the lead's next frame.
+    /// `cmd` is the lead's to carry out (what replaces or saves the project,
+    /// quitting): it runs in the lead's next frame.
     fn for_lead(&mut self, cmd: Then) {
-        self.proj.lead_cmds.push(cmd);
-        self.app.egui_ctx.request_repaint_of(self.proj.lead);
+        self.for_window(self.proj.lead, cmd);
+    }
+
+    /// `cmd` runs in the next frame of the project's window `window` (the lead's if that
+    /// closes first).
+    fn for_window(&mut self, window: egui::ViewportId, cmd: Then) {
+        self.proj.window_cmds.push((window, cmd));
+        self.app.egui_ctx.request_repaint_of(window);
     }
 
     /// What the windows show of the shared state: the project and its derived state,
@@ -8185,7 +8270,7 @@ impl WindowCtx<'_> {
         let modal = self.win.name_prompt.is_some()
             || self.win.sheet_picker.is_some()
             || self.win.about.is_some()
-            || self.win.ask.is_some();
+            || (self.proj.ask.is_some() && self.proj.dialogs_in == self.win.id);
         if !modal && !ctx.egui_wants_keyboard_input() && self.editing().is_some() {
             self.text_edit_input(&ctx);
         }
@@ -8194,10 +8279,11 @@ impl WindowCtx<'_> {
                 self.run_action(action);
             }
         }
-        if lead {
-            for cmd in std::mem::take(&mut self.proj.lead_cmds) {
-                cmd(self);
-            }
+        let (mine, others) =
+            std::mem::take(&mut self.proj.window_cmds).into_iter().partition(|(to, _)| *to == self.win.id);
+        self.proj.window_cmds = others;
+        for (_, cmd) in mine {
+            cmd(self);
         }
         if self.app.focused == self.win.id {
             for cmd in std::mem::take(&mut self.app.menu_cmds) {
@@ -8566,19 +8652,21 @@ impl WindowCtx<'_> {
         self.name_prompt_ui(&ctx);
         self.sheet_picker_ui(&ctx);
         self.rename_ui(&ctx);
-        let (lead, first) = (self.lead(), self.first());
+        let first = self.first();
         if self.app.settings_in == self.win.id {
             self.settings_window(&ctx);
         }
         self.recovery_ui(&ctx);
-        if lead {
+        if self.proj.dialogs_in == self.win.id {
             self.import_report_ui(&ctx);
+        }
+        {
             // A dialog that another window of the project asked for (open, save, the
             // settings) shows here: this window comes to the front, or it is missed.
-            let dialog = self.win.ask.is_some()
+            let here = self.proj.dialogs_in == self.win.id;
+            let dialog = (here && (self.proj.ask.is_some() || self.proj.import_report.is_some()))
                 || self.win.name_prompt.is_some()
-                || (self.app.settings_in == self.win.id && self.app.settings_win.open)
-                || self.proj.import_report.is_some();
+                || (self.app.settings_in == self.win.id && self.app.settings_win.open);
             if dialog && !self.win.dialog_shown && self.app.focused != self.win.id {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
