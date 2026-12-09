@@ -34,8 +34,9 @@ tabs, panels, tools and zoom, and the project remembers its windows: they open a
 with it, where they were. Closing such a window closes its tabs; opening them again
 from the Project panel shows them in the window you do it in. Opening another project,
 saving and exporting are carried out by the project's main window (its first),
-whichever window the command comes from; the main window closes the others when it
-closes or opens another project. Not in the browser.
+whichever window the command comes from, but their questions and messages show in the
+window you're in; the main window closes the others when it closes or opens another
+project. Not in the browser.
 
 You can also drag a tab out of its window. Dropped onto another window of the project,
 it joins the tab group under the pointer (that window outlines the group while you
