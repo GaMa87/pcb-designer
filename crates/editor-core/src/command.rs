@@ -1672,7 +1672,7 @@ fn place_part(
     let sheet = resolve_sheet(tx, sheet)?;
     let component = new_component(tx.project(), part_id, variant, refdes, value, false)?;
     let symbol = SymbolInstance { id: Id::new(), sheet, component: component.id, unit: 0, pos, rotation, mirror };
-    // Multi-unit parts: only unit 0 is placed for now (see PLAN.md).
+    // Multi-unit parts: this places unit 0 only.
     tx.insert(Object::Component(component))?;
     insert_symbol(tx, symbol)
 }

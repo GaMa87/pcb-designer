@@ -4,9 +4,10 @@ PCB Designer: a schematic, PCB and part editor in Rust (egui + wgpu). Projects a
 of JSON files, and an MCP server lets agents edit the open project.
 
 - Requirements: [pcb-designer.md](pcb-designer.md).
-- Decisions, the design of each area with its gotchas, and the Later list:
-  [PLAN.md](PLAN.md). Read its section on the area you're touching before changing a
-  design decision.
+- Decisions, the design of each area with its gotchas, and what's planned:
+  [design/](design/README.md), a file per area, each ending with its **Later** list
+  (what spans areas is in `design/README.md`). Read the file of the area you're touching
+  before changing a design decision.
 - User documentation, a file per area: [docs/](docs/README.md), also published as a
   website (mdBook): a new file goes into `docs/SUMMARY.md` (the sidebar) as well. The top-level
   README.md stays short: overview, links to the docs, install, build, license.
@@ -27,10 +28,10 @@ Work on the branch that is checked out (often `main`); don't create branches.
    Windows once main is pushed (`.github/workflows/ci.yml`); keep code portable.
 3. For anything visible, look at it in a real-window screenshot (see below): both themes,
    and `--side-by-side` when layout is involved.
-4. Update PLAN.md. It is a reference, not a changelog (the commit message says what
-   changed). Update the section of the area you touched with the current design and the
-   gotchas a later change needs to know, keeping it short. Add what you defer to
-   **Later**, and remove what you finished from it. When users see the change, update
+4. Update `design/`. It is a reference, not a changelog (the commit message says what
+   changed). Update the file of the area you touched with the current design and the
+   gotchas a later change needs to know, keeping it short. Add what you defer to its
+   **Later** list, and remove what you finished from it. When users see the change, update
    the matching file in `docs/` too (how to use it, not how it's built).
 5. Commit on the current branch with a message like `M9: copper zones …` or `GUI:
    floating icon tool bars …`. End it with the attribution trailer.
@@ -115,7 +116,7 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
   joins), in `currentColor` only, faint parts with an opacity; `paint` tints it.
 - **Built-in library part:** generated families live in `model/src/builtin/generate/`;
   run `cargo run -p model --example gen_builtin` after a change. Hand-made parts: `…
-  -- edit FILE`, draw them in the app or through MCP, then `… -- take FILE` (PLAN.md,
+  -- edit FILE`, draw them in the app or through MCP, then `… -- take FILE` (`design/libraries.md`,
   "Built-in library"). Look at them with `cargo run -p mcp --example render_builtin --
   OUT PREFIX…`.
 - **Colours:** canvas palettes live in `view/src/style.rs` (`DARK`, `LIGHT`) and chrome
@@ -135,7 +136,7 @@ Dependency direction: `model` → `editor-core` → `view` → `session` → `mc
 - **GPU canvases** are paint callbacks that egui can't clip. Rounded corners are masked
   afterwards (`theme::round_corners`).
 - **File dialogs:** never call a blocking `rfd::FileDialog` (it can crash winit on
-  macOS); use `file_dialog::Dialog` (PLAN.md, "Native file dialogs").
+  macOS); use `file_dialog::Dialog` (`design/app.md`, "Native file dialogs").
 - **Buttons:** `ui.button`, not `small_button` (it looks squashed next to our fields);
   only the keyboard settings' shortcut chips are small. Menus draw buttons without a
   background: a menu that wants real buttons draws them with the global style
@@ -199,7 +200,7 @@ sips -c H W --cropOffset Y X /tmp/shots/x.png --out crop.png  # close-up of the 
   - `ui-click` on menus is unreliable.
   - `PCB_DESIGNER_FRAME_STATS=1` prints each window's frame times when a `--screenshot`
     run ends (with `--release --stress N --no-vsync`: what a change costs per frame).
-- The browser build (PLAN.md, "Web"): `cd crates/app && trunk build --release`, serve
+- The browser build (`design/web.md`): `cd crates/app && trunk build --release`, serve
   `target/web/` (`python3 -m http.server -d target/web 8765`), then `node
   crates/app/web-shot.mjs http://127.0.0.1:8765/ OUT.png "click X,Y; drag X,Y X2,Y2;
   key r; wait MS; shot F.png; eval JS"` (headless Chrome, CSS pixels; prints the

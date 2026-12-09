@@ -1,6 +1,6 @@
 //! What one open project is, without a GUI: between the editing core and the shells (the
 //! app's windows, the MCP host without one). It grows by taking over what the shells
-//! each held a copy of; see PLAN.md, "Session (`session`)".
+//! each held a copy of; see design/session.md.
 
 pub mod background;
 pub mod imports;
