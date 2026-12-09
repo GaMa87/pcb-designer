@@ -643,8 +643,8 @@ things to do **later**.
   that reaches is taken; otherwise the leg stops short on the first walk as before
   (binary search). Gotcha: a line's ends never move, so a dangling track whose end lies
   in the head's hull can't be pushed and gets hugged.
-- **Drag with shove**: `DocCore::drag_shove` (the app sets it each frame from the Route
-  tool's mode: Shove only) makes a board drag of tracks and vias only
+- **Drag with shove**: `ViewSet::drag_shove` (per window: the app sets it each frame
+  from that window's Route tool mode, Shove only) makes a board drag of tracks and vias only
   (`ProjectTarget::edit`, `Move` in an undo group) run `DocCore::move_shoving`: the
   `Move`, then `router::shove_moved` with the tracks and vias the move changed (its
   ChangeSet, so the band's neighbours push too) as the head, against the connectivity
@@ -1428,6 +1428,10 @@ User-facing behaviour is in [docs/simulation.md](docs/simulation.md); what's ahe
 
 ## Views and editing (`view`)
 
+- A new object kind: the matches that every kind passes through list all kinds (no
+  `_ =>`), so the compiler names them: `View::draw_object`, `hits`, `Area::of`,
+  `outline_segments` (`view.rs`), `handles::handles`, `describe`, and `multi.rs`'s
+  `text_of` / `shape_of` (its property tables, `(Prop, Object)` pairs, stay open-ended).
 - `View` draws one schematic sheet or the board into a `Scene` incrementally; overlays
   (selection, hover, highlights, DRC markers) are separate items. A view is identified
   by `ViewId` (`Sheet(id)` or `Board`); `draw_object` skips objects of other sheets, so
@@ -3352,9 +3356,7 @@ defers.
   - What is the process's stays the process's: the display unit (`units::UNIT`),
     `kicad_import::LCSC_ON`, the colour settings (`theme::set_styles`). Don't give
     these a meaning per window or per project.
-  - `DocCore::drag_shove` is a tool setting kept on the core (the last window drawn
-    sets it each frame); make it an argument of the move. One route preview per core:
-    a second window starting to route drops the first's.
+  - One route preview per core: a second window starting to route drops the first's.
   - One process: a crash takes every open project down (separate processes isolated
     them); recovery copies are per project.
 - Structure, from the architecture review (none of it changes what the app does,
@@ -3371,10 +3373,6 @@ defers.
     copper texts and images are bounding boxes for DRC and connectivity while Gerber
     writes their outlines (`copper::text_box`, `drawing_copper`); the copper builder
     can take the glyph outlines from `font` now.
-  - Matches over `Object` / `ObjectId` that end in `_ =>` for "not this kind"
-    (`view.rs`: `draw_object`, `hits`, `Area::of`, `outline_segments`; `handles.rs`;
-    `describe.rs`; `multi.rs`): made exhaustive, the compiler lists the sites for a new
-    kind.
   - Text, Image, Draw and Measure once, by target, for the three placers ("Canvas
     tools"): the state machines (`Drawing`, `Measure`, `ImagePlacing`) are shared
     already; what repeats is turning their result into the editor's object and ghost.

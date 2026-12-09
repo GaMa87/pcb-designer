@@ -276,7 +276,29 @@ pub fn handles(o: &Object) -> Vec<Handle> {
         Object::SchGraphic(g) => shape_handles(&g.shape),
         Object::BoardImage(i) => image_handles(&i.at),
         Object::SchImage(i) => image_handles(&i.at),
-        _ => rings(o).map(|r| ring_handles(&r)).unwrap_or_default(),
+        Object::Zone(_) | Object::Keepout(_) => rings(o).map(|r| ring_handles(&r)).unwrap_or_default(),
+        // Moved whole, or edited with their own grips (wires' ends, tracks' bends).
+        Object::Sheet(_)
+        | Object::Component(_)
+        | Object::Symbol(_)
+        | Object::Wire(_)
+        | Object::BusWire(_)
+        | Object::BusEntry(_)
+        | Object::Junction(_)
+        | Object::NoConnect(_)
+        | Object::PowerFlag(_)
+        | Object::Label(_)
+        | Object::SchText(_)
+        | Object::SymbolField(_)
+        | Object::Footprint(_)
+        | Object::FootprintField(_)
+        | Object::Track(_)
+        | Object::Via(_)
+        | Object::BoardText(_)
+        | Object::LibSymbol(_)
+        | Object::LibFootprint(_)
+        | Object::LibPart(_)
+        | Object::Image(_) => Vec::new(),
     }
 }
 

@@ -59,9 +59,6 @@ pub struct DocCore {
     pub load_issues: Vec<String>,
     /// Tracks the router pushed aside for the leg being routed.
     route_preview: Option<RoutePreview>,
-    /// Dragging tracks and vias on the board pushes aside what's in the way (the Route
-    /// tool in Shove mode; the shell sets it).
-    pub drag_shove: bool,
     /// The copper before the drag (its undo group) that shoves.
     drag_base: Option<(u64, BoardConnectivity)>,
     /// The last change sets, the oldest first; `log_start` is the number of the first.
@@ -117,7 +114,6 @@ impl DocCore {
             read_only: None,
             load_issues: Vec::new(),
             route_preview: None,
-            drag_shove: false,
             drag_base: None,
             log: VecDeque::new(),
             log_start: 0,

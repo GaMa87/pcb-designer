@@ -1415,17 +1415,13 @@ impl View {
                 found.extend(score.map(|s| (s, id)));
                 continue;
             }
+            let line = |a, b, width: Coord| seg_dist(p, a, b) - width as f64 / 2.0;
             let score = match id {
-                ObjectId::Wire(w) => project.schematic.wires.get(w).map(|w| (w.a, w.b, WIRE_WIDTH)),
-                ObjectId::BusWire(w) => project.schematic.bus_wires.get(w).map(|w| (w.a, w.b, BUS_WIDTH)),
-                ObjectId::BusEntry(e) => project.schematic.bus_entries.get(e).map(|e| (e.pos, e.wire_end(), BUS_WIDTH)),
-                ObjectId::Track(t) => {
-                    project.board.tracks.get(t).filter(|t| t.mid.is_none()).map(|t| (t.a, t.b, t.width))
+                ObjectId::Wire(w) => project.schematic.wires.get(w).map(|w| line(w.a, w.b, WIRE_WIDTH)),
+                ObjectId::BusWire(w) => project.schematic.bus_wires.get(w).map(|w| line(w.a, w.b, BUS_WIDTH)),
+                ObjectId::BusEntry(e) => {
+                    project.schematic.bus_entries.get(e).map(|e| line(e.pos, e.wire_end(), BUS_WIDTH))
                 }
-                _ => None,
-            }
-            .map(|(a, b, width)| seg_dist(p, a, b) - width as f64 / 2.0)
-            .or_else(|| match id {
                 ObjectId::Junction(j) => {
                     project.schematic.junctions.get(j).map(|j| dist(p, j.pos) - JUNCTION_RADIUS as f64)
                 }
@@ -1439,16 +1435,37 @@ impl View {
                     seg_dist(p, f.pos, tip).min(dist(p, flag) - mm(0.7) as f64)
                 }),
                 ObjectId::Via(v) => project.board.vias.get(v).map(|v| dist(p, v.pos) - v.diameter as f64 / 2.0),
-                ObjectId::Track(t) => project.board.tracks.get(t).map(|t| {
-                    t.path(10_000).windows(2).map(|w| seg_dist(p, w[0], w[1])).fold(f64::MAX, f64::min)
-                        - t.width as f64 / 2.0
+                ObjectId::Track(t) => project.board.tracks.get(t).map(|t| match t.mid {
+                    None => line(t.a, t.b, t.width),
+                    Some(_) => {
+                        t.path(10_000).windows(2).map(|w| seg_dist(p, w[0], w[1])).fold(f64::MAX, f64::min)
+                            - t.width as f64 / 2.0
+                    }
                 }),
                 // Unfilled drawings (the board outline among them) by their line only;
                 // filled ones are areas.
                 ObjectId::BoardGraphic(g) => project.board.graphics.get(g).and_then(|g| stroke_dist(&g.shape, p)),
                 ObjectId::SchGraphic(g) => project.schematic.graphics.get(g).and_then(|g| stroke_dist(&g.shape, p)),
-                _ => None,
-            })
+                // By their bounding box (zones and keepouts are areas, above; library
+                // items and image files aren't on a canvas).
+                ObjectId::Sheet(_)
+                | ObjectId::Component(_)
+                | ObjectId::Symbol(_)
+                | ObjectId::Label(_)
+                | ObjectId::SchText(_)
+                | ObjectId::SymbolField(_)
+                | ObjectId::SchImage(_)
+                | ObjectId::Footprint(_)
+                | ObjectId::FootprintField(_)
+                | ObjectId::Zone(_)
+                | ObjectId::Keepout(_)
+                | ObjectId::BoardText(_)
+                | ObjectId::BoardImage(_)
+                | ObjectId::LibSymbol(_)
+                | ObjectId::LibFootprint(_)
+                | ObjectId::LibPart(_)
+                | ObjectId::Image(_) => None,
+            }
             .map(|d| (d <= tol as f64).then_some((bucket(0), d)))
             .unwrap_or_else(|| {
                 let b = self.index.bounds(id)?;
@@ -1704,7 +1721,45 @@ impl View {
                     }
                 })
                 .is_some(),
-            _ => false,
+            // No picture of their own (a component is its symbols and footprint), or in
+            // their own editors.
+            (
+                _,
+                ObjectId::Component(_)
+                | ObjectId::LibSymbol(_)
+                | ObjectId::LibFootprint(_)
+                | ObjectId::LibPart(_)
+                | ObjectId::Image(_),
+            ) => false,
+            // The other canvas's objects.
+            (
+                Layers::Sch(_),
+                ObjectId::Footprint(_)
+                | ObjectId::FootprintField(_)
+                | ObjectId::Track(_)
+                | ObjectId::Via(_)
+                | ObjectId::Zone(_)
+                | ObjectId::Keepout(_)
+                | ObjectId::BoardGraphic(_)
+                | ObjectId::BoardText(_)
+                | ObjectId::BoardImage(_),
+            )
+            | (
+                Layers::Board(_),
+                ObjectId::Sheet(_)
+                | ObjectId::Symbol(_)
+                | ObjectId::Wire(_)
+                | ObjectId::BusWire(_)
+                | ObjectId::BusEntry(_)
+                | ObjectId::Junction(_)
+                | ObjectId::NoConnect(_)
+                | ObjectId::PowerFlag(_)
+                | ObjectId::Label(_)
+                | ObjectId::SchText(_)
+                | ObjectId::SchGraphic(_)
+                | ObjectId::SymbolField(_)
+                | ObjectId::SchImage(_),
+            ) => false,
         }
     }
 }
@@ -1756,7 +1811,32 @@ impl Area {
                 &Shape::Circle { center, radius, width, fill: true, .. } => Some(Area::Circle(center, radius, width)),
                 _ => None,
             },
-            _ => None,
+            // Not areas: their pictures are lines, points or boxes (filled schematic
+            // drawings too: the schematic has no areas).
+            ObjectId::Sheet(_)
+            | ObjectId::Component(_)
+            | ObjectId::Symbol(_)
+            | ObjectId::Wire(_)
+            | ObjectId::BusWire(_)
+            | ObjectId::BusEntry(_)
+            | ObjectId::Junction(_)
+            | ObjectId::NoConnect(_)
+            | ObjectId::PowerFlag(_)
+            | ObjectId::Label(_)
+            | ObjectId::SchText(_)
+            | ObjectId::SchGraphic(_)
+            | ObjectId::SymbolField(_)
+            | ObjectId::SchImage(_)
+            | ObjectId::Footprint(_)
+            | ObjectId::FootprintField(_)
+            | ObjectId::Track(_)
+            | ObjectId::Via(_)
+            | ObjectId::BoardText(_)
+            | ObjectId::BoardImage(_)
+            | ObjectId::LibSymbol(_)
+            | ObjectId::LibFootprint(_)
+            | ObjectId::LibPart(_)
+            | ObjectId::Image(_) => None,
         }
     }
 
@@ -1814,7 +1894,30 @@ fn outline_segments(project: &Project, id: ObjectId) -> Option<Vec<(Point, Point
             &Shape::Circle { center, radius, .. } => arc(center, radius, 0.0, 360.0),
             &Shape::Arc { center, radius, start, sweep, .. } => arc(center, radius, start.degrees(), sweep),
         }),
-        _ => None,
+        // A box takes these by their bounding box.
+        ObjectId::Sheet(_)
+        | ObjectId::Component(_)
+        | ObjectId::Symbol(_)
+        | ObjectId::Wire(_)
+        | ObjectId::BusWire(_)
+        | ObjectId::BusEntry(_)
+        | ObjectId::Junction(_)
+        | ObjectId::NoConnect(_)
+        | ObjectId::PowerFlag(_)
+        | ObjectId::Label(_)
+        | ObjectId::SchText(_)
+        | ObjectId::SymbolField(_)
+        | ObjectId::SchImage(_)
+        | ObjectId::Footprint(_)
+        | ObjectId::FootprintField(_)
+        | ObjectId::Track(_)
+        | ObjectId::Via(_)
+        | ObjectId::BoardText(_)
+        | ObjectId::BoardImage(_)
+        | ObjectId::LibSymbol(_)
+        | ObjectId::LibFootprint(_)
+        | ObjectId::LibPart(_)
+        | ObjectId::Image(_) => None,
     }
 }
 

@@ -206,13 +206,7 @@ fn get(object: &Object, prop: Prop) -> Option<Value> {
         (Prop::ViaDiameter, O::Via(v)) => Value::Length(v.diameter),
         (Prop::ViaDrill, O::Via(v)) => Value::Length(v.drill),
         (Prop::TextSize | Prop::TextBold, _) => {
-            let text = match object {
-                O::SchText(t) => &t.text,
-                O::BoardText(t) => &t.text,
-                O::SymbolField(f) => &f.text,
-                O::FootprintField(f) => &f.text,
-                _ => return None,
-            };
+            let text = text_of(object)?;
             if prop == Prop::TextSize { Value::Length(text.size) } else { Value::Flag(text.bold) }
         }
         (Prop::Visible, O::SymbolField(f)) => Value::Flag(!f.hidden),
@@ -257,13 +251,7 @@ fn set(object: &mut Object, prop: Prop, value: Value) {
         (Prop::ViaDiameter, O::Via(v), Value::Length(d)) => v.diameter = d.max(v.drill + RING),
         (Prop::ViaDrill, O::Via(v), Value::Length(d)) => v.drill = d.min(v.diameter - RING),
         (Prop::TextSize | Prop::TextBold, object, value) => {
-            let text = match object {
-                O::SchText(t) => &mut t.text,
-                O::BoardText(t) => &mut t.text,
-                O::SymbolField(f) => &mut f.text,
-                O::FootprintField(f) => &mut f.text,
-                _ => return,
-            };
+            let Some(text) = text_of_mut(object) else { return };
             match (prop, value) {
                 (Prop::TextSize, Value::Length(s)) => text.size = s,
                 (Prop::TextBold, Value::Flag(b)) => text.bold = b,
@@ -479,12 +467,64 @@ pub fn set_elems(content: &mut Content, elems: &[Elem], prop: Prop, value: Value
     *content != before
 }
 
+/// Lists the kinds without a text or shape of their own (the selection edits those).
+macro_rules! no_text_or_shape {
+    () => {
+        Object::Sheet(_)
+            | Object::Component(_)
+            | Object::Symbol(_)
+            | Object::Wire(_)
+            | Object::BusWire(_)
+            | Object::BusEntry(_)
+            | Object::Junction(_)
+            | Object::NoConnect(_)
+            | Object::PowerFlag(_)
+            | Object::Label(_)
+            | Object::SchImage(_)
+            | Object::Footprint(_)
+            | Object::Track(_)
+            | Object::Via(_)
+            | Object::Zone(_)
+            | Object::Keepout(_)
+            | Object::BoardImage(_)
+            | Object::LibSymbol(_)
+            | Object::LibFootprint(_)
+            | Object::LibPart(_)
+            | Object::Image(_)
+    };
+}
+
+/// A text's text (free texts, reference and value texts; a label's name isn't one).
+fn text_of(object: &Object) -> Option<&Text> {
+    match object {
+        Object::SchText(t) => Some(&t.text),
+        Object::BoardText(t) => Some(&t.text),
+        Object::SymbolField(f) => Some(&f.text),
+        Object::FootprintField(f) => Some(&f.text),
+        no_text_or_shape!() | Object::SchGraphic(_) | Object::BoardGraphic(_) => None,
+    }
+}
+
+fn text_of_mut(object: &mut Object) -> Option<&mut Text> {
+    match object {
+        Object::SchText(t) => Some(&mut t.text),
+        Object::BoardText(t) => Some(&mut t.text),
+        Object::SymbolField(f) => Some(&mut f.text),
+        Object::FootprintField(f) => Some(&mut f.text),
+        no_text_or_shape!() | Object::SchGraphic(_) | Object::BoardGraphic(_) => None,
+    }
+}
+
 /// A drawing's shape (schematic and board drawings).
 fn shape_of(object: &Object) -> Option<&Shape> {
     match object {
         Object::SchGraphic(g) => Some(&g.shape),
         Object::BoardGraphic(g) => Some(&g.shape),
-        _ => None,
+        no_text_or_shape!()
+        | Object::SchText(_)
+        | Object::BoardText(_)
+        | Object::SymbolField(_)
+        | Object::FootprintField(_) => None,
     }
 }
 
@@ -492,7 +532,11 @@ fn shape_of_mut(object: &mut Object) -> Option<&mut Shape> {
     match object {
         Object::SchGraphic(g) => Some(&mut g.shape),
         Object::BoardGraphic(g) => Some(&mut g.shape),
-        _ => None,
+        no_text_or_shape!()
+        | Object::SchText(_)
+        | Object::BoardText(_)
+        | Object::SymbolField(_)
+        | Object::FootprintField(_) => None,
     }
 }
 

@@ -613,7 +613,7 @@ fn shove_board(locked: bool) -> (Document, Vec<Track>, Id) {
     let middle = leg[1].id;
     let objects = std::iter::once(&wall).chain(&leg).cloned().map(Object::Track).collect();
     doc.execute(Command::Insert { objects }).unwrap();
-    doc.core.drag_shove = true;
+    doc.parts().1.drag_shove = true;
     let before = doc.project().board.tracks.iter().cloned().collect();
     (doc, before, middle)
 }

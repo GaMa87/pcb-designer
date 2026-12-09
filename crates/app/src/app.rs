@@ -6838,7 +6838,7 @@ impl<'a> TreeBehavior<'a> {
             doc.drop_route_preview();
         }
         // Dragging tracks and vias follows the Route tool's mode.
-        doc.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
+        views.drag_shove = self.pcb.settings.route_mode == view::pcb_tools::RouteMode::Shove;
         let pane = self.panes.get(view);
         // The text being edited takes presses on it; a press elsewhere commits it.
         let pointer = response.hover_pos().map(|p| {

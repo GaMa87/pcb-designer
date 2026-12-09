@@ -35,6 +35,9 @@ pub struct ViewSet {
     /// The settings the views' colours come from ([`ViewSet::restyle`]): the sheets
     /// draw in the schematic editor's style, the board in the PCB editor's.
     styles: Styles,
+    /// Dragging tracks and vias on the board pushes aside what's in the way (the Route
+    /// tool in Shove mode: each window's own; the shell sets it).
+    pub drag_shove: bool,
 }
 
 /// The drawn views of a [`ViewSet`], and how far they have followed the core.
@@ -131,6 +134,7 @@ impl ViewSet {
             text_edit: None,
             sim: SimOverlay::default(),
             styles: Styles::default(),
+            drag_shove: false,
         }
     }
 
@@ -503,7 +507,7 @@ impl Target for ProjectTarget<'_> {
         let keep = !carry;
         match edit {
             Edit::Move { ids, delta } => match group {
-                Some(g) if keep && self.view.kind() == ViewKind::Board && self.core.drag_shove && shoves(&ids) => {
+                Some(g) if keep && self.view.kind() == ViewKind::Board && self.views.drag_shove && shoves(&ids) => {
                     let r = self.core.move_shoving(ids, delta, g);
                     self.views.sync(self.core);
                     r?
