@@ -3,7 +3,6 @@
 PCB Designer: a schematic, PCB and part editor in Rust (egui + wgpu). Projects are folders
 of JSON files, and an MCP server lets agents edit the open project.
 
-- Requirements: [pcb-designer.md](pcb-designer.md).
 - Decisions, the design of each area with its gotchas, and what's planned:
   [design/](design/README.md), a file per area, each ending with its **Later** list
   (what spans areas is in `design/README.md`). Read the file of the area you're touching
@@ -14,7 +13,7 @@ of JSON files, and an MCP server lets agents edit the open project.
 
 ## Workflow
 
-Each change (a milestone or a refinement) runs through these steps:
+Each change runs through these steps:
 
 Work on the branch that is checked out (often `main`); don't create branches.
 
@@ -33,10 +32,10 @@ Work on the branch that is checked out (often `main`); don't create branches.
    gotchas a later change needs to know, keeping it short. Add what you defer to its
    **Later** list, and remove what you finished from it. When users see the change, update
    the matching file in `docs/` too (how to use it, not how it's built).
-5. Commit on the current branch with a message like `M9: copper zones …` or `GUI:
-   floating icon tool bars …`. End it with the attribution trailer.
+5. Commit on the current branch with a message like `Board: copper zones …` or
+   `GUI: floating icon tool bars …`. End it with the attribution trailer.
 6. Don't push: the user tries changes out first, and pushes to `origin` (public GitHub
-   repo `fabmax/pcb-designer`) or asks for it. Then carry on with the next milestone
+   repo `fabmax/pcb-designer`) or asks for it. Then carry on with the next task
    without asking.
 
 Saved projects and libraries stay loadable: the project is in use. A format change that

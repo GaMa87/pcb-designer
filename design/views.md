@@ -302,6 +302,23 @@
   keeps the amplifier ERC and DRC clean and, with ngspice, checks its bias (OUT ≈ 6.6 V),
   gain (≈ 12 dB at 1 kHz) and distortion. Look at the board with
   `render_board --example amp`.
+- **Properties of several objects** (`view::multi`; the panel is the app's
+  `properties.rs`): `shared` lists the `Prop`s every selected object has (a getter per
+  `(Prop, Object)`), with the value when all agree; `set_all` sets one on all of them as
+  a single `Update`. Positions are deliberately not a `Prop`. Reference and value texts
+  whose owner is selected too are skipped (else a part and its text would share
+  nothing). Via sizes keep a 0.05 mm ring per via; rotation is disabled when a selected
+  footprint is locked. Drawings (`shape_get` / `shape_set`): `Width` (shared with
+  tracks; the rules' minimum only with a track), `Layer` (any but the outline; outline
+  drawings have none), `Filled` (rect, circle, polygon), `Dashed` (unfilled ones),
+  `DashLength` / `GapLength` (dashed ones). The summary names kinds with `kind_name`.
+  Library elements use the same `Prop` / `Value` (`shared_elems`, `set_elems` on an
+  item's `Content`): pins (`PinType`, `PinLength`, `ShowPinName`, `ShowPadName`), pads
+  (`PadShape` / `PadType` as kinds without parameters: a new rounded rectangle gets
+  ratio 0.25, a new hole the single pad form's drill; `CornerRatio`, sizes and drills as
+  separate widths and heights, `Back` only for SMD, `Rotation`), footprint drawings and
+  texts (`FootprintLayer`, `Back`); the schematic and board panel ignores library
+  values.
 
 ## Later
 

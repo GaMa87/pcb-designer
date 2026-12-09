@@ -1,9 +1,8 @@
 # PCB Designer – design notes
 
-Requirements are in [pcb-designer.md](../pcb-designer.md), user documentation in
-[docs/](../docs/README.md). These files hold the decisions, the current design of each area
-with the gotchas a change needs to know, the planned **next milestones**, and the things
-to do **later**: each area's at the end of its file, what spans areas here.
+User documentation is in [docs/](../docs/README.md). These files hold the decisions, the
+current design of each area with the gotchas a change needs to know, and the things to do
+**later**: each area's at the end of its file, what spans areas here.
 
 ## Areas
 

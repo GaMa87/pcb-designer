@@ -4,8 +4,7 @@ PCB Designer is a Cargo workspace of crates; the dependency order, the invariant
 workflow for changes are in
 [AGENTS.md](https://github.com/fabmax/pcb-designer/blob/main/AGENTS.md), and the design
 of each area with its gotchas, plus what's planned, in
-[design/](https://github.com/fabmax/pcb-designer/blob/main/design/README.md). Requirements are in
-[pcb-designer.md](https://github.com/fabmax/pcb-designer/blob/main/pcb-designer.md).
+[design/](https://github.com/fabmax/pcb-designer/blob/main/design/README.md).
 
 ## Building and testing
 
