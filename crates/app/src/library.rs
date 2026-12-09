@@ -953,7 +953,8 @@ impl ItemEditor<'_> {
             matches!(e, Elem::Graphic(i) if content.and_then(|c| graphic(c, *i)).is_some_and(|g| matches!(g, Shape::Rect { .. })))
         });
         let array = matches!(self.tab.it.selection.as_slice(), [Elem::Pad(_) | Elem::Pin(_)]);
-        let entries = crate::menu::canvas_menu(keymap, crate::menu::CanvasKind::Part, selected, false, rect, array);
+        let entries =
+            crate::menu::canvas_menu(keymap, crate::menu::CanvasKind::Part, selected, false, rect, array, false);
         response.context_menu(|ui| {
             if let Some(crate::menu::Cmd::Action(a)) = crate::menu::entries_menu_ui(ui, &entries) {
                 self.tab.picked = Some(a);

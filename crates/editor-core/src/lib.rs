@@ -25,6 +25,7 @@ pub mod route_check;
 pub mod router;
 mod rubber_band;
 mod segment_tidy;
+pub mod straighten;
 mod sync;
 pub mod thin;
 mod track_band;
@@ -33,7 +34,7 @@ mod union_find;
 pub mod zones;
 
 pub use command::Command;
-pub use doc::{DocCore, DrcReport, new_group};
+pub use doc::{DocCore, DrcReport, StraightenOutcome, new_group};
 pub use editor::{Batch, BatchError, Editor};
 pub use transaction::{Change, ChangeSet};
 

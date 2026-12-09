@@ -34,6 +34,12 @@ pub fn toolbar(
     let copper = [
         b(PcbTool::Route, Icon::Route, "Route tracks from pad to pad on the active layer.", Action::PcbRoute),
         b(PcbTool::Via, Icon::Via, "Place a via between the copper layers.", Action::PcbVia),
+        b(
+            PcbTool::Straighten,
+            Icon::Straighten,
+            "Straighten and clean up tracks: click a track, or drag a box over several.",
+            Action::ToolStraighten,
+        ),
     ];
     let board = [
         b(PcbTool::Outline, Icon::Outline, "Draw the board outline.", Action::PcbOutline),
@@ -289,6 +295,27 @@ pub fn settings(ui: &mut egui::Ui, pcb: &mut PcbPlacer, doc: &DocCore) {
                 } else {
                     "Through vias connect all copper layers. Sizes come from the design rules."
                 }).to_string());
+        }
+        PcbTool::Straighten => {
+            grid(ui, "pcb_tool", |ui| {
+                fields::check_row(ui, "Remove stubs", &mut s.straighten.remove_stubs).on_hover_text(
+                    "Delete dead-end branch stubs attached at one end and open at the other. \
+                     Turn off to keep intentional stubs (e.g. reaching into a copper zone).",
+                );
+                fields::check_row(ui, "Remove loops", &mut s.straighten.remove_loops).on_hover_text(
+                    "Delete parallel bypass tracks when another same-layer path already connects the same endpoints.",
+                );
+                fields::check_row(ui, "Chamfer 90° corners", &mut s.straighten.chamfer_corners).on_hover_text(
+                    "Bevel square 90° corners to 45° where clearances allow, matching parallel bus spacing.",
+                );
+            });
+            help = Some(
+                "Click a track to straighten its run, or drag a box over several (hold Alt for tracks \
+                 touching the box): the proposal stays up, click a run to leave it out, Enter \
+                 straightens the rest. Keeps clearances intact and snaps off-centre \
+                 pad and via entries."
+                    .to_string(),
+            );
         }
         PcbTool::Text => {
             grid(ui, "pcb_tool", |ui| {

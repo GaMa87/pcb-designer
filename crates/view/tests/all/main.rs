@@ -26,6 +26,7 @@ mod saved_files;
 mod sch_tools;
 mod sheets;
 mod sim_overlay;
+mod straighten;
 mod text_edit;
 mod theme;
 mod view_set;

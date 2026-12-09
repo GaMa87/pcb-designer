@@ -14,4 +14,5 @@ mod routing;
 mod sheets_clip;
 mod simulation;
 mod stdio;
+mod straighten;
 mod texts;

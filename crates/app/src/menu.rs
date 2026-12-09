@@ -227,6 +227,7 @@ pub fn menus(s: &MenuState) -> Vec<Menu> {
     }
     edit.extend([
         Entry::Separator,
+        action("Straighten connection", Action::Straighten, true),
         action("Move to sheet…", Action::MoveToSheet, s.move_to_sheet),
         action("Create array…", Action::CreateArray, true),
         action("Round track corners", Action::RoundCorners, true),
@@ -365,7 +366,8 @@ pub enum CanvasKind {
 }
 
 /// The context menu of a canvas: `rect`: a rectangle is selected (Convert to polygon),
-/// `array`: one pad or pin is (Create array…).
+/// `array`: one pad or pin is (Create array…), `connection`: a wire, bus or track is
+/// (Straighten connection).
 pub fn canvas_menu(
     keymap: &Keymap,
     kind: CanvasKind,
@@ -373,6 +375,7 @@ pub fn canvas_menu(
     move_to_sheet: bool,
     rect: bool,
     array: bool,
+    connection: bool,
 ) -> Vec<Entry> {
     let action = |a: Action, enabled: bool| Entry::Item {
         label: a.label().to_string(),
@@ -395,6 +398,9 @@ pub fn canvas_menu(
         action(if kind == CanvasKind::Board { Action::Flip } else { Action::Mirror }, selected),
         action(Action::Delete, selected),
     ]);
+    if connection {
+        out.extend([Entry::Separator, action(Action::Straighten, true)]);
+    }
     if kind == CanvasKind::Schematic {
         out.extend([Entry::Separator, action(Action::MoveToSheet, move_to_sheet)]);
     }

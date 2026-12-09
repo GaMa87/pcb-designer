@@ -601,6 +601,79 @@ pub fn show_grips<T>(ui: &egui::Ui, canvas: &Canvas, clip: egui::Rect, out: &vie
     }
 }
 
+/// Live preview of the Straighten tool: proposed new paths in accent blue with corner
+/// dots, and dangling stubs / redundant bypass loops to delete in dashed warning red
+/// with an `×` mark.
+pub fn draw_straighten_preview(
+    ui: &egui::Ui,
+    canvas: &Canvas,
+    clip: egui::Rect,
+    preview: &view::straighten_tool::StraightenPreview,
+) {
+    use egui::{Stroke, vec2};
+    if !preview.has_changes() {
+        return;
+    }
+    let painter = ui.painter_at(clip);
+    let accent = crate::theme::accent();
+    let warn = crate::theme::warn();
+    let screen = |p: model::Point| canvas.world_to_screen(p.to_mm());
+    let px_width = |w: model::Coord| -> f32 {
+        if w <= 0 { 4.0 } else { (w as f64 * 1e-6 * canvas.camera.zoom).clamp(3.0, 20.0) as f32 }
+    };
+
+    let quiet = crate::theme::text_dim();
+    for (i, &(a, b, w)) in preview.remove.iter().enumerate() {
+        let (sa, sb) = (screen(a), screen(b));
+        if preview.remove_group.get(i).is_some_and(|&g| preview.is_skipped(g)) {
+            painter.extend(egui::Shape::dashed_line(&[sa, sb], Stroke::new(1.5, quiet), 4.0, 4.0));
+            continue;
+        }
+        let halo = px_width(w) + 4.0;
+        painter.line_segment([sa, sb], Stroke::new(halo, warn.gamma_multiply(0.28)));
+        painter.extend(egui::Shape::dashed_line(&[sa, sb], Stroke::new(2.0, warn), 6.0, 4.0));
+        if sa.distance(sb) >= 10.0 {
+            let mid = sa + (sb - sa) * 0.5;
+            let cross = Stroke::new(1.8, warn);
+            painter.line_segment([mid - vec2(4.0, 4.0), mid + vec2(4.0, 4.0)], cross);
+            painter.line_segment([mid - vec2(4.0, -4.0), mid + vec2(4.0, -4.0)], cross);
+        }
+    }
+
+    for (i, (path, w)) in preview.paths.iter().enumerate() {
+        if path.len() < 2 {
+            continue;
+        }
+        let pts: Vec<egui::Pos2> = path.iter().copied().map(screen).collect();
+        if preview.path_group.get(i).is_some_and(|&g| preview.is_skipped(g)) {
+            painter.extend(egui::Shape::dashed_line(&pts, Stroke::new(1.5, quiet), 4.0, 4.0));
+            continue;
+        }
+        let halo = px_width(*w).max(5.0);
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(halo, accent.gamma_multiply(0.28))));
+        painter.add(egui::Shape::line(pts.clone(), Stroke::new(2.0, accent)));
+        for &corner in &pts[1..pts.len() - 1] {
+            painter.circle_filled(corner, 2.5, accent);
+        }
+    }
+}
+
+/// A one-line hint on a pill at the bottom of the canvas (the Straighten review).
+pub fn draw_review_hint(ui: &egui::Ui, clip: egui::Rect, text: &str) {
+    let painter = ui.painter_at(clip);
+    let galley = painter.layout_no_wrap(text.to_string(), egui::FontId::proportional(13.0), ui.visuals().text_color());
+    let size = galley.size() + egui::vec2(20.0, 10.0);
+    let rect = egui::Rect::from_center_size(clip.center_bottom() - egui::vec2(0.0, 64.0), size);
+    painter.rect(
+        rect,
+        size.y / 2.0,
+        crate::theme::panel(),
+        egui::Stroke::new(1.0, crate::theme::accent()),
+        egui::StrokeKind::Inside,
+    );
+    painter.galley(rect.min + egui::vec2(10.0, 5.0), galley, ui.visuals().text_color());
+}
+
 /// Handles of the selected drawing, zone or keepout: corners as squares, the others as
 /// small circles; the one under the pointer filled.
 pub fn draw_handles(

@@ -26,4 +26,5 @@ mod router;
 mod routing;
 mod sheets;
 mod sheets_clip;
+mod straighten;
 mod tidy;

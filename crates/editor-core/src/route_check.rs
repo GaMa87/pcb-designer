@@ -117,6 +117,27 @@ pub fn check_with(
         }
     }
 
+    // Non-plated holes (mounting holes, alignment pegs, mechanical slots) have no copper
+    // in `BoardConnectivity::items`, but pass through every copper layer.
+    let hole_clearance = net_rules.clearance.max(clear.default);
+    for hole in &copper.npth_holes {
+        let reach = hole.bounds().grow(hole_clearance);
+        for (geo, _) in &geos {
+            if !geo.bounds().intersects(&reach) {
+                continue;
+            }
+            let d = hole.distance(geo);
+            if d < hole_clearance as f64 {
+                let message = if d <= 0.0 {
+                    "crosses a non-plated hole".to_string()
+                } else {
+                    format!("{} from a non-plated hole (clearance {})", mm(d), mm(hole_clearance as f64))
+                };
+                return Some(Clash { at: nearest(geo, hole), message });
+            }
+        }
+    }
+
     for k in board.keepouts.iter().filter(|k| k.outline.len() >= 3) {
         let kbits = board.copper_layers().filter(|l| k.on_layer(l.id)).fold(0, |a, l| a | layer_bit(l.id));
         let region = RegionIndex::new(&k.outline, &k.holes);

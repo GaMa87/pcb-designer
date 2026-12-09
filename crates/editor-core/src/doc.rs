@@ -29,6 +29,25 @@ pub fn new_group() -> u64 {
     NEXT_GROUP.fetch_add(1, Ordering::Relaxed)
 }
 
+/// What a straightening pass changed.
+#[derive(Clone, Debug, Default)]
+pub struct StraightenOutcome {
+    /// Board track chains replaced with cleaner paths.
+    pub rerouted_tracks: usize,
+    /// Schematic wire or bus wire chains replaced with cleaner paths.
+    pub rerouted_wires: usize,
+    /// Dangling branch stubs and redundant bypass loops deleted.
+    pub trimmed: Vec<ObjectId>,
+    /// Underlying project change set (empty when nothing changed).
+    pub changes: ChangeSet,
+}
+
+impl StraightenOutcome {
+    pub fn changed(&self) -> bool {
+        !self.changes.is_empty()
+    }
+}
+
 /// How many change sets the log keeps: a follower further behind redraws everything.
 const LOG_LENGTH: usize = 256;
 
@@ -465,6 +484,92 @@ impl DocCore {
             Err(CommandError::Invalid(m)) => Err(m),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    /// Straighten and clean up the wire, bus wire or track chains containing `ids` using
+    /// the default [`crate::straighten::StraightenOptions`]. Returns `Ok(true)` when at
+    /// least one chain changed (one undo step).
+    pub fn straighten(&mut self, ids: &[ObjectId]) -> Result<bool, String> {
+        self.straighten_with(ids, crate::straighten::StraightenOptions::default()).map(|o| o.changed())
+    }
+
+    /// Straighten and clean up the wire, bus wire or track chains containing `ids` with
+    /// `options`, returning what changed (committed as a single undo step).
+    pub fn straighten_with(
+        &mut self,
+        ids: &[ObjectId],
+        options: crate::straighten::StraightenOptions,
+    ) -> Result<StraightenOutcome, String> {
+        self.straighten_except(ids, options, &std::collections::HashSet::new())
+    }
+
+    /// Like [`Self::straighten_with`], but leaves out every re-routed chain that has a
+    /// track or wire in `skip`, and every removal in `skip` (the Straighten tool's review).
+    pub fn straighten_except(
+        &mut self,
+        ids: &[ObjectId],
+        options: crate::straighten::StraightenOptions,
+        skip: &std::collections::HashSet<ObjectId>,
+    ) -> Result<StraightenOutcome, String> {
+        let mut tracks = Vec::new();
+        let mut wires = Vec::new();
+        for &id in ids {
+            match id {
+                ObjectId::Track(t) => tracks.push(t),
+                ObjectId::Wire(_) | ObjectId::BusWire(_) => wires.push(id),
+                _ => {}
+            }
+        }
+        if let Some(why) = &self.read_only {
+            return Err(why.clone());
+        }
+        let mut outcome = StraightenOutcome::default();
+        let mut commands = Vec::new();
+        if !tracks.is_empty() {
+            self.drop_route_preview();
+            self.current_copper();
+            let mut plan = crate::straighten::plan_tracks_with(self.editor.project(), &self.copper, &tracks, options);
+            plan.paths.retain(|p| !p.tracks.iter().any(|&t| skip.contains(&ObjectId::Track(t))));
+            plan.remove.retain(|id| !skip.contains(id));
+            outcome.rerouted_tracks = plan.paths.len();
+            outcome.trimmed.extend_from_slice(&plan.remove);
+            if !plan.remove.is_empty() {
+                commands.push(Command::Delete { ids: plan.remove });
+            }
+            if !plan.paths.is_empty() {
+                commands.push(Command::SetTrackPaths { paths: plan.paths });
+            }
+        }
+        if !wires.is_empty() {
+            let mut plan = crate::straighten::plan_wires_with(self.editor.project(), &wires, options);
+            plan.paths.retain(|p| !p.wires.iter().any(|w| skip.contains(w)));
+            plan.remove.retain(|id| !skip.contains(id));
+            outcome.rerouted_wires = plan.paths.len();
+            outcome.trimmed.extend_from_slice(&plan.remove);
+            if !plan.remove.is_empty() {
+                commands.push(Command::Delete { ids: plan.remove });
+            }
+            if !plan.paths.is_empty() {
+                commands.push(Command::SetWirePaths { paths: plan.paths });
+            }
+        }
+        if commands.is_empty() {
+            return Ok(outcome);
+        }
+        let mut iter = commands.into_iter();
+        let first = iter.next().expect("non-empty");
+        let rest: Vec<Command> = iter.collect();
+        let changes = if rest.is_empty() {
+            self.execute(first).map_err(|e| e.to_string())?
+        } else {
+            // Apply removals and reroutes in one transaction so segment tidying runs once
+            // at the end and can't invalidate ids referenced by the second command.
+            let changes = self.editor.execute_then(first, None, |_, _| Ok(rest)).map_err(|e| e.to_string())?;
+            self.changed(changes.clone());
+            changes
+        };
+        outcome.changes = changes;
+        Ok(outcome)
     }
 
     /// End a route preview, taking its edits out.

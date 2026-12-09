@@ -14,9 +14,11 @@ use crate::drawing::{Draw, Drawing};
 use crate::hint::Hint;
 use crate::interaction::SnapKeys;
 use crate::measure::{BoardSnap, Clearance, Measure};
+use crate::straighten_tool::StraightenTool;
 use crate::tools::LineStyle;
 use editor_core::DocCore;
 use editor_core::clearance::Gap;
+use editor_core::straighten::StraightenOptions;
 
 mod area;
 mod measuring;
@@ -28,6 +30,8 @@ pub enum PcbTool {
     Select,
     Route,
     Via,
+    /// Straighten and clean up existing tracks (click a track or drag a box).
+    Straighten,
     Outline,
     Zone,
     Keepout,
@@ -50,6 +54,7 @@ impl PcbTool {
         PcbTool::Select,
         PcbTool::Route,
         PcbTool::Via,
+        PcbTool::Straighten,
         PcbTool::Outline,
         PcbTool::Zone,
         PcbTool::Keepout,
@@ -64,6 +69,7 @@ impl PcbTool {
             PcbTool::Select => "Select",
             PcbTool::Route => "Route",
             PcbTool::Via => "Via",
+            PcbTool::Straighten => "Straighten",
             PcbTool::Outline => "Outline",
             PcbTool::Zone => "Zone",
             PcbTool::Keepout => "Keepout",
@@ -83,6 +89,9 @@ impl PcbTool {
                 "Click a pad to start · click corners · ends on copper · L next layer (adds a via) · / corner · Shift+Space style · Shift+M mode · Esc done"
             }
             PcbTool::Via => "Click to place a via · Esc done",
+            PcbTool::Straighten => {
+                "Click a track to straighten · drag a box for several (Alt: touching), then Enter · Esc done"
+            }
             PcbTool::Outline => "Click two corners of the board outline · Esc done",
             PcbTool::Zone => "Click the zone's corners · click the first or last corner again to close · Esc cancels",
             PcbTool::Keepout => {
@@ -157,6 +166,8 @@ pub struct PcbSettings {
     pub rect_radius: Coord,
     /// Layer of new images.
     pub image_layer: LayerId,
+    /// Options of the Straighten tool (stubs, loops, 45° corner chamfering).
+    pub straighten: StraightenOptions,
     /// Rotation of board parts and texts being placed; the side of board parts.
     #[serde(skip)]
     pub rotation: Angle,
@@ -191,6 +202,7 @@ impl Default for PcbSettings {
             fill: false,
             rect_radius: 0,
             image_layer: LayerId::TOP_SILK,
+            straighten: StraightenOptions::default(),
             rotation: Angle::ZERO,
             side: Side::Top,
         }
@@ -256,6 +268,8 @@ enum State {
     Select,
     Route(route::Route),
     Via(route::Via),
+    /// Click-and-box straightening (the app drives it: [`PcbPlacer::straighten`]).
+    Straighten(StraightenTool),
     Outline(area::Outline),
     Area(area::Area),
     Measure(measuring::Measuring),
@@ -273,6 +287,7 @@ impl State {
             PcbTool::Select => State::Select,
             PcbTool::Route => State::Route(Default::default()),
             PcbTool::Via => State::Via(Default::default()),
+            PcbTool::Straighten => State::Straighten(Default::default()),
             PcbTool::Outline => State::Outline(Default::default()),
             PcbTool::Zone => State::Area(area::Area::new(area::AreaKind::Zone)),
             PcbTool::Keepout => State::Area(area::Area::new(area::AreaKind::Keepout)),
@@ -290,6 +305,7 @@ impl State {
             State::Select => PcbTool::Select,
             State::Route(_) => PcbTool::Route,
             State::Via(_) => PcbTool::Via,
+            State::Straighten(_) => PcbTool::Straighten,
             State::Outline(_) => PcbTool::Outline,
             State::Area(a) => match a.kind {
                 area::AreaKind::Zone => PcbTool::Zone,
@@ -469,7 +485,17 @@ impl PcbPlacer {
             State::Outline(o) => o.in_progress(),
             State::Area(a) => a.in_progress(),
             State::Draw(d) => d.drawing.in_progress(),
+            State::Straighten(t) => t.is_engaged(),
             _ => false,
+        }
+    }
+
+    /// The Straighten tool's state, when it is the active tool (the app drives its
+    /// pointer, since it reads the views).
+    pub fn straighten(&mut self) -> Option<&mut StraightenTool> {
+        match &mut self.state {
+            State::Straighten(t) => Some(t),
+            _ => None,
         }
     }
 
@@ -638,6 +664,7 @@ impl PcbPlacer {
             State::Draw(d) => d.escape(),
             State::Outline(o) => o.escape(),
             State::Area(a) => a.escape(),
+            State::Straighten(t) => t.cancel(),
             _ => false,
         };
         if handled {
@@ -761,7 +788,7 @@ impl PcbPlacer {
     /// Where the next click goes (snapped: the footprint being placed, a track's next
     /// point, a via), for the position readout; `None` for the Select tool.
     pub fn position(&self) -> Option<Point> {
-        self.cursor.filter(|_| self.is_placing())
+        self.cursor.filter(|_| self.is_placing() && self.tool() != PcbTool::Straighten)
     }
 
     /// Track the cursor: `raw` position and grid-snapped position. Routing snaps to
@@ -808,7 +835,7 @@ impl PcbPlacer {
         self.force |= forced;
         let (state, mut ctx) = self.split();
         let r = match state {
-            State::Select => Ok(false),
+            State::Select | State::Straighten(_) => Ok(false),
             State::Route(r) => r.click(&mut ctx, doc, p),
             State::Via(v) => v.click(&mut ctx, doc, p),
             State::Outline(o) => o.click(doc, p),
@@ -845,7 +872,7 @@ impl PcbPlacer {
         let s = &self.settings;
         let mut g = Vec::new();
         match &self.state {
-            State::Select | State::Measure(_) => {}
+            State::Select | State::Measure(_) | State::Straighten(_) => {}
             State::Route(r) => r.ghosts((s, &self.posture), doc, p, self.on_copper, &mut g),
             State::Via(v) => v.ghosts(doc, p, &mut g),
             State::Outline(o) => o.ghosts(p, &mut g),

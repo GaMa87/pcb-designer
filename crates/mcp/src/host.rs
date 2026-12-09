@@ -69,6 +69,14 @@ pub enum Request {
         width: Option<Coord>,
         mode: editor_core::router::RouteMode,
     },
+    /// Straighten and clean up existing board tracks or schematic wires/buses.
+    Straighten {
+        ids: Option<Vec<ObjectId>>,
+        view: Option<ViewSpec>,
+        rect: Option<Rect>,
+        crossing: bool,
+        options: editor_core::straighten::StraightenOptions,
+    },
     /// The gap between two board features.
     MeasureClearance {
         a: editor_core::clearance::Feature,
@@ -242,6 +250,12 @@ impl Request {
             Request::Drc { .. } => "run the design rule check".into(),
             Request::MeasureClearance { .. } => "measure a clearance".into(),
             Request::Route { .. } => "route a track".into(),
+            Request::Straighten { ids: Some(ids), .. } => format!("straighten {} object(s)", ids.len()),
+            Request::Straighten { view: Some(v), .. } => match v.kind {
+                ViewKind::Board => "straighten board tracks".into(),
+                ViewKind::Schematic => "straighten schematic wires".into(),
+            },
+            Request::Straighten { .. } => "straighten connections".into(),
             Request::ExportGerber { .. } => "export Gerber files".into(),
             Request::ExportSchematicPdf => "export the schematic as PDF".into(),
             Request::Execute { commands } => match &commands[..] {
@@ -294,6 +308,7 @@ impl Request {
             Request::ExcludeFindings { .. } => "exclude_findings",
             Request::SetCheckSettings(_) => "set_check_settings",
             Request::Route { .. } => "route",
+            Request::Straighten { .. } => "straighten",
             Request::MeasureClearance { .. } => "measure_clearance",
             Request::ExportSchematicPdf => "export_schematic_pdf",
             Request::ExportGerber { .. } => "export_gerber",
@@ -803,6 +818,9 @@ fn respond(request: Request, host: &mut dyn Host) -> Result<Reply, String> {
             })
         }
         Request::Route { layer, points, width, mode } => route(host.document_mut(), layer, points, width, mode)?,
+        Request::Straighten { ids, view, rect, crossing, options } => {
+            straighten(host, ids, view, rect, crossing, options)?
+        }
         Request::MeasureClearance { a, b } => {
             let doc = host.document_mut();
             doc.update_connectivity(false);
@@ -1024,6 +1042,57 @@ fn route(
     out["pushed"] = json!(pushed);
     out["moved_vias"] = json!(vias);
     Ok(out)
+}
+
+/// Straighten existing track or wire/bus chains (by explicit `ids`, or all in `view` /
+/// `rect`), as one undo step.
+fn straighten(
+    host: &mut dyn Host,
+    ids: Option<Vec<ObjectId>>,
+    view: Option<ViewSpec>,
+    rect: Option<Rect>,
+    crossing: bool,
+    options: editor_core::straighten::StraightenOptions,
+) -> Result<Value, String> {
+    let target_ids: Vec<ObjectId> = match (ids, view) {
+        (Some(ids), _) => ids,
+        (None, Some(spec)) => {
+            let view_id = spec.resolve(host.document().project())?;
+            if let Some(r) = rect {
+                let found = view::interaction::Target::in_rect(&host.interaction(view_id).0, r, crossing);
+                found
+                    .into_iter()
+                    .filter(|id| {
+                        matches!(
+                            (view_id.kind(), id),
+                            (ViewKind::Board, ObjectId::Track(_))
+                                | (ViewKind::Schematic, ObjectId::Wire(_) | ObjectId::BusWire(_))
+                        )
+                    })
+                    .collect()
+            } else {
+                match view_id {
+                    ViewId::Board => host.document().project().board.tracks.ids().map(ObjectId::Track).collect(),
+                    ViewId::Sheet(sheet) => {
+                        let s = &host.document().project().schematic;
+                        let mut out: Vec<ObjectId> =
+                            s.wires.iter().filter(|w| w.sheet == sheet).map(|w| ObjectId::Wire(w.id)).collect();
+                        out.extend(s.bus_wires.iter().filter(|b| b.sheet == sheet).map(|b| ObjectId::BusWire(b.id)));
+                        out
+                    }
+                }
+            }
+        }
+        (None, None) => return Err("provide ids or view (\"board\" or \"schematic\")".into()),
+    };
+    let outcome = host.document_mut().straighten_with(&target_ids, options)?;
+    Ok(json!({
+        "changed": outcome.changed(),
+        "rerouted_tracks": outcome.rerouted_tracks,
+        "rerouted_wires": outcome.rerouted_wires,
+        "trimmed": outcome.trimmed,
+        "changes": summarize(&outcome.changes),
+    }))
 }
 
 /// Run commands as one undo step. If any fails, the earlier ones are undone.

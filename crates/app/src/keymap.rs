@@ -32,6 +32,8 @@ pub enum Action {
     Paste,
     Duplicate,
     SelectAll,
+    /// Straighten and clean up selected wire/bus/track chains.
+    Straighten,
     Rotate,
     /// Rotate by 45° (the board and footprints; the schematic stays at quarter turns).
     Rotate45,
@@ -50,6 +52,8 @@ pub enum Action {
     ToolPolygon,
     ToolText,
     ToolMeasure,
+    /// Straighten tool (click a wire/track or drag a box).
+    ToolStraighten,
     SchWire,
     SchBus,
     SchBusEntry,
@@ -149,6 +153,7 @@ impl Action {
         Action::Paste,
         Action::Duplicate,
         Action::SelectAll,
+        Action::Straighten,
         Action::Rotate,
         Action::Rotate45,
         Action::Mirror,
@@ -166,6 +171,7 @@ impl Action {
         Action::ToolPolygon,
         Action::ToolText,
         Action::ToolMeasure,
+        Action::ToolStraighten,
         Action::SchWire,
         Action::SchBus,
         Action::SchBusEntry,
@@ -241,6 +247,7 @@ impl Action {
             Action::Paste => "Paste",
             Action::Duplicate => "Duplicate",
             Action::SelectAll => "Select all",
+            Action::Straighten => "Straighten connection",
             Action::Rotate => "Rotate",
             Action::Rotate45 => "Rotate by 45° (PCB, footprints)",
             Action::Mirror => "Mirror",
@@ -258,6 +265,7 @@ impl Action {
             Action::ToolPolygon => "Polygon tool",
             Action::ToolText => "Text tool",
             Action::ToolMeasure => "Measure tool (layouts)",
+            Action::ToolStraighten => "Straighten tool (schematic, PCB)",
             Action::SchWire => "Wire tool (schematic)",
             Action::SchBus => "Bus tool (schematic)",
             Action::SchBusEntry => "Bus entry tool (schematic)",
@@ -391,6 +399,8 @@ impl Action {
             | Action::Posture
             | Action::NextCorners
             | Action::RoundCorners
+            | Action::Straighten
+            | Action::ToolStraighten
             | Action::MoveToSheet
             | Action::PcbRoute
             | Action::PcbVia
@@ -655,6 +665,7 @@ impl Default for Keymap {
             (Action::ToolPolygon, vec![S::key(Key::G)]),
             (Action::ToolText, vec![S::key(Key::T)]),
             (Action::ToolMeasure, vec![S::key(Key::M)]),
+            (Action::ToolStraighten, vec![S::shift(Key::S)]),
             (Action::SchWire, vec![S::key(Key::W)]),
             (Action::SchBus, vec![S::key(Key::B)]),
             (Action::SchBusEntry, vec![S::key(Key::E)]),
@@ -793,6 +804,7 @@ mod tests {
         assert!(map.conflicts().is_empty());
         // Unbound by default (in a menu).
         let unbound = [
+            Action::Straighten,
             Action::RoundCorners,
             Action::MoveToSheet,
             Action::PcbCutout,
