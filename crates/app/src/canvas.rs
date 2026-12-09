@@ -439,6 +439,39 @@ pub fn take_keyboard(ctx: &egui::Context) {
     });
 }
 
+/// The pointer at `hover` (screen; `None`: off the canvas) for the active placing tool
+/// `tool` on `canvas`, snapped to the grid by `grid` with the snapping keys `keys`; then
+/// a press if `press`. Returns what the press did. `last_press` remembers presses: a
+/// second one soon after at the same spot is a double click.
+#[allow(clippy::too_many_arguments)]
+pub fn drive_tool<T: view::canvas_tool::CanvasTool>(
+    ui: &egui::Ui,
+    hover: Option<egui::Pos2>,
+    canvas: &Canvas,
+    (grid, keys): (impl Fn(model::Point) -> model::Point, view::SnapKeys),
+    tool: &mut T,
+    target: &mut T::Target<'_>,
+    press: bool,
+    last_press: &mut Option<(f64, egui::Pos2)>,
+) -> Option<Result<view::canvas_tool::Clicked, String>> {
+    let pixel = 1e6 / canvas.camera.zoom;
+    let pointer = hover.map(|h| {
+        let [x, y] = canvas.screen_to_world(h);
+        let raw = model::Point::mm(x, y);
+        view::canvas_tool::Pointer { raw, grid: grid(raw), pixel, keys }
+    });
+    tool.pointer(target, pointer);
+    if pointer.is_none() || !press {
+        return None;
+    }
+    let (now, at) = ui.input(|i| (i.time, i.pointer.interact_pos()));
+    let opts = ui.ctx().options(|o| o.input_options);
+    let again = matches!((*last_press, at), (Some((t, q)), Some(p))
+        if now - t < opts.max_double_click_delay && q.distance(p) <= opts.max_click_dist);
+    *last_press = at.map(|p| (now, p));
+    Some(tool.press(target, again))
+}
+
 /// Primary-button pointer state over a canvas, in world coordinates, for the editing
 /// interaction. `engaged`: an interaction is in progress (keeps receiving input when the
 /// pointer leaves the canvas). `None` when there is nothing to report.

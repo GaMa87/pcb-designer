@@ -386,6 +386,9 @@ pub struct SchPlacer {
     /// Objects of finished chains and placed entries, for [`SchPlacer::take_prompt`].
     finished: Vec<ObjectId>,
     cursor: Option<Point>,
+    /// Where the pointer last snapped to, for a press ([`crate::canvas_tool`]): the
+    /// cursor, also while typing a text hides it.
+    pub(crate) aim: Option<Point>,
     /// The cursor is on a connection point.
     on_target: bool,
     /// Ghosts currently shown.
@@ -410,6 +413,7 @@ impl Default for SchPlacer {
             chain: Vec::new(),
             finished: Vec::new(),
             cursor: None,
+            aim: None,
             on_target: false,
             shown: Vec::new(),
             posture: Posture::default(),
@@ -564,6 +568,7 @@ impl SchPlacer {
         self.end_chain();
         self.drawing.clear();
         self.cursor = None;
+        self.aim = None;
         self.on_target = false;
         self.shown.clear();
         self.sheet.replace(sheet)

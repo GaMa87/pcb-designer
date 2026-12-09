@@ -6889,69 +6889,60 @@ impl<'a> TreeBehavior<'a> {
             }
         } else if sheet.is_some() && self.sch.is_placing() {
             if tools_here {
-                let pixel = 1e6 / pane.canvas.camera.zoom;
-                // Snaps to pins, wires and labels within a few screen points, like
-                // routing does to copper; Alt: the grid only, Ctrl: nowhere.
-                let tol = (8.0 * pixel) as Coord;
-                let objects = pane.it.keys.objects();
-                let world = hover_pos.map(|p| {
-                    let [x, y] = pane.canvas.screen_to_world(p);
-                    let raw = Point::mm(x, y);
-                    self.sch.steer(raw, pixel);
-                    let grid = pane.it.snap(raw);
-                    if objects { self.sch.snap(doc.project(), views.view(doc, view), raw, grid, tol) } else { grid }
-                });
-                // No "Text" ghost over the text being typed.
-                let typing = self.sch.tool() == SchTool::Text && views.text_edit().is_some();
-                self.sch.hover(doc, world.filter(|_| !typing));
-                if let Some(p) = world
-                    && place_click
-                    && !on_edit
-                {
-                    match self.sch.click(doc, p) {
-                        Ok(placed) => {
-                            if let Some(text) = placed.text {
-                                views.begin_new_text(doc, text);
-                            }
+                let it = &pane.it;
+                let mut target = view::canvas_tool::SchTarget { doc, views, view };
+                let snap = (|p| it.snap(p), it.keys);
+                let press = place_click && !on_edit;
+                let clicked = canvas::drive_tool(
+                    ui,
+                    hover_pos,
+                    &pane.canvas,
+                    snap,
+                    &mut *self.sch,
+                    &mut target,
+                    press,
+                    &mut pane.last_press,
+                );
+                match clicked {
+                    Some(Ok(clicked)) => {
+                        if let Some(text) = clicked.text {
+                            views.begin_new_text(doc, text);
                         }
-                        Err(e) => *self.status = Some((e, Instant::now())),
                     }
+                    Some(Err(e)) => *self.status = Some((e, Instant::now())),
+                    None => {}
                 }
             }
             if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else if kind == ViewKind::Board && self.pcb.is_placing() {
-            let world = hover_pos.map(|p| {
-                let [x, y] = pane.canvas.screen_to_world(p);
-                let raw = Point::mm(x, y);
-                (raw, pane.it.snap(raw))
-            });
-            let tol = (8.0 / pane.canvas.camera.zoom * 1e6) as Coord;
-            if let Some((raw, _)) = world {
-                self.pcb.steer(raw, 1e6 / pane.canvas.camera.zoom);
-            }
             let steps = pane.canvas.take_command_wheel();
             if let Some(w) = self.pcb.step_width(doc, steps) {
                 pane.canvas.flash(format!("Width {}", units::fmt(w)));
             }
-            self.pcb.keys = pane.it.keys;
-            let typing = self.pcb.tool() == PcbTool::Text && views.text_edit().is_some();
-            self.pcb.hover(doc, world.filter(|_| !typing), tol);
-            if world.is_some() && place_click && !on_edit {
-                // A second press soon after at the same spot: a double click, which adds
-                // what the first click was refused.
-                let (now, at) = ui.input(|i| (i.time, i.pointer.interact_pos()));
-                let opts = ui.ctx().options(|o| o.input_options);
-                self.pcb.again = matches!((pane.last_press, at), (Some((t, q)), Some(p))
-                    if now - t < opts.max_double_click_delay && q.distance(p) <= opts.max_click_dist);
-                pane.last_press = at.map(|p| (now, p));
-                if let Err(e) = self.pcb.click(doc) {
-                    *self.status = Some((e, Instant::now()));
+            let it = &pane.it;
+            let mut target = view::canvas_tool::PcbTarget { doc, typing: views.text_edit().is_some() };
+            let snap = (|p| it.snap(p), it.keys);
+            let press = place_click && !on_edit;
+            let clicked = canvas::drive_tool(
+                ui,
+                hover_pos,
+                &pane.canvas,
+                snap,
+                &mut *self.pcb,
+                &mut target,
+                press,
+                &mut pane.last_press,
+            );
+            match clicked {
+                Some(Ok(clicked)) => {
+                    if let Some(text) = clicked.text {
+                        views.begin_new_text(doc, text);
+                    }
                 }
-                if let Some(text) = self.pcb.take_new_text() {
-                    views.begin_new_text(doc, text);
-                }
+                Some(Err(e)) => *self.status = Some((e, Instant::now())),
+                None => {}
             }
             if response.hovered() || drop_here {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);

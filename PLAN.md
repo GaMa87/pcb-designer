@@ -713,6 +713,18 @@ things to do **later**.
   dispatch to the tool. The board snap cache for Measure and Draw is the placer's.
   Tool-specific state reaches the app through accessors (`measure()`, `gap()`,
   `placing()`, `image_mut()` …).
+- **Canvas tools** (`view::canvas_tool`): the three placers (`SchPlacer`, `PcbPlacer`,
+  the item `Placer`) implement `CanvasTool`: `pointer(target, Option<Pointer>)` (raw
+  and grid point, nm per screen point, snap keys: each steers and snaps its own way,
+  the schematic to connections, the board to copper and points, items to their
+  points) and `press(target, again) -> Clicked` (a text to type). The target is what
+  the tool works on (`SchTarget` with the view set for snapping, `PcbTarget` with
+  whether a text is typed, `ItemTarget`). The app drives all three with
+  `canvas::drive_tool` (pointer, double-click detection, press); what is particular
+  stays around it (the probe tool, the Route tool's width wheel, the preview). The
+  placers' own `hover` / `click` / `snap` remain, for their tests. A schematic press
+  goes where the pointer snapped even while a text is typed (`SchPlacer::aim`); the
+  board's doesn't (no cursor then), as before.
 - **Route tool and the router**: in Shove and Walk around (`route::Route::routed`, Shift
   forces Highlight) the router's path is the ghost and what a click adds (straight
   segments; the leg's own, arcs included, if unchanged); stopping short shows a marker
@@ -3362,15 +3374,11 @@ defers.
     (`view.rs`: `draw_object`, `hits`, `Area::of`, `outline_segments`; `handles.rs`;
     `describe.rs`; `multi.rs`): made exhaustive, the compiler lists the sites for a new
     kind.
-  - One canvas driver for the three placers (`SchPlacer`, `PcbPlacer`, the item
-    `Placer`): a common trait with one `hover(doc, Pointer)` (raw and grid point,
-    tolerance, snap keys; the item editor's snapping moves from the app into its
-    placer) and one `click(doc) -> Clicked`, so `view_ui` and `library.rs` share it.
-    The board tools have a state per tool already ("Board tools"); `SchPlacer`'s state
-    is small enough without (its tools are mostly one command per click). Then maybe
-    Text, Image, Draw and Measure once, by target (the state machines, `Drawing`,
-    `Measure`, `ImagePlacing`, are shared already; what repeats is turning their
-    result into the editor's object and ghost).
+  - Text, Image, Draw and Measure once, by target, for the three placers ("Canvas
+    tools"): the state machines (`Drawing`, `Measure`, `ImagePlacing`) are shared
+    already; what repeats is turning their result into the editor's object and ghost.
+    The item editor's Measure tool is still driven by the app (`library.rs`), outside
+    `CanvasTool`. Small gain; do it with the next tool that all editors get.
   - One request path from the panels to the app: about 17 small enums (`Action`,
     `menu::Cmd`, `Deferred`, `Chosen`, `agent::Job`, `project_panel::Act`, `PartsAct`,
     `NetsAct`, `SimAct`, `PlotAct`, `GerberAct`, `messages::Show`, `ImportAction`, …),

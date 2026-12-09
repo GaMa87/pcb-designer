@@ -11,6 +11,7 @@
 
 pub mod array;
 pub mod bend;
+pub mod canvas_tool;
 pub mod clipboard;
 pub mod demo;
 pub mod describe;

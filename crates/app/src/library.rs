@@ -763,32 +763,13 @@ impl ItemEditor<'_> {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
             }
         } else if self.tab.placer.is_placing() {
-            // Drawing tools snap to pins, pads and vertices too (Alt: the grid only, Ctrl:
-            // nowhere).
-            let draws =
-                matches!(self.tab.placer.tool, Tool::Line | Tool::Rect | Tool::Circle | Tool::Arc | Tool::Polygon);
-            let points = if draws && self.tab.it.keys.objects() {
-                self.tab.view.content().map(|c| c.snap_points())
-            } else {
-                None
-            };
-            let tol = (8.0 / self.tab.canvas.camera.zoom * 1e6) as model::Coord;
-            let world = response.hover_pos().map(|p| {
-                let [x, y] = self.tab.canvas.screen_to_world(p);
-                let raw = Point::mm(x, y);
-                let grid = self.tab.it.snap(raw);
-                match &points {
-                    Some(pts) => view::measure::snap(raw, grid, pts.iter().copied(), None, tol, true).0,
-                    None => grid,
-                }
-            });
-            self.tab.placer.hover(world);
-            if let Some(p) = world
-                && response.hovered()
-                && !on_edit
-                && ui.input(|i| i.pointer.primary_pressed())
-            {
-                let r = self.tab.placer.click(&mut self.lib.doc, &mut self.tab.view, p);
+            let it = &self.tab.it;
+            let mut target = ItemTarget { doc: &mut self.lib.doc, view: &mut self.tab.view };
+            let snap = (|p| it.snap(p), it.keys);
+            let press = response.hovered() && !on_edit && ui.input(|i| i.pointer.primary_pressed());
+            let (canvas, placer) = (&self.tab.canvas, &mut self.tab.placer);
+            let hover = response.hover_pos();
+            if let Some(r) = canvas::drive_tool(ui, hover, canvas, snap, placer, &mut target, press, &mut None) {
                 self.report(r);
             }
             self.tab.view.set_preview(&self.tab.placer.ghosts(Some(item)));
